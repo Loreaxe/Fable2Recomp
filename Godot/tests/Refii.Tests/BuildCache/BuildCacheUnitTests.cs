@@ -471,15 +471,18 @@ public sealed class BuildCacheUnitTests
             // Read-only parity check against pinned Windows export template when present in workspace.
             string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".."));
             string templatePath = Path.Combine(
-                repoRoot, "tools", "godot", "editor_data", "export_templates", "4.8.stable.mono", "windows_release_x86_64.exe");
+                repoRoot, "tools", "godot", "editor_data", "export_templates", "4.8.refii1.mono", "windows_release_x86_64.exe");
             if (File.Exists(templatePath))
             {
                 using var tfs = File.OpenRead(templatePath);
                 AssertThat(GodotBinaryPatcher.TryReadPeChecksumInfo(tfs, out long tChkOffset, out uint tExisting, out uint tCert))
                     .IsTrue();
                 AssertThat(tCert).IsEqual(0u);
-                AssertThat(tExisting).IsNotEqual(0u);
-                AssertThat(GodotBinaryPatcher.ComputePeChecksum(tfs, tChkOffset)).IsEqual(tExisting);
+                // MSVC, which builds our engine, leaves the checksum 0 unless it is asked for one.
+                if (tExisting != 0u)
+                {
+                    AssertThat(GodotBinaryPatcher.ComputePeChecksum(tfs, tChkOffset)).IsEqual(tExisting);
+                }
             }
         }
         finally

@@ -1,4 +1,4 @@
-<Project Sdk="Godot.NET.Sdk/4.8.0">
+<Project Sdk="Godot.NET.Sdk/4.8.0-refii.1">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -52,8 +52,11 @@
       <RefiiAutoRunSettingsLines Include="&lt;RunSettings&gt;" />
       <RefiiAutoRunSettingsLines Include="  &lt;GdUnit4&gt;" />
       <RefiiAutoRunSettingsLines Include="    &lt;Parameters&gt;--headless&lt;/Parameters&gt;" />
+      <!-- The same two limits as test.runsettings: ten minutes for the asset import, twenty for the run. -->
+      <RefiiAutoRunSettingsLines Include="    &lt;CompileProcessTimeout&gt;600000&lt;/CompileProcessTimeout&gt;" />
       <RefiiAutoRunSettingsLines Include="  &lt;/GdUnit4&gt;" />
       <RefiiAutoRunSettingsLines Include="  &lt;RunConfiguration&gt;" />
+      <RefiiAutoRunSettingsLines Include="    &lt;TestSessionTimeout&gt;1200000&lt;/TestSessionTimeout&gt;" />
       <RefiiAutoRunSettingsLines Include="    &lt;EnvironmentVariables&gt;" />
       <RefiiAutoRunSettingsLines Include="      &lt;GODOT_BIN&gt;$(RefiiEscapedShimCandidate)&lt;/GODOT_BIN&gt;" />
       <RefiiAutoRunSettingsLines Include="      &lt;REFII_REAL_GODOT_BIN&gt;$(RefiiEscapedRealGodot)&lt;/REFII_REAL_GODOT_BIN&gt;" />

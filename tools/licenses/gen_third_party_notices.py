@@ -194,6 +194,11 @@ NATIVE = [
          spdx="Apache-2.0", files=[f"{RX}/moltenvk/LICENSE"]),
     dict(name="cereal (in MoltenVK, macOS only)", url="https://github.com/USCiLab/cereal", spdx="BSD-3-Clause",
          files=["tools/licenses/texts/cereal-LICENSE.txt"]),
+    # --- the Windows export template ---------------------------------------------------------------
+    # Linked in for Direct3D 12, and not in the engine's licence data either. The notices are from the
+    # sources of nir, nir_to_dxil and util in Mesa 25.3.1.
+    dict(name="Mesa NIR (in the Godot binary, Windows only)", url="https://mesa3d.org", spdx="MIT",
+         files=["tools/licenses/texts/Mesa-NIR-LICENSE.txt"]),
     # --- media in the launcher's data -------------------------------------------------------------
     dict(name="EB Garamond Medium 1.002 (the launcher's font, Godot/assets/launcher/EBGaramond-Medium.ttf)",
          url="https://github.com/octaviopardo/EBGaramond12", spdx="OFL-1.1",

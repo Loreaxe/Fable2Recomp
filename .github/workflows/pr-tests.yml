@@ -16,9 +16,9 @@ permissions:
   contents: read
 
 env:
-  GODOT_VERSION: 4.8-refii0
-  GODOT_ARCHIVE: Godot_v4.8-refii0_mono_linux_x86_64.zip
-  GODOT_SHA256: 1bf8c9c30e39c10741ba5f55b4b306d2d832b58f0fb6ad07a578c0acf792be0d
+  GODOT_VERSION: 4.8-refii1
+  GODOT_ARCHIVE: Godot_v4.8-refii1_mono_linux_x86_64.zip
+  GODOT_SHA256: d6e384afb71cc01e9e4837b886bac536e159db288db9b045800d2661c9e67a23
   # Another place to take it from (repository variable); unset is its release page.
   REFII_GODOT_BASE_URL: ${{ vars.REFII_GODOT_BASE_URL }}
   REFII_NO_SHARED_COMPILATION: '1'

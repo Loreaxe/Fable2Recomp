@@ -2,5 +2,15 @@
 <RunSettings>
   <GdUnit4>
     <Parameters>--headless</Parameters>
+    <!-- Ten minutes for each step the test adapter runs before the tests: since 3.2.0 one of them
+         imports this game's assets with the editor. On a machine with no graphics card the editor
+         compresses the 4K star map on the processor, which alone is past the default two minutes
+         on a small build machine; the adapter then stops the import and runs no engine test. -->
+    <CompileProcessTimeout>600000</CompileProcessTimeout>
   </GdUnit4>
+  <RunConfiguration>
+    <!-- Twenty minutes for the whole run instead of the adapter's ten, so that the import above
+         has its ten and the tests still have theirs. The workflow stops the job at thirty. -->
+    <TestSessionTimeout>1200000</TestSessionTimeout>
+  </RunConfiguration>
 </RunSettings>

@@ -34,15 +34,13 @@
 
 cmake_minimum_required(VERSION 3.24)
 
-# THE ONE PLACE FOR THE VERSION. A move to another engine release changes the release name, the
-# template folder, the base URL and the checksums in this file, plus the Godot.NET.Sdk version in
-# Godot/refii-launcher.csproj and Godot/tests/Refii.Tests/Refii.Tests.csproj when the packages'
-# version changed.
-#
-# TRIAL PACKAGE. 4.8-refii0 is put together by hand from an engine build that still calls itself
-# "4.8.stable", so only the archives carry the refii0 name. It is not a published release: point
-# REFII_GODOT_BASE_URL at the folder that holds the files.
-set(REFII_GODOT_VERSION "4.8-refii0")
+# MOVING TO ANOTHER ENGINE RELEASE changes the release name, the template folder and the checksums
+# in this file, the GODOT_* values in .github/workflows/pr-tests.yml, the template folder in
+# Godot/tests/Refii.Tests/BuildCache/BuildCacheUnitTests.cs, and the Godot.NET.Sdk version in
+# Godot/refii-launcher.csproj and Godot/tests/Refii.Tests/Refii.Tests.csproj: release 4.8-refii1
+# has the C# packages 4.8.0-refii.1. The checksums are in the release's SHA256-SUMS.txt, and the
+# Mac's in SHA256-SUMS-macos.txt. A published release never changes its files.
+set(REFII_GODOT_VERSION "4.8-refii1")
 
 # The lowest Godot the modding SDK opens in (project.godot's feature tag) and the .NET major the
 # launcher targets. Written to the package's sdk/pins.json.
@@ -57,7 +55,7 @@ set(REFII_GODOT_FLAVOUR "mono")
 # than assembled from the version string. It is NOT derivable by concatenation -- the flavour
 # suffix and the release status are both in it -- and getting it wrong produces "no export
 # template found" at the end of a long build instead of at configure time.
-set(REFII_GODOT_TEMPLATE_DIR "4.8.stable.mono")
+set(REFII_GODOT_TEMPLATE_DIR "4.8.refii1.mono")
 
 # Where the archives are. -DREFII_GODOT_BASE_URL=... or the environment variable of that name takes
 # them from somewhere else, a local folder (file:///...) included. The checksums hold either way.
@@ -79,24 +77,25 @@ endif()
 # ARM64 one is "windows_arm64", and Linux is "linux_<arch>" throughout. They are spelled out
 # rather than assembled, so a wrong guess is impossible.
 #
-# NOT-BUILT-YET marks a platform our engine has no archive for. refii_fetch_godot stops on it.
+# NOT-BUILT-YET marks a platform our engine has no archive for. refii_fetch_godot stops on it. The
+# Mac files are added to a release after the others, so the Mac can be the only one with it.
 function(_refii_godot_editor_spec platform arch out_file out_sha)
     if(platform STREQUAL "windows" AND arch STREQUAL "x86_64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_win64.zip")
-        set(_s "NOT-BUILT-YET")
+        set(_s "0e61814143bea9b0a872025e7941aaec3643d2d16eb5acb2ae7b1c0a31e234f7")
     elseif(platform STREQUAL "windows" AND arch STREQUAL "arm64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_windows_arm64.zip")
-        set(_s "NOT-BUILT-YET")
+        set(_s "99b0ae52e96333edfe6110af7ef09234961c913a8ccee77d0fcf36f2d8bf0b9c")
     elseif(platform STREQUAL "linux" AND arch STREQUAL "x86_64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_linux_x86_64.zip")
-        set(_s "1bf8c9c30e39c10741ba5f55b4b306d2d832b58f0fb6ad07a578c0acf792be0d")
+        set(_s "d6e384afb71cc01e9e4837b886bac536e159db288db9b045800d2661c9e67a23")
     elseif(platform STREQUAL "linux" AND arch STREQUAL "arm64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_linux_arm64.zip")
-        set(_s "NOT-BUILT-YET")
+        set(_s "83f0b6c24ab9c9160c0a404d5db092abd1dc0508177ed458e620981dbf73151e")
     elseif(platform STREQUAL "macos" AND arch STREQUAL "arm64")
         # Ours is built for Apple Silicon only, not universal like the official one.
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_macos.arm64.zip")
-        set(_s "NOT-BUILT-YET")
+        set(_s "c2636f6245191ac900712bc3543441a4763680a30eac6019ced49c7681384a45")
     else()
         message(FATAL_ERROR
             "No pinned Godot editor for host ${platform}-${arch}. Add one to "
@@ -108,15 +107,20 @@ function(_refii_godot_editor_spec platform arch out_file out_sha)
     set(${out_sha} "${_s}" PARENT_SCOPE)
 endfunction()
 
-# One archive carries every platform's templates, so it is pinned once. The trial one holds the
-# Linux x86_64 templates only.
-function(_refii_godot_templates_spec out_file out_sha)
-    set(${out_file}
-        "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_export_templates.tpz"
-        PARENT_SCOPE)
-    set(${out_sha}
-        "d18c9fd8f4f609489a6b6ca55904f92d106b19ac9e6e2d62e4f7f179eb55f2a0"
-        PARENT_SCOPE)
+# The archive with the export TARGET platform's templates, and its SHA-256. One archive carries
+# Windows and Linux. The Mac has its own, because its files join a release that is already
+# published, and the shared one must keep its checksum.
+function(_refii_godot_templates_spec platform out_file out_sha)
+    if(platform STREQUAL "macos")
+        set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_macos.arm64_export_templates.tpz")
+        set(_s "68dce8c96717d40002cc25425d8e15bf951016b9aa5d84a61c9c71782d694054")
+    else()
+        set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_export_templates.tpz")
+        set(_s "9dbd1f20c1222505697f73dfd681a78c352d5bf5dd99d480c573e62a69526df4")
+    endif()
+
+    set(${out_file} "${_f}" PARENT_SCOPE)
+    set(${out_sha} "${_s}" PARENT_SCOPE)
 endfunction()
 
 # The name the export TARGET platform's release template has inside the .tpz. Windows and
@@ -263,7 +267,13 @@ function(refii_fetch_godot host_platform host_arch
             "(${_editor_file}). Build it and pin its checksum in cmake/refii_fetch_godot.cmake, "
             "or set REFII_GODOT_EXECUTABLE to a matching editor you have already.")
     endif()
-    _refii_godot_templates_spec(_templates_file _templates_sha)
+    _refii_godot_templates_spec("${target_platform}" _templates_file _templates_sha)
+    if(_templates_sha STREQUAL "NOT-BUILT-YET")
+        message(FATAL_ERROR
+            "Our Godot ${REFII_GODOT_VERSION} has no export templates for ${target_platform} yet "
+            "(${_templates_file}). Build them and pin their checksum in "
+            "cmake/refii_fetch_godot.cmake.")
+    endif()
     _refii_godot_template_name("${target_platform}" "${target_arch}" _template_name)
 
     # The editor is staged whole and the template is added beside it, so the two steps are
