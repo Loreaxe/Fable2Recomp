@@ -301,6 +301,16 @@ public readonly partial struct GameWindowSettings
 	}
 
 	/// <summary>
+	/// How much the 3D scale is reduced so the world keeps the pixel count of <see cref="Size"/> in a
+	/// window taller than it (1 when <see cref="MatchWindowResolution"/> is on). The path traced
+	/// scale is multiplied by it, as the raster scale is.
+	/// </summary>
+	public float WindowAnchorScale(Vector2I actualWindowSize) =>
+		!MatchWindowResolution && actualWindowSize.Y > 0 && Size.Y > 0 && actualWindowSize.Y > Size.Y
+			? (float)Size.Y / actualWindowSize.Y
+			: 1f;
+
+	/// <summary>
 	/// Effective 3D quality configuration for the root viewport given whether a 3D world is active.
 	/// When no 3D world is mounted (startup videos, title, main menu), root 3D scalers/MSAA/SSAA/TAA
 	/// stay disabled so the root viewport does not allocate or run extra full-screen passes.
@@ -378,7 +388,9 @@ public readonly partial struct GameWindowSettings
 		Viewport.Scaling3DModeEnum scalingMode,
 		bool useTaa)
 	{
-		bool temporalReconstruction = useTaa || scalingMode == Viewport.Scaling3DModeEnum.Fsr2;
+		// FSR 3.1 (7, the path traced picture's upscaler) is temporal like FSR 2.2.
+		bool temporalReconstruction = useTaa || scalingMode == Viewport.Scaling3DModeEnum.Fsr2 ||
+			(int)scalingMode == Refii.Lighting.Engine_RayTracing.ScalingFsr3;
 		float compensation = !temporalReconstruction && scaling3DScale < 1f && scaling3DScale > 0f
 			? -MathF.Log2(scaling3DScale)
 			: 0f;

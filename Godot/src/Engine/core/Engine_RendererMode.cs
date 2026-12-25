@@ -121,6 +121,40 @@ public static class Engine_RendererMode
     }
 
     /// <summary>
+    /// Whether the renderer that runs in this process may be ray traced: the Modern pipeline only.
+    /// The Classic look draws with the original game's own shaders, and the look with Classic asked
+    /// for but its shaders missing is not Modern either. Fixed with the mode once it is latched, so
+    /// a look changed in the launcher while the game runs does not move it.
+    /// </summary>
+    public static bool RayTracingAllowed => ModernModel;
+
+    /// <summary>
+    /// <see cref="RayTracingAllowed"/> for a title that does not run in this process: the launcher's
+    /// settings panel and its choice of rendering driver, from that title's config. The same rule
+    /// the game applies at launch, <c>REFII_LIGHTING_MODEL</c> and the title without Classic
+    /// shaders included, so the launcher and the game it starts agree.
+    /// </summary>
+    public static bool RayTracingAllowedFor(IReadOnlyDictionary<string, string> config, Engine_Title title)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(title);
+        string asked = System.Environment.GetEnvironmentVariable("REFII_LIGHTING_MODEL") ?? string.Empty;
+        if (asked.Length == 0 && config.TryGetValue("lighting_model", out string? model) && model is not null)
+        {
+            asked = model.Trim().Trim('"');
+        }
+
+        ComputeFor(
+            title,
+            Refii.Lighting.Engine_LightingFrame.IsClassic(asked),
+            classicShadersAvailable: false,
+            out bool modernModel,
+            out _,
+            out _);
+        return modernModel;
+    }
+
+    /// <summary>
     /// Latches both <see cref="ModernModel"/> and <see cref="ClassicActive"/> once after
     /// <c>REFII_GAME_DATA</c> has been resolved. Safe to call repeatedly; only the first call latches.
     /// Skipped automatically in Launcher, Godot Editor, and headless test hosts.

@@ -76,12 +76,25 @@ public static class GameChildProcess
 		// The graphics API is fixed when the rendering device is created, so it rides the command
 		// line too. Direct3D 12 is Windows-only; macOS draws with Metal, and everywhere else the
 		// driver is Vulkan whatever refii.toml says. HDR output on Windows requires Direct3D 12 (Godot's Windows display
-		// server does not support HDR swapchains under Vulkan).
+		// server does not support HDR swapchains under Vulkan), so HDR asks for Direct3D 12, unless ray tracing is
+		// on: that needs Vulkan and goes first.
 		WriteRendererSettings(config, title);
 
 		string driver = ResolveRenderingDriver(
-			config, System.OperatingSystem.IsWindows(), System.OperatingSystem.IsMacOS());
+			config, System.OperatingSystem.IsWindows(), System.OperatingSystem.IsMacOS(),
+			Refii.Lighting.Engine_RayTracing.Probe(), title);
+		if (System.OperatingSystem.IsWindows() && driver == "vulkan" &&
+			Refii.Core.Engine_RefiiConfig.String(config, "rendering_driver", "d3d12") == "d3d12")
+		{
+			GD.Print("[launch] ray tracing is on: using the Vulkan rendering driver on Windows (Direct3D 12 traces no rays in this engine)");
+		}
+		if (System.OperatingSystem.IsWindows() && driver == "vulkan" &&
+			Refii.Core.Engine_RefiiConfig.Bool(config, "hdr_output", false))
+		{
+			GD.Print("[launch] HDR output stays asked for with Vulkan; the game draws SDR, still ray traced, if this card or driver has no HDR output there");
+		}
 		if (System.OperatingSystem.IsWindows()
+			&& driver == "d3d12"
 			&& Refii.Core.Engine_RefiiConfig.Bool(config, "hdr_output", false)
 			&& Refii.Core.Engine_RefiiConfig.String(config, "rendering_driver", "d3d12") == "vulkan")
 		{
@@ -324,8 +337,16 @@ public static class GameChildProcess
 	/// On Windows, HDR output requires Direct3D 12 (Godot's Windows display server does not
 	/// support HDR swapchains under Vulkan), so requesting HDR automatically selects Direct3D 12.
 	/// </summary>
+	/// <remarks>
+	/// RAY TRACING NEEDS VULKAN. Direct3D 12 stays the Windows default; with <c>ray_tracing</c> on
+	/// the game starts with Vulkan instead, unless an earlier Vulkan start found no ray tracing on
+	/// this card. That goes before the HDR rule: with both on the picture is traced, and HDR is
+	/// kept where Vulkan has it (<see cref="Refii.Lighting.Engine_RayTracing.HdrNote"/>).
+	/// </remarks>
 	public static string ResolveRenderingDriver(
-		IReadOnlyDictionary<string, string> config, bool isWindows, bool isMacOS = false)
+		IReadOnlyDictionary<string, string> config, bool isWindows, bool isMacOS = false,
+		Refii.Lighting.Engine_RayTracing.Availability? rayTracing = null,
+		Refii.Core.Engine_Title? title = null)
 	{
 		if (isMacOS)
 		{
@@ -333,6 +354,15 @@ public static class GameChildProcess
 		}
 
 		if (!isWindows)
+		{
+			return "vulkan";
+		}
+
+		if (rayTracing is { } availability &&
+			Refii.Lighting.Engine_RayTracing.WantsVulkanOnWindows(
+				config,
+				availability,
+				Refii.Core.Engine_RendererMode.RayTracingAllowedFor(config, title ?? Refii.Core.Engine_Title.Active)))
 		{
 			return "vulkan";
 		}

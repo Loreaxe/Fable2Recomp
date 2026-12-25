@@ -27,6 +27,97 @@ public static class Engine_GpuIndirectFoliage
     /// <summary>Automatic feature toggle (enabled by default on Forward+; falls back cleanly if RD unsupported).</summary>
     public static bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// True while the world is path traced. Rays cannot follow this culling: the compute shader packs
+    /// the visible plants into new slots every frame, so the traced copy of a batch pairs slot N with
+    /// last frame's slot N (false motion of up to thousands of pixels) and can go missing altogether.
+    /// While set, no batch is upgraded, and <see cref="SetRayTraced"/> has put the upgraded ones back.
+    /// </summary>
+    public static bool RayTraced { get; private set; }
+
+    /// <summary>
+    /// Whether an upgraded batch keeps its plain MultiMesh so ray tracing can be switched on in play.
+    /// Costs the plain instance buffer (64 bytes a plant) a second time, so it is kept only on a
+    /// machine that can trace rays in this process.
+    /// </summary>
+    public static bool KeepsPlainForm =>
+        !Engine_AppRoot.IsTestHost && Engine_RayTracing.CanRunHere;
+
+    /// <summary>
+    /// Ray tracing switched on or off. ON: every upgraded batch goes back to its plain MultiMesh with
+    /// the draw distance and reflection layers it had, here on the main thread, and later batches
+    /// stay plain. OFF: batches built from now on are upgraded again; the ones built while tracing
+    /// stay plain until their region is built again.
+    ///
+    /// NOT THE FORM A LOAD UNDER RAY TRACING BUILDS. A batch that was to be upgraded was placed as
+    /// one MultiMesh for the whole region (Engine_LevelProps.Placements, consolidateIndirectFoliage),
+    /// because the compute shader then culls it plant by plant. Put back, it is that region-wide
+    /// MultiMesh: drawn or hidden as one box at one draw distance, interior and record-gated plants
+    /// in it, and not registered with the Hi-Z culler. A region built while tracing gets the usual
+    /// per-cell batches instead. So after a switch in play the plants' look at a distance and their
+    /// cost can differ from a fresh load until the region is rebuilt; a level reload gives the
+    /// proper form.
+    /// </summary>
+    public static void SetRayTraced(bool rayTraced)
+    {
+        if (RayTraced == rayTraced)
+        {
+            return;
+        }
+
+        RayTraced = rayTraced;
+        if (!rayTraced)
+        {
+            return;
+        }
+
+        List<BatchEntry> taken;
+        lock (Sync)
+        {
+            taken = new List<BatchEntry>(Batches);
+        }
+
+        int reverted = 0;
+        int lost = 0;
+        foreach (BatchEntry entry in taken)
+        {
+            if (RevertToPlain(entry))
+            {
+                reverted++;
+            }
+            else
+            {
+                lost++;
+            }
+        }
+
+        if (reverted + lost > 0)
+        {
+            GD.Print($"[indirect-foliage] ray tracing on: {reverted} plant batches back to plain MultiMeshes" +
+                (lost > 0 ? $", {lost} without a kept plain form stay GPU-culled until their region is rebuilt" : string.Empty));
+        }
+    }
+
+    /// <summary>Puts one batch back to the MultiMesh it had before <see cref="TryUpgradeBatch"/>. Main thread.</summary>
+    private static bool RevertToPlain(BatchEntry entry)
+    {
+        if (entry.Plain is not { } plain || !GodotObject.IsInstanceValid(plain) ||
+            entry.Node is not { } node || !GodotObject.IsInstanceValid(node))
+        {
+            return false;
+        }
+
+        // Out of the dispatch list first, so the render thread never culls into buffers that are going away.
+        DetachBatch(entry);
+        node.Multimesh = plain;
+        node.VisibilityRangeEnd = entry.PlainRangeEnd;
+        node.VisibilityRangeEndMargin = entry.PlainRangeEndMargin;
+        node.Layers = entry.PlainLayers;
+        entry.Plain = null;
+        entry.Node = null;
+        return true;
+    }
+
     /// <summary>Opt-in 2 Hz readback of GPU indirect command buffers (0.00 ms overhead when false).</summary>
     public static bool DiagnosticsReadbackEnabled { get; set; }
 
@@ -59,6 +150,13 @@ public static class Engine_GpuIndirectFoliage
         public required float MaxDrawDist;
         public volatile bool Detached;
         public int LastDrawnInstances;
+
+        // Kept for ray tracing switched on in play (KeepsPlainForm): the node and what it had before the upgrade.
+        public MultiMeshInstance3D? Node;
+        public MultiMesh? Plain;
+        public float PlainRangeEnd;
+        public float PlainRangeEndMargin;
+        public uint PlainLayers;
         public readonly Engine_UniformSetKey UniformSet = new(6);
     }
 
@@ -209,7 +307,7 @@ public static class Engine_GpuIndirectFoliage
 
     /// <summary>Runtime eligibility check: Forward+ with verified RD indirect support, foliage, non-shadowed, &gt;= 64 instances.</summary>
     public static bool IsEligible(bool forwardPlus, bool isFoliage, bool castsShadow, int instanceCount) =>
-        Enabled && IsRuntimeSupported && IsCandidateEligible(forwardPlus, isFoliage, castsShadow, instanceCount);
+        Enabled && !RayTraced && IsRuntimeSupported && IsCandidateEligible(forwardPlus, isFoliage, castsShadow, instanceCount);
 
     /// <summary>
     /// Attempts to upgrade <paramref name="node"/>'s static <see cref="MultiMesh"/> to a Godot 4.7
@@ -224,7 +322,7 @@ public static class Engine_GpuIndirectFoliage
         float maxDrawDist,
         string? label = null)
     {
-        if (!Enabled || Engine_AppRoot.IsTestHost || Engine_Platform.IsMobileRenderer ||
+        if (!Enabled || RayTraced || Engine_AppRoot.IsTestHost || Engine_Platform.IsMobileRenderer ||
             Engine_RdHealth.IsDeviceLost || localTransforms.Count < MinInstances)
         {
             return false;
@@ -351,7 +449,11 @@ public static class Engine_GpuIndirectFoliage
 
         // Preserve tight batch CustomAabb and disable coarse node-center VisibilityRangeEnd so
         // consolidated region foliage is culled strictly per plant by fable_multimesh_cull.glsl.
-        if (node.Multimesh is { } prevMm)
+        MultiMesh? plainMm = node.Multimesh;
+        float plainRangeEnd = node.VisibilityRangeEnd;
+        float plainRangeEndMargin = node.VisibilityRangeEndMargin;
+        uint plainLayers = node.Layers;
+        if (plainMm is { } prevMm)
         {
             indirectMm.CustomAabb = prevMm.CustomAabb;
         }
@@ -377,6 +479,14 @@ public static class Engine_GpuIndirectFoliage
             SurfaceCount = surfaceCount,
             MaxDrawDist = maxDrawDist,
         };
+        if (plainMm is not null && KeepsPlainForm)
+        {
+            entry.Node = node;
+            entry.Plain = plainMm;
+            entry.PlainRangeEnd = plainRangeEnd;
+            entry.PlainRangeEndMargin = plainRangeEndMargin;
+            entry.PlainLayers = plainLayers;
+        }
 
         node.TreeExiting += () => DetachBatch(entry);
 
@@ -458,7 +568,10 @@ public static class Engine_GpuIndirectFoliage
     /// Updates the per-instance culling cutoff for an already-registered indirect foliage batch.
     /// Returns true if the node owns an active indirect batch.
     /// </summary>
-    public static bool UpdateBatchMaxDrawDist(MultiMeshInstance3D node, float maxDrawDist)
+    /// <param name="plainRangeEnd">The node's own draw distance as just recomputed, which an upgraded batch does not use but its kept plain form must get when it is put back.</param>
+    /// <param name="plainRangeEndMargin">Its margin, likewise.</param>
+    public static bool UpdateBatchMaxDrawDist(
+        MultiMeshInstance3D node, float maxDrawDist, float plainRangeEnd, float plainRangeEndMargin)
     {
         if (node.Multimesh is not { } mm)
         {
@@ -480,6 +593,8 @@ public static class Engine_GpuIndirectFoliage
                 if (entry.MultiMeshRid == rid)
                 {
                     entry.MaxDrawDist = clamped;
+                    entry.PlainRangeEnd = plainRangeEnd;
+                    entry.PlainRangeEndMargin = plainRangeEndMargin;
                     updated = true;
                 }
             }
@@ -527,6 +642,17 @@ public static class Engine_GpuIndirectFoliage
         if (parked is null || parked.Items.Count == 0)
         {
             return;
+        }
+
+        if (RayTraced)
+        {
+            // A region parked before ray tracing was switched on: its batches come back plain.
+            // One without a kept plain form resumes below, GPU-culled: wrong motion beats no plants.
+            parked.Items.RemoveAll(RevertToPlain);
+            if (parked.Items.Count == 0)
+            {
+                return;
+            }
         }
 
         lock (Sync)

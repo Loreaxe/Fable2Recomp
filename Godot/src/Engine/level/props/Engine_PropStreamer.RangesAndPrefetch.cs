@@ -598,7 +598,8 @@ public partial class Engine_PropStreamer
             {
                 Engine_PropDrawRange.RestampLive(multi);
                 ApplyVisibilityRange(multi, multi.Multimesh.Mesh, 1f, out float perPlantDrawDist);
-                if (Engine_GpuIndirectFoliage.UpdateBatchMaxDrawDist(multi, perPlantDrawDist))
+                if (Engine_GpuIndirectFoliage.UpdateBatchMaxDrawDist(
+                        multi, perPlantDrawDist, multi.VisibilityRangeEnd, multi.VisibilityRangeEndMargin))
                 {
                     multi.VisibilityRangeEnd = 0f;
                     multi.VisibilityRangeEndMargin = 0f;

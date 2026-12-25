@@ -678,7 +678,8 @@ public partial class Engine_PropStreamer
                 upgradedToIndirect = Engine_GpuIndirectFoliage.TryUpgradeBatch(
                         indirectCandidate, mesh, statedLocal, stagedSlots, perPlantDrawDist,
                         indirectCandidate.Name.ToString());
-                if (!upgradedToIndirect)
+                // Not a failure while ray tracing: the batch was marked before the switch and stays plain on purpose.
+                if (!upgradedToIndirect && !Engine_GpuIndirectFoliage.RayTraced)
                 {
                     GD.PushWarning($"[indirect-foliage] upgrade failed for {indirectCandidate.Name} ({statedLocal.Length} instances); falling back to static MultiMesh.");
                 }

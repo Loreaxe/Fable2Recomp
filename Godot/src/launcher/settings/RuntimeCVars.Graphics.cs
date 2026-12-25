@@ -106,6 +106,38 @@ public static partial class RuntimeCVarsGodot
             OwnerTitle: Fable2PubGames,
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
+        new(Refii.Lighting.Engine_RayTracing.ModeKey, LightingCategory, RuntimeCVarType.String,
+            Refii.Lighting.Engine_RayTracing.ModeOff,
+            "Path tracing lights the whole world with traced rays: shadows, reflections and bounced light "
+            + "from one method, in place of shadow maps and screen-space effects. It needs a graphics card "
+            + "with ray tracing and costs most of the frame rate. On Windows the game starts with Vulkan "
+            + "instead of Direct3D 12 while this is on, and HDR output is not available with it. The first "
+            + "time, the picture stays as before for a minute or more while the shaders are prepared.",
+            "off|Off,path|Path Tracing",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Lighting.Engine_RayTracing.DenoiserKey, LightingCategory, RuntimeCVarType.String, "standard",
+            "Cleans the grain out of the path traced picture. 'Standard' works on each frame alone (Open "
+            + "Image Denoise 2 in the game's own shaders); slowly changing light can shimmer. 'Temporal' also "
+            + "uses earlier frames and upscales the picture itself (Open Image Denoise 3), which is steadier; "
+            + "a card without the needed driver feature uses Standard instead. 'Off' shows the raw grain.",
+            "standard|Standard,temporal|Temporal,off|Off",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Lighting.Engine_RayTracing.UpscalerKey, LightingCategory, RuntimeCVarType.String, "fsr3",
+            "How the path traced picture is scaled up to the window. AMD FSR 3.1 works on every graphics "
+            + "card and also steadies the picture between frames. Off scales plainly. Not used with the "
+            + "Temporal denoiser, which upscales itself.",
+            "fsr3|AMD FSR 3.1,off|Off",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Lighting.Engine_RayTracing.ScaleKey, LightingCategory, RuntimeCVarType.Int, "67",
+            "The share of the window's resolution the world is path traced at, before it is scaled up. "
+            + "The menus and HUD stay at full resolution. Lower is much faster and softer, most of all on "
+            + "grass and leaves. Separate from the 3D render scale used without ray tracing.",
+            Refii.Lighting.Engine_RayTracing.ScaleChoices,
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("hdr_output", LightingCategory, RuntimeCVarType.Bool, "false",
             "Output HDR to a display that supports it: highlights the SDR picture clips at "
             + "white are shown up to the display's peak brightness, and everything below "

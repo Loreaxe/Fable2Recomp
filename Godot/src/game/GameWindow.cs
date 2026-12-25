@@ -574,6 +574,7 @@ public partial class GameWindow : Node
 		PlatformHost?.OnWindowProcess(delta);
 		UpdateEffectiveMaxFps();
 		SyncRoot3DQualityWithWorldState();
+		SyncRayTracing();
 		if (ShouldRunWorldTicks(GameWorld.HasActiveWorld))
 		{
 			Refii.Level.Engine_PropFarShading.Tick(this);
@@ -1171,6 +1172,32 @@ public partial class GameWindow : Node
 		ApplyRoot3DQuality(view, _windowSettings, physicalSize, activeWorld, canvasLayout, stretch);
 	}
 
+	/// <summary>
+	/// The ray tracing settings, followed every frame: a change in the config file (the launcher's
+	/// panel, the debug channel) reaches the open window within half a second, a new level's
+	/// environment is written as it appears, and the viewport's scale and upscaler follow.
+	/// The environment traces only while the world is shown, by the same rule as the viewport's
+	/// scale just below, so a level streaming in behind the load cover is never path traced at
+	/// the cover's plain full resolution.
+	/// </summary>
+	private void SyncRayTracing()
+	{
+		bool worldShown = GameWorld.ShouldEnableWorldQualityAndEffects(
+			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle);
+		if (!Refii.Lighting.Engine_RayTracing.Tick(
+				Refii.Level.Engine_SkyEnvironmentNode.Current?.Environment, worldShown) ||
+			!IsInsideTree() || GetTree()?.Root is not { } root || !IsInstanceValid(root))
+		{
+			return;
+		}
+
+		Viewport view = GetViewport();
+		if (IsInstanceValid(view))
+		{
+			SyncViewportQuality(root, view);
+		}
+	}
+
 	private void SyncRoot3DQualityWithWorldState()
 	{
 		bool activeWorld = GameWorld.ShouldEnableWorldQualityAndEffects(
@@ -1204,6 +1231,23 @@ public partial class GameWindow : Node
 			Viewport.Msaa msaaMode,
 			Viewport.ScreenSpaceAAEnum ssaaMode,
 			bool useTaa) = settings.ResolveRoot3DQuality(actualWindowSize, activeWorld);
+
+		// PATH TRACING HAS ITS OWN SCALE AND UPSCALER (Engine_RayTracing): FSR 3.1 or plain scaling,
+		// never the raster scaler's choice, and no MSAA, post-process AA or TAA, which a traced
+		// picture does not use. Only with a world on screen, as for the raster quality above; the
+		// environment starts tracing by the same rule (Engine_RayTracing.TracesNow).
+		Refii.Lighting.Engine_RayTracing.Effective traced = Refii.Lighting.Engine_RayTracing.Current;
+		if (Refii.Lighting.Engine_RayTracing.TracesNow(traced, activeWorld))
+		{
+			scalingMode = (Viewport.Scaling3DModeEnum)traced.ScalingMode;
+			scaling3D = Mathf.Clamp(
+				traced.Scale * settings.WindowAnchorScale(actualWindowSize),
+				Refii.Lighting.Engine_RayTracing.MinScalePercent / 100f,
+				1f);
+			msaaMode = Viewport.Msaa.Disabled;
+			ssaaMode = Viewport.ScreenSpaceAAEnum.Disabled;
+			useTaa = false;
+		}
 
 		scaling3D = GameCanvasResolution.WorldScale(scaling3D, canvasStretch, canvasLayout);
 

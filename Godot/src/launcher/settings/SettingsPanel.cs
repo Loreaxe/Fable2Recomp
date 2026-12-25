@@ -1013,12 +1013,32 @@ public partial class SettingsPanel : VBoxContainer
 		if (definition.Name == "hdr_output")
 		{
 			AddHdrControls(row, definition, current);
+			if (SettingMetadata.HdrNote(_model.Values) is { } hdrNote)
+			{
+				// HDR WHILE TRACING: the switch stays as the player set it; the row says what the
+				// Vulkan start that ray tracing needs does with it.
+				AddLockNote(parent, hdrNote);
+			}
 			return;
 		}
 
 		List<RuntimeCVarOption> options = RuntimeSettingsModel.OptionsFor(definition, _model.Values);
 		Control editor = BuildModernEditor(definition, meta, current, options, resetBtn, baseline);
 		row.AddChild(editor);
+		if (SettingMetadata.LockReason(definition.Name, _model.Values) is { } lockReason)
+		{
+			// GREYED OUT WITH ITS REASON: the row stays where a player looks for it, cannot be
+			// changed, and says why (no ray tracing on this card, or ray tracing is off).
+			if (editor is BaseButton lockedEditor)
+			{
+				lockedEditor.Disabled = true;
+			}
+			editor.TooltipText = lockReason;
+			resetBtn.Disabled = true;
+			name.AddThemeColorOverride("font_color", LauncherTokens.Sepia);
+			AddLockNote(parent, lockReason);
+			return;
+		}
 		AddSettingNote(parent, definition, current); // SettingsPanel.SettingNotes.cs
 	}
 
@@ -1436,8 +1456,13 @@ public partial class SettingsPanel : VBoxContainer
 
 		bool contextualTrigger = definition.Name is
 			"display_aspect" or "monitor" or "render_scaler" or "fsr_quality" or
-			"dynamic_sky_and_weather" or "placed_light_shadows";
-		if (forceRebuild || contextualTrigger)
+			"dynamic_sky_and_weather" or "placed_light_shadows" or
+			Refii.Lighting.Engine_RayTracing.ModeKey or Refii.Lighting.Engine_RayTracing.DenoiserKey or
+			"lighting_model";
+		// The HDR row's note about ray tracing comes and goes with the HDR switch too.
+		bool hdrNoteChanges = definition.Name == "hdr_output" && OperatingSystem.IsWindows() &&
+			Refii.Lighting.Engine_RayTracing.Settings.FromValues(_model.Values).PathTracing;
+		if (forceRebuild || contextualTrigger || hdrNoteChanges)
 		{
 			Rebuild();
 		}
@@ -1650,6 +1675,14 @@ public partial class SettingsPanel : VBoxContainer
 	{
 		string? valueNote = SettingMetadata.ValueNote(key, value);
 		string? restartNote = SettingMetadata.NeedsRestart(key) ? SettingMetadata.RestartSettingNote : null;
+		if (key == Refii.Lighting.Engine_RayTracing.ModeKey)
+		{
+			// Live where the game already draws with Vulkan; from Direct3D 12 it is a restart, and
+			// a card not yet checked says so.
+			string reason = Refii.Lighting.Engine_RayTracing.Reason(Refii.Lighting.Engine_RayTracing.Probe());
+			valueNote = reason.Length == 0 ? null : reason;
+			restartNote = reason.Length == 0 ? null : SettingMetadata.RestartSettingNote;
+		}
 		if (valueNote is null)
 		{
 			return restartNote;
@@ -1672,6 +1705,16 @@ public partial class SettingsPanel : VBoxContainer
 		note.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
 		parent.AddChild(note);
 		_settingNotes[definition.Name] = note;
+	}
+
+	private void AddLockNote(VBoxContainer parent, string reason)
+	{
+		Label note = MakeLabel(reason);
+		note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		note.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		note.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
+		note.AddThemeColorOverride("font_color", LauncherTokens.Sepia);
+		parent.AddChild(note);
 	}
 
 	private void RefreshSettingNote(string name, string value)

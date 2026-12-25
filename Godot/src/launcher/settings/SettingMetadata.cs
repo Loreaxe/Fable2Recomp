@@ -77,6 +77,36 @@ public static class SettingMetadata
     /// <summary>Advanced section grouping shader, mobile, and performance tuning switches.</summary>
     public const string PerformanceTuningSection = "Performance & Shader Tuning";
 
+    /// <summary>Section holding the ray tracing switch and its denoiser, upscaler and scale.</summary>
+    public const string RayTracingSection = "Ray Tracing";
+
+    /// <summary>
+    /// Why a setting cannot be changed on this machine or with the current choices, or null when it can:
+    /// the panel greys the row out and shows the sentence under it.
+    /// </summary>
+    public static string? LockReason(string key, IReadOnlyDictionary<string, string> values) =>
+        Refii.Lighting.Engine_RayTracing.IsKey(key)
+            ? Refii.Lighting.Engine_RayTracing.LockReason(
+                key,
+                values,
+                Refii.Lighting.Engine_RayTracing.Probe(),
+                Refii.Core.Engine_RendererMode.RayTracingAllowedFor(values, Refii.Core.Engine_Title.Active))
+            : null;
+
+    /// <summary>
+    /// What the HDR row says while ray tracing is on, or null: on Windows ray tracing starts the game
+    /// with Vulkan, and HDR output is kept only where Vulkan has it. The saved setting is not changed.
+    /// </summary>
+    public static string? HdrNote(IReadOnlyDictionary<string, string> values) =>
+        OperatingSystem.IsWindows()
+            ? Refii.Lighting.Engine_RayTracing.HdrNote(
+                values,
+                Refii.Lighting.Engine_RayTracing.Probe(),
+                Refii.Core.Engine_RendererMode.RayTracingAllowedFor(values, Refii.Core.Engine_Title.Active),
+                isWindows: true,
+                Refii.Lighting.Engine_RayTracing.VulkanHdr())
+            : null;
+
     /// <summary>Desktop Forward+ capability set.</summary>
     public const SettingCapabilities DesktopForwardPlus =
         SettingCapabilities.DesktopWindow | SettingCapabilities.ForwardPlus;
@@ -1109,6 +1139,22 @@ public static class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Baked Shadow Distance",
                 "Maximum distance from the eye in metres beyond which baked static light shadows are sampled.",
                 new NumericRange(0.0, 300.0, 5.0, " m", "Off", AllowGreater: true), Order: 846),
+            [Refii.Lighting.Engine_RayTracing.ModeKey] = new(
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Ray Tracing",
+                "Path tracing: traced shadows, reflections and bounced light. Needs a ray tracing graphics card.",
+                Order: 61),
+            [Refii.Lighting.Engine_RayTracing.DenoiserKey] = new(
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Denoiser",
+                "Standard cleans each frame alone; Temporal also uses earlier frames and upscales.",
+                Order: 62),
+            [Refii.Lighting.Engine_RayTracing.UpscalerKey] = new(
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Upscaler",
+                "AMD FSR 3.1 scales the traced picture up to the window on every graphics card.",
+                Order: 63),
+            [Refii.Lighting.Engine_RayTracing.ScaleKey] = new(
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Resolution Scale",
+                "Share of the window's resolution the world is traced at; the HUD stays at 100%.",
+                Order: 64),
             ["hdr_output"] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "HDR Display Output",
                 "Outputs unclamped high-dynamic-range highlights on supported HDR monitors.",
