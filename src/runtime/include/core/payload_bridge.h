@@ -1146,6 +1146,10 @@ uint32_t refii_bridge_static_world_owned_count(void);
 int32_t refii_bridge_static_world_should_sync_auxiliaries(uint32_t walk_serial);
 void refii_bridge_static_world_sync_deactivated_layers(const uint32_t* hashes, uint32_t count);
 void refii_bridge_static_world_sync_dead_entities(const uint64_t* uids, uint32_t count);
+// The guest switched one level layer on (active != 0) or off, said at the moment it did. Holds
+// the same set the sync of the deactivated list compares against, so the two never state one
+// change twice.
+void refii_bridge_static_world_state_layer(uint32_t layer_hash, int32_t active);
 // The guest replaced an entity's model with one its definition did not place. From then on its
 // record is promoted the next time it is sampled, so the dynamic path draws the stated model.
 void refii_bridge_static_world_state_model_changed(uint64_t record_uid);

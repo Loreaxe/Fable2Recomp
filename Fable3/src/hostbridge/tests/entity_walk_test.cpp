@@ -1038,6 +1038,67 @@ void CheckStaticWorldState() {
     refii_bridge_static_world_clear();
 }
 
+// Fable 3's deactivated layer list (world manager +0x4C head, +0x50 size) through the shared
+// reader: a list that cannot be read whole is not "no layer is off", and leaves the layers as
+// they were last stated.
+void CheckUnreadableLayerListKeepsStatedLayers() {
+    SyntheticMemory mem;
+    const uint32_t wm = 0x40100000u;
+    const uint32_t head = 0x40100100u;
+    const uint32_t node = 0x40100140u;
+    const uint32_t layer = 0xABCD0003u;
+    for (uint32_t at : {wm, wm + 0x4Cu, head, node, node + 8u}) {
+        mem.Put32(at, 0u);
+    }
+    mem.Put32(wm + 0x4Cu, head);
+    mem.Put32(wm + 0x50u, 1u);
+    mem.Put32(head, node);
+    mem.Put32(node, head);
+    mem.Put32(node + 8u, layer);
+
+    refii_bridge_static_world_clear();
+    const uint32_t owned[1] = {0xCAFE0003u};
+    refii_bridge_static_world_set_owned_records(owned, 1u);
+    uint32_t buf[4]{};
+    RefiiStaticWorldEvent events[4]{};
+
+    uint32_t read = walk::ReadDeactivatedLayers(mem, wm, buf, 4u);
+    refii::walk::SyncDeactivatedLayers(buf, read, 4u);
+    if (read != 1u || buf[0] != layer || refii_bridge_static_world_drain(events, 4u) != 1u ||
+        events[0].kind != static_cast<uint8_t>(REFII_STATIC_WORLD_LAYER_STATE) || events[0].flags != 0u ||
+        events[0].param0 != layer) {
+        Fail(0u, "a whole F3 layer list must state its layer off");
+    }
+
+    const auto unreadable_keeps = [&](uint32_t world, const char* what) {
+        read = walk::ReadDeactivatedLayers(mem, world, buf, 4u);
+        refii::walk::SyncDeactivatedLayers(buf, read, 4u);
+        if (read != refii::walk::kLayersUnreadable || refii_bridge_static_world_drain(events, 4u) != 0u) {
+            Fail(0u, what);
+        }
+    };
+    mem.Put32(wm + 0x50u, 4097u);
+    unreadable_keeps(wm, "an F3 layer list longer than 4096 must leave the layers as stated");
+    mem.Put32(wm + 0x50u, 1u);
+    mem.Put32(wm + 0x4Cu, 0u);
+    unreadable_keeps(wm, "an F3 layer list without a head must leave the layers as stated");
+    mem.Put32(wm + 0x4Cu, head);
+    mem.Put32(node, 0u);
+    unreadable_keeps(wm, "a torn F3 layer list must leave the layers as stated");
+    mem.Put32(node, head);
+    unreadable_keeps(0u, "no F3 world manager must leave the layers as stated");
+
+    mem.Put32(wm + 0x50u, 0u);
+    mem.Put32(head, head);
+    read = walk::ReadDeactivatedLayers(mem, wm, buf, 4u);
+    refii::walk::SyncDeactivatedLayers(buf, read, 4u);
+    if (read != 0u || refii_bridge_static_world_drain(events, 4u) != 1u || events[0].flags != 1u ||
+        events[0].param0 != layer) {
+        Fail(0u, "an empty F3 layer list must state the layer on");
+    }
+    refii_bridge_static_world_clear();
+}
+
 void CheckPlausibleAddressAndMisalignedPointer() {
     if (refii::walk::PlausibleAddress(0x8E62852Eu) || refii::walk::PlausibleAddress(0x84000000u)) {
         Fail(0u, "PlausibleAddress must reject unmapped 0x84..0x9F Xbox 360 range");
@@ -1132,6 +1193,7 @@ int main() {
     CheckAppearanceSublist();
     CheckDeadCreatureFlag();
     CheckStaticWorldState();
+    CheckUnreadableLayerListKeepsStatedLayers();
     CheckPlausibleAddressAndMisalignedPointer();
     CheckHighlightReadsOffset60NotFresnel();
     uint32_t walked = 0u;

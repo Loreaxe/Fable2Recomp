@@ -11033,6 +11033,8 @@
 0x824CBC68 = { name = "rex_CECHealth_Modify" }
 0x82460BF0 = { name = "rex_lhLuaScriptSystem_OnLevelLoad" }
 0x8231CB90 = { name = "rex_lhWorld_UnloadLevel" }
+0x8231D8F0 = { name = "rex_lhWorld_ActivateLayer" }
+0x8231DBE0 = { name = "rex_lhWorld_DeactivateLayer" }
 0x82445DB8 = { name = "rex_lhSaveManager_WriteSave" }
 0x824457E8 = { name = "rex_lhSaveManager_WritePackage" }
 0x82445A28 = { name = "rex_lhSaveManager_WriteHeroPackage" }
@@ -11481,6 +11483,9 @@
 0x82A406D8 = { name = "rex_lhDecal_ExecuteClearCommand" }
 0x825C1A30 = { name = "rex_CECGraphicAppearanceLight_SetAsActive" }
 0x825C23D8 = { name = "rex_CECGraphicAppearanceLight_MarkDirty" }
+0x825C1DC0 = { name = "rex_CECGraphicAppearanceLight_SendActivePacket" }
+0x825C0CC0 = { name = "rex_CECGraphicAppearanceLight_ApplyDefinition" }
+0x825C14B8 = { name = "rex_CECGraphicAppearanceLight_Serialize" }
 0x82A77F60 = { name = "rex_Weather_AddSnowPush" }
 0x821E3180 = { name = "rex_lhClothSim_FrameDispatch" }
 0x8222E2B8 = { name = "rex_lhSkinning_BuildGpuPalette" }
@@ -11693,8 +11698,10 @@
 0x825720A8 = { name = "rex_CECGraphicAppearance_ApplyDefinition" }
 0x82572238 = { name = "rex_CECGraphicAppearance_Serialize" }
 0x82573318 = { name = "rex_CECGraphicAppearance_ReplicateAppearance" }
+0x825728E8 = { name = "rex_CECGraphicAppearance_NotifyChanged" }
 0x825738F0 = { name = "rex_CECGraphicAppearance_SetHighlightColour" }
 0x828E7EE0 = { name = "rex_CECGraphicAppearanceStaticMesh_SetMesh" }
+0x8257E828 = { name = "rex_CECGraphicAppearanceAnimatedMesh_SetMesh" }
 0x825B38B0 = { name = "rex_lhSetTextureLayersCommand_Ctor" }
 0x825EEF58 = { name = "rex_lhObjectAttachment_ResolveLoaded" }
 0x825B5F30 = { name = "rex_CECCompositeModel_ApplyCharacterCreationRecord" }

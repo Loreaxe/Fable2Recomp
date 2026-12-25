@@ -166,3 +166,21 @@ REX_EXTERN(rex_CECGraphicAppearance_ScalarDtor) {
   }
   REFII_VFS_NATIVE_PASSTHROUGH(rex_CECGraphicAppearance_ScalarDtor);
 }
+
+// THE CHANGED NOTICE. `sub_825728E8(CECGraphicAppearance* r3)` (disc `sub_82547590`) walks the
+// component's listener list (`lwz r11,16(r3)` / `addi r29,r3,12`, 0x825728F4 / 0x825728F8) and
+// calls each listener's slot +8. 30 callers in each build, 22 of which skip it while change bit
+// 0x80 of +0x90 is still set, so those run it once per pending period: the setters above, the
+// static and animated mesh setters, the animated mesh's and the morph's slot 15, the entity type
+// change (`sub_82365258`, 0x82365F64 / disc 0x82361604), the appearance modifiers, the texture
+// morphs, Light.SetAsActive, ShadowCreature.ShadowiseEntity, the held items' draw distances.
+// The walk holds the model it sampled for an entity; this has it sample the entity again for
+// every one of them, those with no hook of their own included.
+REX_EXTERN(rex_CECGraphicAppearance_NotifyChanged) {
+  refii::vfs::EnsureAlternateSignalStack();
+  REX_FUNC_PROLOGUE();
+  if (base != nullptr && ctx.r3.u32 >= 0x10000u && ctx.r3.u32 < 0xC0000000u) {
+    refii::fable2::walk::MarkPartitionEntityDirty(refii::vfs::LoadGuestU32(base, ctx.r3.u32 + 4u));
+  }
+  REFII_VFS_NATIVE_PASSTHROUGH(rex_CECGraphicAppearance_NotifyChanged);
+}

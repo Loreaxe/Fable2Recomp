@@ -98,16 +98,23 @@ inline bool ReadGuestRepString(const Memory& memory, uint32_t field, char* out, 
   return true;
 }
 
+/// What ReadDeactivatedLayersAt answers when the guest's list cannot be read whole. It is not "no
+/// layer is off": a caller that took it so would show every hidden placed copy again.
+inline constexpr uint32_t kLayersUnreadable = 0xFFFFFFFFu;
+
+/// The hashes of the guest's deactivated layers, or kLayersUnreadable when there is no world
+/// manager, the list's head or one of its links is not a guest address, its size is past 4096,
+/// or the links do not come back to the head within that size.
 template <typename Memory>
 inline uint32_t ReadDeactivatedLayersAt(const Memory& memory, uint32_t wm, uint32_t head_offset,
                                         uint32_t size_offset, uint32_t* out, uint32_t capacity) {
   if (!PlausibleAddress(wm)) {
-    return 0u;
+    return kLayersUnreadable;
   }
   const uint32_t head = SafeWordAt(memory, wm + head_offset);
   const uint32_t size = memory.Word(wm + size_offset);
   if (!PlausibleAddress(head) || size > 4096u) {
-    return 0u;
+    return kLayersUnreadable;
   }
   uint32_t written = 0u;
   uint32_t node = memory.Word(head);
@@ -119,7 +126,15 @@ inline uint32_t ReadDeactivatedLayersAt(const Memory& memory, uint32_t wm, uint3
     ++written;
     node = memory.Word(node);
   }
-  return written;
+  return node == head ? written : kLayersUnreadable;
+}
+
+/// Hands the deactivated layers a walk read to the static world, which states the changes. A list
+/// that could not be read leaves the layers as they were last stated.
+inline void SyncDeactivatedLayers(const uint32_t* hashes, uint32_t read, uint32_t capacity) {
+  if (read != kLayersUnreadable) {
+    refii_bridge_static_world_sync_deactivated_layers(hashes, read < capacity ? read : capacity);
+  }
 }
 
 template <typename Memory>

@@ -1370,6 +1370,49 @@ void TestStaticWorldStatedModelPromotes() {
   Require(refii_bridge_static_world_drain(evs, 8u) == 0u, "static world clear empties ring");
 }
 
+void TestStaticWorldStatedLayerAgreesWithSync() {
+  refii_bridge_static_world_clear();
+  const uint32_t layer = 0xABCD0101u;
+  RefiiStaticWorldEvent evs[8]{};
+
+  // Before a region's records are owned nothing is drawn by the host, and the first sync after
+  // they are reads the whole list.
+  refii_bridge_static_world_state_layer(layer, 0);
+  Require(refii_bridge_static_world_drain(evs, 8u) == 0u, "a layer stated while unarmed is dropped");
+
+  const uint32_t owned[1] = {0x5B000001u};
+  refii_bridge_static_world_set_owned_records(owned, 1u);
+  refii_bridge_static_world_state_layer(0u, 0);
+  Require(refii_bridge_static_world_drain(evs, 8u) == 0u, "no layer is hash 0");
+
+  refii_bridge_static_world_state_layer(layer, 0);
+  refii_bridge_static_world_state_layer(layer, 0);
+  const uint32_t listed[1] = {layer};
+  refii_bridge_static_world_sync_deactivated_layers(listed, 1u);
+  uint32_t n = refii_bridge_static_world_drain(evs, 8u);
+  Require(n == 1u && evs[0].kind == REFII_STATIC_WORLD_LAYER_STATE && evs[0].flags == 0u &&
+              evs[0].param0 == layer,
+          "a layer stated off is one event, and the list's sync does not repeat it");
+
+  refii_bridge_static_world_state_layer(layer, 1);
+  refii_bridge_static_world_state_layer(layer, 1);
+  refii_bridge_static_world_sync_deactivated_layers(nullptr, 0u);
+  n = refii_bridge_static_world_drain(evs, 8u);
+  Require(n == 1u && evs[0].kind == REFII_STATIC_WORLD_LAYER_STATE && evs[0].flags == 1u &&
+              evs[0].param0 == layer,
+          "a layer stated on is one event, and the list's sync does not repeat it");
+
+  // A save load fills the list without either worker: the sync alone still states it, and a
+  // worker that runs afterwards finds nothing left to say.
+  refii_bridge_static_world_sync_deactivated_layers(listed, 1u);
+  refii_bridge_static_world_state_layer(layer, 0);
+  n = refii_bridge_static_world_drain(evs, 8u);
+  Require(n == 1u && evs[0].kind == REFII_STATIC_WORLD_LAYER_STATE && evs[0].flags == 0u &&
+              evs[0].param0 == layer,
+          "the list's sync alone states a layer the workers did not");
+  refii_bridge_static_world_clear();
+}
+
 void TestStaticWorldInitialHostPositionMismatchPromotes() {
   refii_bridge_static_world_clear();
 
@@ -1825,6 +1868,7 @@ int main() {
   TestNonBlockingDrainDuringGuestStep();
   TestStaticWorldInitialHostPositionMismatchPromotes();
   TestStaticWorldStatedModelPromotes();
+  TestStaticWorldStatedLayerAgreesWithSync();
   TestTextureLayersEmptyCommitSemantics();
   TestFxSplinesMultiEmitter324AndReconcileZombies();
   TestFxHostRecordHashUpdateAndStaticTransformSuppress();

@@ -449,6 +449,93 @@ void TestModelAttachmentsLayersDeadAndPublishStep() {
   refii_bridge_entities_clear();
 }
 
+// A deactivated layer list that cannot be read whole is not "no layer is off": the layers stay
+// as they were last stated, and the placed copies of a switched-off layer stay hidden.
+void TestUnreadableLayerListKeepsStatedLayers() {
+  SyntheticMemory mem;
+  auto translate = [](uint32_t vtable) { return vtable; };
+  const uint32_t wm = 0x100A0000u;
+  const uint32_t head = 0x100A0100u;
+  const uint32_t node = 0x100A0140u;
+  const uint32_t layer = 0xABCD0002u;
+  mem.EnsureRange(wm, 0x80u);
+  mem.EnsureRange(head, 16u);
+  mem.EnsureRange(node, 16u);
+  mem.Put32(wm + 76u, head);
+  mem.Put32(wm + 80u, 1u);
+  mem.Put32(head + 0u, node);
+  mem.Put32(node + 0u, head);
+  mem.Put32(node + 8u, layer);
+
+  uint32_t dl[4]{};
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == 1u && dl[0] == layer, "a whole list reads");
+
+  refii_bridge_static_world_clear();
+  refii_bridge_entities_clear();
+  const uint32_t owned[1] = {0xCAFE0002u};
+  refii_bridge_static_world_set_owned_records(owned, 1u);
+
+  // No entity manager: the step reads the two lists and ends. Returns the layer events of as many
+  // steps as it takes for the lists to be read again (every 15th step).
+  uint64_t tick = 0ull;
+  auto layer_events = [&](uint32_t world, uint32_t steps, uint32_t* out_flags) {
+    uint32_t seen = 0u;
+    for (uint32_t i = 0u; i < steps; ++i) {
+      ++tick;
+      walk::PublishGuestStep(mem, 0u, world, tick, static_cast<uint32_t>(tick), 0u, 0u, translate);
+      RefiiStaticWorldEvent sw[8]{};
+      const uint32_t n = refii_bridge_static_world_drain(sw, 8u);
+      for (uint32_t e = 0u; e < n; ++e) {
+        if (sw[e].kind == REFII_STATIC_WORLD_LAYER_STATE && sw[e].param0 == layer) {
+          *out_flags = sw[e].flags;
+          ++seen;
+        }
+      }
+    }
+    return seen;
+  };
+
+  uint32_t flags = 9u;
+  Require(layer_events(wm, 1u, &flags) == 1u && flags == 0u, "the first step states the layer off");
+
+  mem.Put32(wm + 80u, 4097u);
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == refii::walk::kLayersUnreadable,
+          "a list longer than 4096 is unreadable, not empty");
+  Require(layer_events(wm, 15u, &flags) == 0u, "an overlong list leaves the layer off");
+  mem.Put32(wm + 80u, 1u);
+
+  mem.Put32(wm + 76u, 0u);
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == refii::walk::kLayersUnreadable,
+          "a list without a head is unreadable, not empty");
+  Require(layer_events(wm, 15u, &flags) == 0u, "a list without a head leaves the layer off");
+  mem.Put32(wm + 76u, head);
+
+  mem.Put32(node + 0u, 0u);
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == refii::walk::kLayersUnreadable,
+          "a list whose links do not return to the head is unreadable, not shorter");
+  Require(layer_events(wm, 15u, &flags) == 0u, "a torn list leaves the layer off");
+  mem.Put32(node + 0u, head);
+
+  mem.unreadable.insert(node / kGuestSpanPage);
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == refii::walk::kLayersUnreadable,
+          "a list on a page that cannot be read is unreadable, not empty");
+  Require(layer_events(wm, 15u, &flags) == 0u, "an unreadable page leaves the layer off");
+  mem.unreadable.clear();
+
+  Require(walk::ReadDeactivatedLayers(mem, 0u, dl, 4u) == refii::walk::kLayersUnreadable,
+          "no world manager is unreadable, not empty");
+  Require(layer_events(0u, 15u, &flags) == 0u, "no world manager leaves the layer off");
+
+  // The game's own empty list is still an answer: the layer comes back.
+  mem.Put32(wm + 80u, 0u);
+  mem.Put32(head + 0u, head);
+  Require(walk::ReadDeactivatedLayers(mem, wm, dl, 4u) == 0u, "an empty list reads as empty");
+  Require(layer_events(wm, 15u, &flags) == 1u && flags == 1u, "an empty list states the layer on");
+
+  refii_bridge_static_world_clear();
+  refii_bridge_entities_clear();
+}
+
 void TestPlausibleGapAndAlignment() {
   // Exact live crash pointer 0x8E62852E falls in the 0x84..0x9F unmapped Xbox 360 gap AND is misaligned.
   Require(!refii::walk::PlausibleAddress(0x8E62852Eu),
@@ -646,6 +733,7 @@ int main() {
   TestLiveAndEntityComponentCrossPage();
   TestPlacementsAndDelegates();
   TestModelAttachmentsLayersDeadAndPublishStep();
+  TestUnreadableLayerListKeepsStatedLayers();
   TestPlausibleGapAndAlignment();
   TestPartitionDeadEvictionAndCountedReconcile();
   TestAppearanceIsStatedOnly();

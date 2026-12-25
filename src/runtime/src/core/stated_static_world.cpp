@@ -430,6 +430,26 @@ void refii_bridge_static_world_sync_deactivated_layers(const uint32_t* hashes, u
   g_prev_deactivated_layers.swap(g_scratch_u32);
 }
 
+void refii_bridge_static_world_state_layer(uint32_t layer_hash, int32_t active) {
+  if (layer_hash == 0u) {
+    return;
+  }
+  ConditionalProducerLock lock;
+  if (!g_armed) {
+    return;
+  }
+  const bool changed = active != 0 ? g_prev_deactivated_layers.erase(layer_hash) != 0u
+                                   : g_prev_deactivated_layers.insert(layer_hash).second;
+  if (!changed) {
+    return;
+  }
+  RefiiStaticWorldEvent ev{};
+  ev.kind = static_cast<uint8_t>(REFII_STATIC_WORLD_LAYER_STATE);
+  ev.flags = active != 0 ? 1u : 0u;
+  ev.param0 = layer_hash;
+  PushLocked(ev);
+}
+
 void refii_bridge_static_world_sync_dead_entities(const uint64_t* uids, uint32_t count) {
   ConditionalProducerLock lock;
   if (!g_armed) {

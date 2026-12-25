@@ -528,7 +528,7 @@ inline void PublishGuestStep(const Memory& memory, uint32_t em, uint32_t wm, uin
     constexpr uint32_t kMaxAux = 4096u;
     uint32_t layers_buf[kMaxAux];
     const uint32_t lc = ReadDeactivatedLayers(memory, wm, layers_buf, kMaxAux);
-    refii_bridge_static_world_sync_deactivated_layers(layers_buf, lc < kMaxAux ? lc : kMaxAux);
+    refii::walk::SyncDeactivatedLayers(layers_buf, lc, kMaxAux);
     uint64_t dead_buf[kMaxAux];
     const uint32_t dc = ReadDeadEntities(memory, em, dead_buf, kMaxAux);
     refii_bridge_static_world_sync_dead_entities(dead_buf, dc);

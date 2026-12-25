@@ -291,6 +291,8 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     ${REFII_VFS_ROOT}/src/hooks/spell_fx_lifetime.cpp
     ${REFII_VFS_ROOT}/src/hooks/target_highlight.cpp
     ${REFII_VFS_ROOT}/src/hooks/static_mesh_stated.cpp
+    ${REFII_VFS_ROOT}/src/hooks/animated_mesh_stated.cpp
+    ${REFII_VFS_ROOT}/src/hooks/layer_state_stated.cpp
     ${REFII_VFS_ROOT}/src/hooks/entity_appearance.cpp
     ${REFII_VFS_ROOT}/src/hooks/creature_corpse.cpp
     ${REFII_VFS_ROOT}/src/hooks/texture_layers.cpp
