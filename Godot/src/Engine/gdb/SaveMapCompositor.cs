@@ -93,6 +93,15 @@ public sealed class SaveMapPatch
         target.UpsertedEntities.Add((recordHash, entityName ?? string.Empty));
     }
 
+    /// <summary>Takes back this patch's placement of a record, so what lies below the patch stands again.</summary>
+    public void RemoveUpsert(uint recordHash)
+    {
+        foreach (SaveMapLayerPatch layer in Layers)
+        {
+            layer.UpsertedEntities.RemoveAll(e => e.RecordHash == recordHash);
+        }
+    }
+
     public void RemoveEntity(uint recordHash)
     {
         if (recordHash == 0)
@@ -166,6 +175,27 @@ public sealed class SaveMapPatch
         }
 
         return Parse(Encoding.UTF8.GetString(bytes));
+    }
+
+    /// <summary>False when <paramref name="bytes"/> are no save patch, which <see cref="Parse(byte[])"/> reads as an empty one.</summary>
+    public static bool TryParse(byte[] bytes, out SaveMapPatch patch)
+    {
+        patch = new SaveMapPatch();
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            if (XDocument.Load(stream).Root?.Name.LocalName != "SavePatch")
+            {
+                return false;
+            }
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+
+        patch = Parse(bytes);
+        return true;
     }
 
     public static SaveMapPatch Parse(string? xml)

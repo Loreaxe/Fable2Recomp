@@ -29,6 +29,15 @@ public sealed class LevelSceneRecordSnapshot
     public LevelNodeCategory Category { get; init; } = LevelNodeCategory.Prop;
     public bool HasBaseTransform { get; init; } = false;
     public bool IsNewPlacement { get; set; }
+
+    /// <summary>Name, layer and load state the level was built with; null when the node does not say, and
+    /// then the base <c>.save</c> is compared.</summary>
+    public string? BaseEntityName { get; init; }
+    public string? BaseLayerName { get; init; }
+    public GdbSaveLoadState? BaseLoadState { get; init; }
+
+    /// <summary>See <see cref="LevelRecordMetadata.EditedSinceBuildMeta"/>.</summary>
+    public bool EditedSinceBuild { get; init; }
 }
 
 /// <summary>
@@ -39,6 +48,12 @@ public sealed class LevelSceneLayerSnapshot
     public string LayerName { get; init; } = string.Empty;
     public string LayerTag { get; init; } = string.Empty;
     public GdbSaveLoadState LoadState { get; init; } = GdbSaveLoadState.AlwaysOn;
+
+    /// <summary>The state the level was built with; null when the container does not say.</summary>
+    public GdbSaveLoadState? BaseLoadState { get; init; }
+
+    /// <summary>See <see cref="LevelRecordMetadata.EditedSinceBuildMeta"/>.</summary>
+    public bool EditedSinceBuild { get; init; }
 }
 
 /// <summary>
@@ -59,16 +74,56 @@ public sealed class LevelPatchCompileResult
     public int NewPlacementCount { get; set; }
     public int DeletedRecordCount { get; set; }
     public int LayerMoveCount { get; set; }
+    public int RenameCount { get; set; }
+
+    /// <summary>Edits of the mod taken back because the object stands where the game has it again.</summary>
+    public int RevertedCount { get; set; }
+
+    /// <summary>Entities the mod's <c>.save.tu</c> names after an effect node: what saves of an earlier
+    /// version wrote over the real names. Reported, never changed.</summary>
+    public int EffectNamedEntityCount { get; set; }
+
+    /// <summary>What the user should know about this save beside its counts, a sentence each.</summary>
+    public List<string> Notes { get; } = new();
+
+    /// <summary>The mod already held exactly this, so its file was not written.</summary>
+    public bool NothingToSave { get; set; }
+
+    /// <summary>Why the game will not load this level's changes although they are saved; empty when it will.
+    /// See <see cref="LevelGdbPatchCompiler.CheckLevelCombines"/>.</summary>
+    public string CombineError { get; set; } = string.Empty;
+
+    /// <summary>Records and layers this save looked at because the user edited them.</summary>
+    public HashSet<uint> EditedRecords { get; } = new();
+    public HashSet<string> EditedLayers { get; } = new(StringComparer.OrdinalIgnoreCase);
     public int LayerStateOverrideCount { get; set; }
+
+    /// <summary>The counts for a message to the user; what did not happen is left out, but for the first three.</summary>
+    public string Describe() =>
+        $"{ModifiedTransformCount} moved, {NewPlacementCount} added, {DeletedRecordCount} removed" +
+        (RenameCount > 0 ? $", {RenameCount} renamed" : string.Empty) +
+        (LayerMoveCount > 0 ? $", {LayerMoveCount} moved to another layer" : string.Empty) +
+        (LayerStateOverrideCount > 0 ? $", {LayerStateOverrideCount} layer state(s)" : string.Empty) +
+        (RevertedCount > 0 ? $", {RevertedCount} back to the original" : string.Empty);
 
     public bool HasAnyChanges =>
         ModifiedTransformCount > 0 ||
         NewPlacementCount > 0 ||
         DeletedRecordCount > 0 ||
         LayerMoveCount > 0 ||
+        RenameCount > 0 ||
+        RevertedCount > 0 ||
         LayerStateOverrideCount > 0 ||
         LevelGdbPatch.Entries.Count > 0 ||
         !SavePatch.IsEmpty;
+}
+
+/// <summary>What a mod package holds for one level; null where it has no such file.</summary>
+public sealed class LevelModPatches
+{
+    public GdbPatchDatabase? Level { get; init; }
+    public GdbPatchDatabase? Globals { get; init; }
+    public SaveMapPatch? Save { get; init; }
 }
 
 /// <summary>
@@ -102,7 +157,8 @@ public static class LevelGdbPatchCompiler
         GdbSaveDocument? baseSaveDoc,
         GdbMulti? supplementalMulti = null,
         GdbPatchDatabase? existingLevelPatch = null,
-        GdbPatchDatabase? existingGlobalsPatch = null)
+        GdbPatchDatabase? existingGlobalsPatch = null,
+        SaveMapPatch? existingSavePatch = null)
     {
         if (levelRoot is null)
         {
@@ -133,7 +189,9 @@ public static class LevelGdbPatchCompiler
             baseSaveDoc,
             supplementalMulti,
             existingLevelPatch,
-            existingGlobalsPatch);
+            existingGlobalsPatch,
+            existingSavePatch,
+            LevelRecordMetadata.CollectPresentRecordHashes(levelRoot));
     }
 
     /// <summary>
@@ -170,6 +228,8 @@ public static class LevelGdbPatchCompiler
                     LayerName = layerName,
                     LayerTag = layerTag,
                     LoadState = state,
+                    BaseLoadState = BuiltLoadState(containerNode),
+                    EditedSinceBuild = containerNode.HasMeta(LevelRecordMetadata.EditedSinceBuildMeta),
                 });
             }
         }
@@ -184,9 +244,11 @@ public static class LevelGdbPatchCompiler
                 out string effectiveLayerTag,
                 out GdbSaveLoadState effectiveLoadState);
 
-            string entityName = node3D.HasMeta(LevelRecordMetadata.EntityNameMeta)
-                ? node3D.GetMeta(LevelRecordMetadata.EntityNameMeta).AsString()
-                : string.Empty;
+            string entityName = LevelRecordMetadata.GetEntityName(node3D);
+            string? baseEntityName = node3D.HasMeta(LevelRecordMetadata.BaseEntityNameMeta)
+                ? node3D.GetMeta(LevelRecordMetadata.BaseEntityNameMeta).AsString()
+                : null;
+            bool keepsName = string.Equals(entityName, baseEntityName, StringComparison.Ordinal);
             if (string.IsNullOrWhiteSpace(entityName))
             {
                 entityName = StripHashSuffix(node3D.Name.ToString());
@@ -220,28 +282,33 @@ public static class LevelGdbPatchCompiler
                 BaseRegionTransform = baseTransform,
                 HasBaseTransform = hasBaseTransform,
                 IsNewPlacement = isNew,
+                BaseEntityName = keepsName ? entityName : baseEntityName,
+                BaseLayerName = node3D.HasMeta(LevelRecordMetadata.BaseLayerNameMeta)
+                    ? node3D.GetMeta(LevelRecordMetadata.BaseLayerNameMeta).AsString()
+                    : null,
+                BaseLoadState = BuiltLoadState(node3D),
+                EditedSinceBuild = node3D.HasMeta(LevelRecordMetadata.EditedSinceBuildMeta),
             });
         }
 
-        baselineSpawned = new HashSet<uint>();
-        if (levelRoot.HasMeta(LevelRecordMetadata.SpawnedRecordHashesMeta))
-        {
-            long[] rawArr = levelRoot.GetMeta(LevelRecordMetadata.SpawnedRecordHashesMeta).AsInt64Array();
-            foreach (long raw in rawArr)
-            {
-                uint h = unchecked((uint)raw);
-                if (h != 0)
-                {
-                    baselineSpawned.Add(h);
-                }
-            }
-        }
+        baselineSpawned = LevelRecordMetadata.ReadHashes(levelRoot, LevelRecordMetadata.SpawnedRecordHashesMeta);
     }
+
+    private static GdbSaveLoadState? BuiltLoadState(Node3D node) =>
+        node.HasMeta(LevelRecordMetadata.BaseLoadStateMeta)
+            ? GdbSaveLoadStateExtensions.ParseLoadState(node.GetMeta(LevelRecordMetadata.BaseLoadStateMeta).AsString())
+            : null;
 
     /// <summary>
     /// Pure-C# snapshot compiler: compares <paramref name="recordSnapshots"/> and <paramref name="layerSnapshots"/>
     /// against <paramref name="baseLevelView"/> and <paramref name="baseSaveDoc"/> and produces sparse
     /// <c>&lt;level&gt;.gdb.tu</c>, <c>globals/globals.gdb.tu</c>, and <c>&lt;level&gt;.save.tu</c> patches.
+    /// <para>What the user did not touch since the level was built keeps whatever the mod's existing patches
+    /// say about it: the level is built WITH the mod, so an earlier edit looks like the original there. What
+    /// was touched is compared with <paramref name="baseLevelView"/> and <paramref name="baseSaveDoc"/> — the
+    /// game's data with only the mods below this one — and taken out of the mod when it is back there.</para>
+    /// <paramref name="presentRecords"/> are the records the scene still holds in any form; one of them is not
+    /// a deletion even without a snapshot.
     /// </summary>
     public static LevelPatchCompileResult CompileSnapshots(
         string gdbSubPath,
@@ -253,7 +320,9 @@ public static class LevelGdbPatchCompiler
         GdbSaveDocument? baseSaveDoc,
         GdbMulti? supplementalMulti = null,
         GdbPatchDatabase? existingLevelPatch = null,
-        GdbPatchDatabase? existingGlobalsPatch = null)
+        GdbPatchDatabase? existingGlobalsPatch = null,
+        SaveMapPatch? existingSavePatch = null,
+        IReadOnlySet<uint>? presentRecords = null)
     {
         string resolvedSaveSubPath = !string.IsNullOrWhiteSpace(saveSubPath)
             ? saveSubPath!
@@ -265,8 +334,12 @@ public static class LevelGdbPatchCompiler
             LevelSaveSubPath = NormalizeSubPath(resolvedSaveSubPath),
             LevelGdbPatch = ClonePatchDatabase(existingLevelPatch),
             GlobalsGdbPatch = ClonePatchDatabase(existingGlobalsPatch),
-            SavePatch = new SaveMapPatch(),
+            SavePatch = existingSavePatch is null
+                ? new SaveMapPatch()
+                : SaveMapPatch.Parse(existingSavePatch.SerializeToXml()),
         };
+        result.EffectNamedEntityCount = result.SavePatch.Layers.Sum(
+            l => l.UpsertedEntities.Count(e => IsEffectNodeName(e.EntityName)));
 
         baseSaveDoc ??= new GdbSaveDocument();
 
@@ -282,22 +355,50 @@ public static class LevelGdbPatchCompiler
 
                 layerMap[ls.LayerName] = ls;
                 GdbSaveLayer? baseLayer = baseSaveDoc.FindLayer(ls.LayerName);
-                if (baseLayer is null || baseLayer.LoadState != ls.LoadState)
+                GdbSaveLoadState? builtState = ls.BaseLoadState ?? baseLayer?.LoadState;
+                if (!ls.EditedSinceBuild && builtState == ls.LoadState)
                 {
-                    SaveMapLayerPatch lp = result.SavePatch.GetOrCreateLayer(ls.LayerName, ls.LayerTag);
+                    continue;
+                }
+
+                result.EditedLayers.Add(ls.LayerName);
+                if (baseLayer is not null && baseLayer.LoadState == ls.LoadState)
+                {
+                    SaveMapLayerPatch? overridden = result.SavePatch.Layers.Find(
+                        l => string.Equals(l.LayerName, ls.LayerName, StringComparison.OrdinalIgnoreCase));
+                    if (overridden?.LoadOverride is not null)
+                    {
+                        overridden.LoadOverride = null;
+                        result.RevertedCount++;
+                    }
+                }
+                else
+                {
+                    SaveMapLayerPatch lp = result.SavePatch.GetOrCreateLayer(
+                        ls.LayerName, LayerTagFor(baseSaveDoc, ls.LayerName, ls.LayerTag));
                     lp.LoadOverride = ls.LoadState;
                     result.LayerStateOverrideCount++;
                 }
             }
         }
 
+        int unlistedRenames = 0;
         var liveHashes = new HashSet<uint>();
         foreach (LevelSceneRecordSnapshot snap in recordSnapshots)
         {
-            if (snap.RecordHash != 0 && !LevelRecordMetadata.IsAbyssCulled(snap.CurrentRegionTransform))
+            // One that was already out of the world when the level was built (a deletion the mod holds) is
+            // not deleted now.
+            if (snap.RecordHash != 0 &&
+                (!LevelRecordMetadata.IsAbyssCulled(snap.CurrentRegionTransform) ||
+                 (!snap.EditedSinceBuild && WasCulledWhenBuilt(snap))))
             {
                 liveHashes.Add(snap.RecordHash);
             }
+        }
+
+        if (presentRecords is not null)
+        {
+            liveHashes.UnionWith(presentRecords);
         }
 
         if (baselineSpawnedHashes is not null)
@@ -306,8 +407,18 @@ public static class LevelGdbPatchCompiler
             {
                 if (spawnedHash != 0 && !liveHashes.Contains(spawnedHash))
                 {
-                    result.SavePatch.RemoveEntity(spawnedHash);
+                    result.EditedRecords.Add(spawnedHash);
                     result.DeletedRecordCount++;
+                    if (!IsInBase(spawnedHash, baseSaveDoc, baseLevelView, supplementalMulti) &&
+                        RemoveOwnPlacement(result.LevelGdbPatch, spawnedHash))
+                    {
+                        // An object only this mod adds: without its records there is nothing left to remove.
+                        result.SavePatch.RemoveUpsert(spawnedHash);
+                        result.SavePatch.RemovedEntities.Remove(spawnedHash);
+                        continue;
+                    }
+
+                    result.SavePatch.RemoveEntity(spawnedHash);
 
                     // Abyss-cull deletion: emit Position = (0, -9999, 0), Scale = 0.0 in <level>.gdb.tu
                     // so the native Xbox 360 guest engine culls the entity out of the playable world:
@@ -335,7 +446,13 @@ public static class LevelGdbPatchCompiler
             }
 
             GdbView? ownerView = null;
-            bool isNewPlacement = snap.IsNewPlacement && !baseSaveDoc.TryGetEntity(snap.RecordHash, out _, out _);
+            // A deletion the scene took back: the node is there again after the save that removed it (undo),
+            // or was restored from outside the world.
+            bool isBack = (baselineSpawnedHashes is not null && !baselineSpawnedHashes.Contains(snap.RecordHash)) ||
+                          WasCulledWhenBuilt(snap);
+            bool isEdited = snap.EditedSinceBuild || isBack;
+            bool isNewPlacement = (snap.IsNewPlacement && !baseSaveDoc.TryGetEntity(snap.RecordHash, out _, out _)) ||
+                                  (isBack && !IsInBase(snap.RecordHash, baseSaveDoc, baseLevelView, supplementalMulti));
             if (baseLevelView is not null)
             {
                 ownerView = ResolveRecordView(snap.RecordHash, baseLevelView, supplementalMulti);
@@ -343,18 +460,36 @@ public static class LevelGdbPatchCompiler
             snap.IsNewPlacement = isNewPlacement;
 
             string effectiveLayerName = string.IsNullOrWhiteSpace(snap.LayerName) ? "DefaultLayer" : snap.LayerName;
-            string effectiveLayerTag = string.IsNullOrWhiteSpace(snap.LayerTag)
-                ? (effectiveLayerName.Equals("DefaultLayer", StringComparison.OrdinalIgnoreCase)
-                    ? "id_5A4CBED4"
-                    : $"id_{Engine_GameHash.Fnv1(effectiveLayerName):X8}")
-                : snap.LayerTag;
+            string effectiveLayerTag = LayerTagFor(baseSaveDoc, effectiveLayerName, snap.LayerTag);
             GdbSaveLoadState effectiveLoadState = snap.LoadState;
 
             bool hasBaseSaveEntry = baseSaveDoc.TryGetEntity(snap.RecordHash, out GdbSaveEntityEntry baseSaveEntry, out _);
 
             GdbSaveLoadState layerLoadState = DetermineLayerLoadState(effectiveLayerName, layerMap, baseSaveDoc, result.SavePatch);
+            string builtLayerName = snap.BaseLayerName ?? (hasBaseSaveEntry ? baseSaveEntry.LayerName : effectiveLayerName);
+            string builtName = snap.BaseEntityName ?? (hasBaseSaveEntry ? baseSaveEntry.EntityName : snap.EntityName);
+            bool renamed = !string.Equals(builtName, snap.EntityName, StringComparison.Ordinal);
+            bool layerChanged = renamed ||
+                !string.Equals(builtLayerName, effectiveLayerName, StringComparison.OrdinalIgnoreCase) ||
+                effectiveLoadState != (snap.BaseLoadState ?? layerLoadState);
+            bool moved = snap.HasBaseTransform &&
+                !GdbTransformMath.AreTransformsEquivalent(snap.CurrentRegionTransform, snap.BaseRegionTransform);
+            if ((isEdited || moved || layerChanged) && result.SavePatch.RemovedEntities.Remove(snap.RecordHash))
+            {
+                // The mod holds it as deleted, but this level was built without the mod: its place comes back too.
+                isEdited = true;
+            }
+            // A deletion taken back: the level was built without the entity's layer, so what the node says of
+            // it is only the default, unless the user chose another since.
+            bool layerTouched = layerChanged || isNewPlacement ||
+                (isEdited && !(hasBaseSaveEntry && WasCulledWhenBuilt(snap)));
+            // An entity the game leaves without a name is shown by its node's.
+            string savedName = !renamed && hasBaseSaveEntry && string.IsNullOrEmpty(baseSaveEntry.EntityName)
+                ? string.Empty
+                : snap.EntityName;
+
             bool loadStateOverridden = false;
-            if (effectiveLoadState != GdbSaveLoadState.Unknown && effectiveLoadState != layerLoadState)
+            if (layerTouched && effectiveLoadState != GdbSaveLoadState.Unknown && effectiveLoadState != layerLoadState)
             {
                 string stateSuffix = "_" + effectiveLoadState.ToXmlAttribute();
                 if (!effectiveLayerName.EndsWith(stateSuffix, StringComparison.OrdinalIgnoreCase))
@@ -377,37 +512,71 @@ public static class LevelGdbPatchCompiler
                 result.SavePatch.UpsertEntity(effectiveLayerName, snap.RecordHash, snap.EntityName, effectiveLayerTag);
                 result.NewPlacementCount++;
             }
-            else if (hasBaseSaveEntry)
+            else if (layerTouched)
             {
-                if (!string.Equals(baseSaveEntry.LayerName, effectiveLayerName, StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(baseSaveEntry.EntityName, snap.EntityName, StringComparison.Ordinal))
+                SaveMapLayerPatch? heldLayer = result.SavePatch.Layers.Find(
+                    l => l.UpsertedEntities.Exists(e => e.RecordHash == snap.RecordHash));
+                // An object the game's layer map does not list is shown outside its layers. In any other place it
+                // was put into one, by this edit or an earlier one.
+                bool layerDiffers = hasBaseSaveEntry
+                    ? !string.Equals(baseSaveEntry.LayerName, effectiveLayerName, StringComparison.OrdinalIgnoreCase)
+                    : loadStateOverridden ||
+                      !string.Equals(effectiveLayerName, Engine_LevelProps.UnassignedLayerName, StringComparison.OrdinalIgnoreCase);
+                if (layerDiffers || (hasBaseSaveEntry && !string.Equals(baseSaveEntry.EntityName, savedName, StringComparison.Ordinal)))
                 {
-                    result.SavePatch.UpsertEntity(effectiveLayerName, snap.RecordHash, snap.EntityName, effectiveLayerTag);
-                    result.LayerMoveCount++;
+                    result.EditedRecords.Add(snap.RecordHash);
+                    bool alreadyHeld = result.SavePatch.Layers.Exists(l =>
+                        string.Equals(l.LayerName, effectiveLayerName, StringComparison.OrdinalIgnoreCase) &&
+                        l.UpsertedEntities.Contains((snap.RecordHash, savedName)));
+                    result.SavePatch.UpsertEntity(effectiveLayerName, snap.RecordHash, savedName, effectiveLayerTag);
+                    if (layerDiffers && !alreadyHeld)
+                    {
+                        result.LayerMoveCount++;
+                    }
+                    if (renamed && !alreadyHeld)
+                    {
+                        result.RenameCount++;
+                    }
+                }
+                else
+                {
+                    if (heldLayer is not null)
+                    {
+                        result.EditedRecords.Add(snap.RecordHash);
+                        result.SavePatch.RemoveUpsert(snap.RecordHash);
+                    }
+                    if (renamed && !hasBaseSaveEntry)
+                    {
+                        unlistedRenames++;
+                    }
                 }
             }
-            else if (loadStateOverridden)
-            {
-                result.SavePatch.UpsertEntity(effectiveLayerName, snap.RecordHash, snap.EntityName, effectiveLayerTag);
-                result.LayerMoveCount++;
-            }
 
-            bool transformChanged = isNewPlacement;
-            if (!isNewPlacement && snap.HasBaseTransform)
-            {
-                transformChanged = !GdbTransformMath.AreTransformsEquivalent(
-                    snap.CurrentRegionTransform,
-                    snap.BaseRegionTransform);
-            }
-
+            bool transformChanged = isNewPlacement || isEdited || moved;
             if (!transformChanged)
             {
-                if (!isNewPlacement)
+                continue;
+            }
+
+            bool hasOriginal = TryLookupBaseTransform(snap.RecordHash, baseLevelView, supplementalMulti, out Transform3D original);
+            if (!isNewPlacement && !hasOriginal && snap.HasBaseTransform && !isBack &&
+                result.LevelGdbPatch.Entries.TrueForAll(e => e.Id != snap.RecordHash) &&
+                GdbTransformMath.AreTransformsEquivalent(snap.CurrentRegionTransform, snap.BaseRegionTransform))
+            {
+                // Edited in some other way (its layer, its name), and nothing states a place for it.
+                continue;
+            }
+
+            result.EditedRecords.Add(snap.RecordHash);
+            if (!isNewPlacement && hasOriginal &&
+                GdbTransformMath.AreTransformsEquivalent(snap.CurrentRegionTransform, original))
+            {
+                GdbView? cleanView = ownerView ?? ResolveRecordView(snap.RecordHash, baseLevelView, supplementalMulti);
+                if (ClearRecordTransformEntries(result.LevelGdbPatch, cleanView, snap.RecordHash))
                 {
-                    GdbView? cleanView = ownerView ?? ResolveRecordView(snap.RecordHash, baseLevelView, supplementalMulti);
-                    ClearRecordTransformEntries(result.LevelGdbPatch, cleanView, snap.RecordHash);
-                    ClearRecordTransformEntries(result.GlobalsGdbPatch, cleanView, snap.RecordHash);
+                    result.RevertedCount++;
                 }
+                ClearRecordTransformEntries(result.GlobalsGdbPatch, cleanView, snap.RecordHash);
                 continue;
             }
 
@@ -429,12 +598,29 @@ public static class LevelGdbPatchCompiler
                 snap.EntityName,
                 snap.ModelPath,
                 snap.CurrentRegionTransform,
-                isNewPlacement);
+                isNewPlacement,
+                statesScale: hasOriginal && MathF.Abs(original.Basis.X.Length() - 1f) > 1e-3f);
 
             // Clean up any stale record entries in GlobalsGdbPatch that might have been saved by earlier buggy versions:
             ClearRecordTransformEntries(result.GlobalsGdbPatch, ownerView, snap.RecordHash);
         }
 
+        if (result.NewPlacementCount > 0)
+        {
+            result.Notes.Add(
+                "Copies and other new objects are kept in the mod, but neither the game nor the editor shows them yet: " +
+                "they will be missing when the level is opened again.");
+        }
+
+        if (unlistedRenames > 0)
+        {
+            result.Notes.Add(
+                $"{unlistedRenames} new name(s) were not saved: the game's layer map does not list those objects. " +
+                "Move them into a layer to name them.");
+        }
+
+        DropDanglingAliases(result.LevelGdbPatch);
+        DropDanglingAliases(result.GlobalsGdbPatch);
         return result;
     }
 
@@ -457,38 +643,53 @@ public static class LevelGdbPatchCompiler
             ? NormalizeSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelGdbPathMeta).AsString())
             : string.Empty;
 
-        ReadExistingModTuDatabases(
-            modPackagePath,
-            gdbSubPath,
-            out GdbPatchDatabase? existingLevelPatch,
-            out GdbPatchDatabase? existingGlobalsPatch);
+        string saveSubPath = levelRoot.HasMeta(LevelRecordMetadata.LevelSavePathMeta)
+            ? NormalizeSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelSavePathMeta).AsString())
+            : Engine_LevelGdb.SiblingWithExtension(gdbSubPath, ".save");
 
+        result = new LevelPatchCompileResult();
+        if (!TryReadExistingPatches(modPackagePath, gdbSubPath, saveSubPath, out LevelModPatches existing, out error))
+        {
+            return false;
+        }
+
+        string? savedInto = LeaveEditsToTheModTheyWereSavedInto(levelRoot, modPackagePath);
         result = Compile(
             levelRoot,
             baseLevelView,
             baseSaveDoc,
             supplementalMulti,
-            existingLevelPatch,
-            existingGlobalsPatch);
+            existing.Level,
+            existing.Globals,
+            existing.Save);
+        if (savedInto is not null)
+        {
+            result.Notes.Add(
+                $"What was saved into '{savedInto}' before stays there. Only what changed since then goes into " +
+                $"'{Path.GetFileNameWithoutExtension(modPackagePath)}'.");
+        }
 
-        if (!WriteCompileResultToModPackage(modPackagePath, result, out error))
+        if (!WriteCompileResultToModPackage(modPackagePath, result, out error, existing))
         {
             return false;
         }
 
         // Commit the new baseline state to the scene nodes:
-        CommitBaselineStateToScene(levelRoot);
+        CommitBaselineStateToScene(levelRoot, result);
+        RememberSavedState(levelRoot, modPackagePath, baseSaveDoc);
         return true;
     }
 
     /// <summary>
     /// Persists a <see cref="LevelPatchCompileResult"/> into <paramref name="modPackagePath"/> via
-    /// <see cref="F2ModPackage.IncrementalSync"/>.
+    /// <see cref="F2ModPackage.IncrementalSync"/>. With <paramref name="existing"/>, what the package holds
+    /// now, only the files that differ are written, and none when none does.
     /// </summary>
     public static bool WriteCompileResultToModPackage(
         string modPackagePath,
         LevelPatchCompileResult result,
-        out string error)
+        out string error,
+        LevelModPatches? existing = null)
     {
         error = string.Empty;
         if (string.IsNullOrEmpty(result.LevelGdbTuSubPath))
@@ -501,31 +702,47 @@ public static class LevelGdbPatchCompiler
         var upserts = new List<(string VirtualPath, byte[] Data)>();
         var removals = new List<string>();
 
-        if (result.LevelGdbPatch.Entries.Count > 0)
+        void Stage(string subPath, byte[]? data, bool wasThere, byte[]? held)
         {
-            upserts.Add((result.LevelGdbTuSubPath, GdbWriter.Serialize(result.LevelGdbPatch)));
-        }
-        else
-        {
-            removals.Add(result.LevelGdbTuSubPath);
+            if (existing is not null && (data is null ? !wasThere : held is not null && data.AsSpan().SequenceEqual(held)))
+            {
+                return;
+            }
+
+            if (data is not null)
+            {
+                upserts.Add((subPath, data));
+            }
+            else
+            {
+                removals.Add(subPath);
+            }
         }
 
-        if (result.GlobalsGdbPatch.Entries.Count > 0)
-        {
-            upserts.Add((globalsTuSubPath, GdbWriter.Serialize(result.GlobalsGdbPatch)));
-        }
-
-        if (!result.SavePatch.IsEmpty && !string.IsNullOrEmpty(result.LevelSaveTuSubPath))
-        {
-            upserts.Add((result.LevelSaveTuSubPath, result.SavePatch.SerializeToUtf8()));
-        }
-        else if (!string.IsNullOrEmpty(result.LevelSaveTuSubPath))
-        {
-            removals.Add(result.LevelSaveTuSubPath);
-        }
+        static byte[]? Gdb(GdbPatchDatabase? patch) =>
+            patch is { Entries.Count: > 0 } ? GdbWriter.Serialize(patch) : null;
+        static byte[]? Save(SaveMapPatch? patch) =>
+            patch is { IsEmpty: false } ? patch.SerializeToUtf8() : null;
 
         try
         {
+            Stage(result.LevelGdbTuSubPath, Gdb(result.LevelGdbPatch), existing?.Level is not null, Gdb(existing?.Level));
+            if (result.GlobalsGdbPatch.Entries.Count > 0)
+            {
+                Stage(globalsTuSubPath, Gdb(result.GlobalsGdbPatch), existing?.Globals is not null, Gdb(existing?.Globals));
+            }
+
+            if (!string.IsNullOrEmpty(result.LevelSaveTuSubPath))
+            {
+                Stage(result.LevelSaveTuSubPath, Save(result.SavePatch), existing?.Save is not null, Save(existing?.Save));
+            }
+
+            if (existing is not null && upserts.Count == 0 && removals.Count == 0)
+            {
+                result.NothingToSave = true;
+                return true;
+            }
+
             string? dir = Path.GetDirectoryName(modPackagePath);
             if (!string.IsNullOrEmpty(dir))
             {
@@ -538,7 +755,14 @@ public static class LevelGdbPatchCompiler
                 ModWorkspace.CreateModPackage(dir ?? string.Empty, modName, out _, out _);
             }
 
-            F2ModPackage.IncrementalSync(modPackagePath, upserts, removals);
+            if (!F2ModPackage.IncrementalSync(modPackagePath, upserts, removals))
+            {
+                error = $"'{Path.GetFileName(modPackagePath)}' could not be written.";
+                return false;
+            }
+
+            // The sync appends and leaves the replaced data behind, as every Mod Studio save clears up too.
+            F2ModPackage.Defragment(modPackagePath, out _);
             return true;
         }
         catch (Exception ex)
@@ -548,40 +772,80 @@ public static class LevelGdbPatchCompiler
         }
     }
 
-    private static void ReadExistingModTuDatabases(
+    /// <summary>
+    /// What a mod package holds for a level. False when it has something there that does not read: saving
+    /// would replace it with this session's edits alone.
+    /// </summary>
+    public static bool TryReadExistingPatches(
         string modPackagePath,
         string gdbSubPath,
-        out GdbPatchDatabase? existingLevelPatch,
-        out GdbPatchDatabase? existingGlobalsPatch)
+        string saveSubPath,
+        out LevelModPatches existing,
+        out string error)
     {
-        existingLevelPatch = null;
-        existingGlobalsPatch = null;
-
-        string levelTuSubPath = string.IsNullOrEmpty(gdbSubPath) ? string.Empty : gdbSubPath + ".tu";
-        const string globalsTuSubPath = "globals/globals.gdb.tu";
-
-        if (!File.Exists(modPackagePath) ||
-            !F2ModPackage.TryOpen(modPackagePath, out F2ModPackage? existingPkg, out _) ||
-            existingPkg is null)
+        existing = new LevelModPatches();
+        error = string.Empty;
+        if (!File.Exists(modPackagePath))
         {
-            return;
+            return true;
         }
 
-        using (existingPkg)
+        if (!F2ModPackage.TryOpen(modPackagePath, out F2ModPackage? package, out string openError) || package is null)
         {
-            if (!string.IsNullOrEmpty(levelTuSubPath) &&
-                existingPkg.TryGetEntry(levelTuSubPath, out F2ModEntry? lvlTuEntry) &&
-                lvlTuEntry is not null)
+            error = $"'{Path.GetFileName(modPackagePath)}' could not be read, so nothing was saved: {openError}";
+            return false;
+        }
+
+        using (package)
+        {
+            byte[]? Read(string subPath) =>
+                subPath.Length != 0 && package.TryGetEntry(subPath + ".tu", out F2ModEntry? entry) && entry is not null
+                    ? package.ReadEntryBytes(entry)
+                    : null;
+
+            GdbPatchDatabase? level = null;
+            GdbPatchDatabase? globals = null;
+            SaveMapPatch? save = null;
+            string damaged = string.Empty;
+            if (!TryReadGdbPatch(Read(gdbSubPath), out level))
             {
-                existingLevelPatch = GdbPatchBuilder.LoadOrCreatePatchDatabase(existingPkg.ReadEntryBytes(lvlTuEntry));
+                damaged = gdbSubPath;
+            }
+            else if (!TryReadGdbPatch(Read("globals/globals.gdb"), out globals))
+            {
+                damaged = "globals/globals.gdb";
+            }
+            else if (Read(saveSubPath) is { } saveBytes && !SaveMapPatch.TryParse(saveBytes, out save))
+            {
+                damaged = saveSubPath;
             }
 
-            if (existingPkg.TryGetEntry(globalsTuSubPath, out F2ModEntry? globTuEntry) &&
-                globTuEntry is not null)
+            if (damaged.Length != 0)
             {
-                existingGlobalsPatch = GdbPatchBuilder.LoadOrCreatePatchDatabase(existingPkg.ReadEntryBytes(globTuEntry));
+                error = $"'{damaged}.tu' in '{Path.GetFileName(modPackagePath)}' does not read, so nothing was saved.";
+                return false;
             }
+
+            existing = new LevelModPatches { Level = level, Globals = globals, Save = save };
+            return true;
         }
+    }
+
+    private static bool TryReadGdbPatch(byte[]? bytes, out GdbPatchDatabase? patch)
+    {
+        patch = null;
+        if (bytes is null)
+        {
+            return true;
+        }
+
+        if (!GdbView.TryParse(bytes, out _, out _))
+        {
+            return false;
+        }
+
+        patch = GdbPatchBuilder.LoadOrCreatePatchDatabase(bytes);
+        return true;
     }
 
     /// <summary>
@@ -589,26 +853,191 @@ public static class LevelGdbPatchCompiler
     /// without mutating vanilla baselines or clearing new-placement flags, so subsequent saves continue
     /// to diff correctly against vanilla and preserve all mod records.
     /// </summary>
-    public static void CommitBaselineStateToScene(Node3D levelRoot)
+    public static void CommitBaselineStateToScene(Node3D levelRoot, LevelPatchCompileResult result)
     {
         var liveNodesByHash = new Dictionary<uint, Node3D>();
         var layerContainers = new Dictionary<string, Node3D>(StringComparer.OrdinalIgnoreCase);
         CollectSceneNodesRecursive(levelRoot, liveNodesByHash, layerContainers, null);
 
-        var spawned = new List<long>(liveNodesByHash.Count);
-        foreach (var (hash, _) in liveNodesByHash)
+        LevelRecordMetadata.WriteHashes(
+            levelRoot,
+            LevelRecordMetadata.SpawnedRecordHashesMeta,
+            LevelRecordMetadata.CollectPresentRecordHashes(levelRoot));
+        foreach (var (hash, node) in liveNodesByHash)
         {
-            spawned.Add(hash);
+            if (result.EditedRecords.Contains(hash))
+            {
+                node.SetMeta(LevelRecordMetadata.EditedSinceBuildMeta, true);
+            }
         }
 
-        levelRoot.SetMeta(LevelRecordMetadata.SpawnedRecordHashesMeta, spawned.ToArray());
+        foreach (var (layerName, container) in layerContainers)
+        {
+            if (result.EditedLayers.Contains(layerName))
+            {
+                container.SetMeta(LevelRecordMetadata.EditedSinceBuildMeta, true);
+            }
+        }
     }
 
-    public static void ClearRecordTransformEntries(
+    /// <summary>
+    /// Keeps, on every node a save has looked at, the state it was saved in and into which mod, for
+    /// <see cref="LeaveEditsToTheModTheyWereSavedInto"/>.
+    /// </summary>
+    private static void RememberSavedState(Node3D levelRoot, string modPackagePath, GdbSaveDocument? baseSaveDoc)
+    {
+        levelRoot.SetMeta(LevelRecordMetadata.SavedIntoMeta, Path.GetFileName(modPackagePath));
+        var records = new Dictionary<uint, Node3D>();
+        var layers = new Dictionary<string, Node3D>(StringComparer.OrdinalIgnoreCase);
+        CollectSceneNodesRecursive(levelRoot, records, layers, baseSaveDoc);
+        foreach (Node3D node in records.Values.Where(n => n.HasMeta(LevelRecordMetadata.EditedSinceBuildMeta)))
+        {
+            ResolveEffectiveNodeLayerAndState(
+                node, baseSaveDoc ?? new GdbSaveDocument(), out string layer, out _, out GdbSaveLoadState state);
+            node.SetMeta(LevelRecordMetadata.SavedStateMeta, new Godot.Collections.Array
+            {
+                LevelRecordMetadata.ComputeRegionTransform(node, levelRoot),
+                LevelRecordMetadata.GetEntityName(node),
+                layer,
+                state.ToXmlAttribute(),
+            });
+        }
+
+        foreach (Node3D container in layers.Values.Where(n => n.HasMeta(LevelRecordMetadata.EditedSinceBuildMeta)))
+        {
+            container.SetMeta(
+                LevelRecordMetadata.SavedStateMeta, container.GetMeta(LevelRecordMetadata.LayerLoadStateMeta));
+        }
+    }
+
+    /// <summary>
+    /// The active mod changed since the last save: what that save wrote belongs to the other mod, so its state
+    /// is what this mod's edits start from. The other mod's name, or null when it is the same mod as before.
+    /// </summary>
+    private static string? LeaveEditsToTheModTheyWereSavedInto(Node3D levelRoot, string modPackagePath)
+    {
+        string before = levelRoot.HasMeta(LevelRecordMetadata.SavedIntoMeta)
+            ? levelRoot.GetMeta(LevelRecordMetadata.SavedIntoMeta).AsString()
+            : string.Empty;
+        if (before.Length == 0 || string.Equals(before, Path.GetFileName(modPackagePath), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        bool any = false;
+        void Visit(Node node)
+        {
+            if (node is Node3D node3D && node3D.HasMeta(LevelRecordMetadata.SavedStateMeta))
+            {
+                any = true;
+                Variant saved = node3D.GetMeta(LevelRecordMetadata.SavedStateMeta);
+                if (LevelRecordMetadata.IsLayerContainer(node3D))
+                {
+                    node3D.SetMeta(LevelRecordMetadata.BaseLoadStateMeta, saved);
+                }
+                else
+                {
+                    Godot.Collections.Array state = saved.AsGodotArray();
+                    node3D.SetMeta(LevelRecordMetadata.BaseTransformMeta, state[0]);
+                    node3D.SetMeta(LevelRecordMetadata.BaseEntityNameMeta, state[1]);
+                    node3D.SetMeta(LevelRecordMetadata.BaseLayerNameMeta, state[2]);
+                    node3D.SetMeta(LevelRecordMetadata.BaseLoadStateMeta, state[3]);
+                    node3D.SetMeta(LevelRecordMetadata.IsNewPlacementMeta, false);
+                }
+
+                node3D.RemoveMeta(LevelRecordMetadata.EditedSinceBuildMeta);
+                node3D.RemoveMeta(LevelRecordMetadata.SavedStateMeta);
+            }
+
+            int count = node.GetChildCount();
+            for (int i = 0; i < count; i++)
+            {
+                Visit(node.GetChild(i));
+            }
+        }
+
+        Visit(levelRoot);
+        return any ? Path.GetFileNameWithoutExtension(before) : null;
+    }
+
+    /// <summary>
+    /// The mods in <paramref name="above"/>, loaded after the one just saved, that state a place, a name or a
+    /// layer of their own for some of <paramref name="records"/>, each with how many: there theirs wins.
+    /// </summary>
+    public static List<(string Mod, int Records)> FindOverridingMods(
+        string gdbSubPath,
+        byte[] baseGdb,
+        string saveSubPath,
+        GdbSaveDocument baseSave,
+        IReadOnlyList<ModOverlay> above,
+        IReadOnlyCollection<uint> records,
+        GdbMulti? supplementalMulti)
+    {
+        var overriding = new List<(string, int)>();
+        foreach (ModOverlay overlay in records.Count == 0 ? Array.Empty<ModOverlay>() : above)
+        {
+            (byte[] gdb, GdbSaveDocument save) = GdbPatchCompositor.ComposeLevel(
+                gdbSubPath, baseGdb, saveSubPath, baseSave, new[] { overlay });
+            if ((ReferenceEquals(gdb, baseGdb) && ReferenceEquals(save, baseSave)) ||
+                !GdbView.TryParse(baseGdb, out GdbView below, out _) || !GdbView.TryParse(gdb, out GdbView view, out _))
+            {
+                continue;
+            }
+
+            int count = records.Count(record =>
+            {
+                bool had = TryLookupBaseTransform(record, below, supplementalMulti, out Transform3D was);
+                bool has = TryLookupBaseTransform(record, view, supplementalMulti, out Transform3D now);
+                bool listed = baseSave.TryGetEntity(record, out GdbSaveEntityEntry wasEntry, out _);
+                bool lists = save.TryGetEntity(record, out GdbSaveEntityEntry nowEntry, out _);
+                return had != has || (had && !GdbTransformMath.AreTransformsEquivalent(was, now)) ||
+                    listed != lists || wasEntry.LayerName != nowEntry.LayerName || wasEntry.EntityName != nowEntry.EntityName;
+            });
+            if (count > 0)
+            {
+                overriding.Add((overlay.Name, count));
+            }
+        }
+
+        return overriding;
+    }
+
+    /// <summary>
+    /// Whether the mount can put this level's patches of <paramref name="mods"/> (every enabled mod and the one
+    /// just saved, lowest priority first) together into the one file the game loads. A save that wrote its
+    /// file is not yet a change the game sees: where the mount refuses the combined patch, the level loads
+    /// with none of the mods' changes. Empty when it combines, else what the user should be told.
+    /// </summary>
+    public static string CheckLevelCombines(string gdbSubPath, byte[] baseGdb, IReadOnlyList<ModOverlay> mods) =>
+        CheckLevelCombines(gdbSubPath, mods, () => GdbPatchCompositor.ComposeLevelPatch(gdbSubPath, baseGdb, mods));
+
+    /// <summary><see cref="CheckLevelCombines(string, byte[], IReadOnlyList{ModOverlay})"/> over any way of
+    /// putting the patches together.</summary>
+    internal static string CheckLevelCombines(string gdbSubPath, IReadOnlyList<ModOverlay> mods, Func<byte[]?> compose)
+    {
+        try
+        {
+            compose();
+            return string.Empty;
+        }
+        catch (InvalidOperationException e)
+        {
+            string among = mods.Count > 1 ? $" (mods: {string.Join(", ", mods.Select(m => m.Name))})" : string.Empty;
+            return $"The game will not load the changes to this level: the patches for '{NormalizeSubPath(gdbSubPath)}' " +
+                   $"cannot be put together{among}. {e.Message.TrimEnd('.')}.";
+        }
+    }
+
+    /// <summary>
+    /// Takes a record's placement out of <paramref name="targetDb"/>: only the values a level save writes, so
+    /// what the Mod Studio changed on the same records stays. True when there was something to take out.
+    /// </summary>
+    public static bool ClearRecordTransformEntries(
         GdbPatchDatabase targetDb,
         GdbView? ownerView,
         uint recordHash)
     {
+        bool removed = false;
         if (ownerView is not null &&
             ownerView.TryLookup(recordHash, out int recordIndex) &&
             TryFindTransformHierarchy(
@@ -620,22 +1049,136 @@ public static class LevelGdbPatchCompiler
                 out uint rotVecHash,
                 out _))
         {
-            GdbPatchBuilder.RemoveEntry(targetDb, posVecHash);
-            GdbPatchBuilder.RemoveEntry(targetDb, rotVecHash);
-            GdbPatchBuilder.RemoveEntry(targetDb, transformOwnerHash);
+            removed |= RemoveProperties(targetDb, posVecHash, _ => true);
+            removed |= RemoveProperties(targetDb, rotVecHash, _ => true);
+            removed |= RemoveProperties(targetDb, transformOwnerHash, IsPlacementProperty);
         }
 
-        uint transformHash = Engine_GameHash.Fnv1($"0x{recordHash:X8}_TransformComponent");
-        uint fallbackPosVecHash = Engine_GameHash.Fnv1($"0x{recordHash:X8}_Position");
-        uint fallbackRotVecHash = Engine_GameHash.Fnv1($"0x{recordHash:X8}_Rotation");
-        uint meshCompHash = Engine_GameHash.Fnv1($"0x{recordHash:X8}_StaticMeshComponent");
-
-        GdbPatchBuilder.RemoveEntry(targetDb, fallbackPosVecHash);
-        GdbPatchBuilder.RemoveEntry(targetDb, fallbackRotVecHash);
-        GdbPatchBuilder.RemoveEntry(targetDb, transformHash);
-        GdbPatchBuilder.RemoveEntry(targetDb, meshCompHash);
-        GdbPatchBuilder.RemoveEntry(targetDb, recordHash);
+        OwnRecordHashes own = OwnRecordHashes.Of(recordHash);
+        removed |= GdbPatchBuilder.RemoveEntry(targetDb, own.Position);
+        removed |= GdbPatchBuilder.RemoveEntry(targetDb, own.Rotation);
+        removed |= GdbPatchBuilder.RemoveEntry(targetDb, own.Transform);
+        removed |= GdbPatchBuilder.RemoveEntry(targetDb, own.Mesh);
+        removed |= RemoveProperties(
+            targetDb,
+            recordHash,
+            p => IsPlacementProperty(p) || p.Value == own.Transform || p.Value == own.Mesh);
+        return removed;
     }
+
+    /// <summary>The records a level save adds for an object the level has no placement for.</summary>
+    private readonly record struct OwnRecordHashes(uint Transform, uint Position, uint Rotation, uint Mesh)
+    {
+        public static OwnRecordHashes Of(uint recordHash) => new(
+            Engine_GameHash.Fnv1($"0x{recordHash:X8}_TransformComponent"),
+            Engine_GameHash.Fnv1($"0x{recordHash:X8}_Position"),
+            Engine_GameHash.Fnv1($"0x{recordHash:X8}_Rotation"),
+            Engine_GameHash.Fnv1($"0x{recordHash:X8}_StaticMeshComponent"));
+    }
+
+    private static bool IsPlacementProperty(GdbPatchProperty property) =>
+        property.NameHash == GdbHash.Position ||
+        property.NameHash == GdbHash.Rotation ||
+        property.NameHash == HashScale;
+
+    /// <summary>Removes the matching properties of one entry, and the entry when it states nothing else.</summary>
+    private static bool RemoveProperties(GdbPatchDatabase db, uint id, Predicate<GdbPatchProperty> match)
+    {
+        GdbPatchEntry? entry = id == 0 ? null : db.Entries.Find(e => e.Id == id);
+        if (entry is null || entry.Properties.RemoveAll(match) == 0)
+        {
+            return false;
+        }
+
+        if (entry.Properties.TrueForAll(p => p.NameHash == GdbView.HashParent))
+        {
+            db.Entries.Remove(entry);
+        }
+
+        return true;
+    }
+
+    /// <summary>Drops the records of an object this patch itself added; false when it added none.</summary>
+    private static bool RemoveOwnPlacement(GdbPatchDatabase db, uint recordHash)
+    {
+        OwnRecordHashes own = OwnRecordHashes.Of(recordHash);
+        if (!GdbPatchBuilder.RemoveEntry(db, own.Transform))
+        {
+            return false;
+        }
+
+        GdbPatchBuilder.RemoveEntry(db, own.Position);
+        GdbPatchBuilder.RemoveEntry(db, own.Rotation);
+        GdbPatchBuilder.RemoveEntry(db, own.Mesh);
+        GdbPatchBuilder.RemoveEntry(db, recordHash);
+        return true;
+    }
+
+    /// <summary>A second name of an entry that was taken out goes with it: the writer refuses one that names nothing.</summary>
+    private static void DropDanglingAliases(GdbPatchDatabase db)
+    {
+        if (db.Aliases.Count != 0)
+        {
+            var held = db.Entries.Select(e => e.Id).ToHashSet();
+            db.Aliases.RemoveAll(a => !held.Contains(a.TargetEntryId));
+        }
+    }
+
+    private static bool WasCulledWhenBuilt(LevelSceneRecordSnapshot snap) =>
+        snap.HasBaseTransform && LevelRecordMetadata.IsAbyssCulled(snap.BaseRegionTransform);
+
+    /// <summary>Whether the game's data, with the mods below this one, holds the record.</summary>
+    private static bool IsInBase(uint recordHash, GdbSaveDocument baseSaveDoc, GdbView? baseLevelView, GdbMulti? supplementalMulti) =>
+        baseSaveDoc.TryGetEntity(recordHash, out _, out _) ||
+        (baseLevelView is not null && baseLevelView.TryLookup(recordHash, out _)) ||
+        (supplementalMulti is not null && supplementalMulti.TryLookup(recordHash, out GdbCursor cursor) && cursor.Valid);
+
+    /// <summary>Where the game's data, with the mods below this one, places a record.</summary>
+    public static bool TryLookupBaseTransform(
+        uint recordHash,
+        GdbView? baseLevelView,
+        GdbMulti? supplementalMulti,
+        out Transform3D transform)
+    {
+        transform = Transform3D.Identity;
+        if (baseLevelView is not null &&
+            Engine_GdbPlacements.TryLookupPlacement(baseLevelView, recordHash, string.Empty, true, out GdbPlacement placement))
+        {
+            transform = GdbTransformMath.BuildTransform(placement);
+            return true;
+        }
+
+        foreach (GdbView view in supplementalMulti?.Views ?? Enumerable.Empty<GdbView>())
+        {
+            if (Engine_GdbPlacements.TryLookupSharedPlacement(view, baseLevelView, recordHash, string.Empty, true, out placement))
+            {
+                transform = GdbTransformMath.BuildTransform(placement);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The layer's own tag in the game's file, which a level need not derive from the name.</summary>
+    private static string LayerTagFor(GdbSaveDocument baseSaveDoc, string layerName, string nodeTag)
+    {
+        string? stated = baseSaveDoc.FindLayer(layerName)?.LayerTag;
+        if (!string.IsNullOrWhiteSpace(stated))
+        {
+            return stated;
+        }
+
+        return !string.IsNullOrWhiteSpace(nodeTag) ? nodeTag
+            : layerName.Equals("DefaultLayer", StringComparison.OrdinalIgnoreCase) ? "id_5A4CBED4"
+            : $"id_{Engine_GameHash.Fnv1(layerName):X8}";
+    }
+
+    /// <summary><c>Fx_&lt;hash&gt;_&lt;n&gt;</c>: the name Engine_LevelFx gives an effect node, never an entity's.</summary>
+    private static bool IsEffectNodeName(string name) =>
+        name.Length > 12 && name.StartsWith("Fx_", StringComparison.Ordinal) && name[11] == '_' &&
+        name.AsSpan(3, 8).IndexOfAnyExcept("0123456789ABCDEF") < 0 &&
+        name.AsSpan(12).IndexOfAnyExceptInRange('0', '9') < 0;
 
     private static void EmitRecordTransformEntries(
         GdbPatchDatabase targetDb,
@@ -645,7 +1188,8 @@ public static class LevelGdbPatchCompiler
         string entityName,
         string modelPath,
         Transform3D regionTransform,
-        bool isNewPlacement)
+        bool isNewPlacement,
+        bool statesScale = false)
     {
         GdbTransformMath.ExtractGdbTransform(
             regionTransform,
@@ -656,6 +1200,8 @@ public static class LevelGdbPatchCompiler
             out float ry,
             out float rz,
             out float scale);
+        // No larger than the reader takes, or the object would come back at size 1.
+        scale = MathF.Min(scale, GdbTransformMath.MaxScale);
         float yaw = rx;
 
         uint rawX = BitConverter.SingleToUInt32Bits(gx);
@@ -667,16 +1213,29 @@ public static class LevelGdbPatchCompiler
         uint rawYaw = BitConverter.SingleToUInt32Bits(yaw);
         uint rawScale = BitConverter.SingleToUInt32Bits(scale);
 
+        // Fable 3 places with a quaternion (Engine_GdbPlacements), Fable 2 with angles.
+        bool isFable3 = Engine_Title.Active == Engine_Title.Fable3;
+        Quaternion quaternion = isFable3 && scale > 0f
+            ? GdbTransformMath.ExtractGuestQuaternion(regionTransform.Basis)
+            : Quaternion.Identity;
+
+        void SetRotation(GdbPatchEntry entry, bool asQuaternion)
+        {
+            SetProperty(entry, GdbView.HashVecX, GdbFieldType.Float, asQuaternion ? BitConverter.SingleToUInt32Bits(quaternion.X) : rawRx);
+            SetProperty(entry, GdbView.HashVecY, GdbFieldType.Float, asQuaternion ? BitConverter.SingleToUInt32Bits(quaternion.Y) : rawRy);
+            SetProperty(entry, GdbView.HashVecZ, GdbFieldType.Float, asQuaternion ? BitConverter.SingleToUInt32Bits(quaternion.Z) : rawRz);
+            if (asQuaternion)
+            {
+                targetDb.Names[GdbView.HashVecW] = "W";
+                SetProperty(entry, GdbView.HashVecW, GdbFieldType.Float, BitConverter.SingleToUInt32Bits(quaternion.W));
+            }
+        }
+
         targetDb.Names[GdbHash.Position] = "Position";
         targetDb.Names[GdbHash.Rotation] = "Rotation";
         targetDb.Names[GdbView.HashVecX] = "X";
         targetDb.Names[GdbView.HashVecY] = "Y";
         targetDb.Names[GdbView.HashVecZ] = "Z";
-        if (!string.IsNullOrEmpty(entityName))
-        {
-            targetDb.Names[recordHash] = entityName;
-        }
-
         // Case 1: Existing record in ownerView with a discoverable Transform component + Position Vec3:
         if (!isNewPlacement &&
             ownerView is not null &&
@@ -717,14 +1276,16 @@ public static class LevelGdbPatchCompiler
                     : posFlags;
 
                 var rotEntry = GetOrCreateEntry(targetDb, effectiveRotHash, rotFlags);
-                SetProperty(rotEntry, GdbView.HashVecX, GdbFieldType.Float, rawRx);
-                SetProperty(rotEntry, GdbView.HashVecY, GdbFieldType.Float, rawRy);
-                SetProperty(rotEntry, GdbView.HashVecZ, GdbFieldType.Float, rawRz);
+                bool statesAngles = rotVecHash != 0 &&
+                    (!ownerView.TryReadVecWRef(rotVecHash, out float w) || MathF.Abs(w) > 1.003f);
+                SetRotation(rotEntry, asQuaternion: isFable3 && !statesAngles);
 
                 SetProperty(ownerEntry, GdbHash.Rotation, GdbFieldType.Reference, effectiveRotHash);
             }
 
-            bool hadScale = ownerView.TryFindLocalRaw(transformOwnerIndex, HashScale, (int)GdbFieldType.Float, out _, out _);
+            // A size this mod wrote before, such as the 0 of a deletion, must not outlive this edit.
+            bool hadScale = statesScale || ownerEntry.Properties.Exists(p => p.NameHash == HashScale) ||
+                ownerView.TryFindLocalRaw(transformOwnerIndex, HashScale, (int)GdbFieldType.Float, out _, out _);
             if (hadScale || MathF.Abs(scale - 1f) > 1e-3f)
             {
                 targetDb.Names[HashScale] = "Scale";
@@ -745,21 +1306,25 @@ public static class LevelGdbPatchCompiler
         SetProperty(newPosEntry, GdbView.HashVecZ, GdbFieldType.Float, rawZ);
 
         var newRotEntry = GetOrCreateEntry(targetDb, newRotVecHash, 0x01);
-        SetProperty(newRotEntry, GdbView.HashVecX, GdbFieldType.Float, rawRx);
-        SetProperty(newRotEntry, GdbView.HashVecY, GdbFieldType.Float, rawRy);
-        SetProperty(newRotEntry, GdbView.HashVecZ, GdbFieldType.Float, rawRz);
+        SetRotation(newRotEntry, asQuaternion: isFable3);
 
         var newTransformEntry = GetOrCreateEntry(targetDb, newTransformHash, 0x01);
         SetProperty(newTransformEntry, GdbView.HashParent, GdbFieldType.Reference, GdbHash.SimpleTransformComponent);
         SetProperty(newTransformEntry, GdbHash.Position, GdbFieldType.Reference, newPosVecHash);
         SetProperty(newTransformEntry, GdbHash.Rotation, GdbFieldType.Reference, newRotVecHash);
-        if (MathF.Abs(scale - 1f) > 1e-3f)
+        if (statesScale || MathF.Abs(scale - 1f) > 1e-3f || newTransformEntry.Properties.Exists(p => p.NameHash == HashScale))
         {
             targetDb.Names[HashScale] = "Scale";
             SetProperty(newTransformEntry, HashScale, GdbFieldType.Float, rawScale);
         }
 
         var recordEntry = GetOrCreateEntry(targetDb, recordHash, 0x01);
+        if (isNewPlacement)
+        {
+            // Copies share their original's name, and a database holds each name for one record only.
+            targetDb.Aliases.RemoveAll(alias => alias.TargetEntryId == recordHash);
+            targetDb.Names[recordHash] = $"{(string.IsNullOrEmpty(entityName) ? "Placed" : entityName)}_{recordHash:X8}";
+        }
         if (parentHash != 0)
         {
             SetProperty(recordEntry, GdbView.HashParent, GdbFieldType.Reference, parentHash);
@@ -789,7 +1354,7 @@ public static class LevelGdbPatchCompiler
         }
     }
 
-    private static bool TryFindTransformHierarchy(
+    internal static bool TryFindTransformHierarchy(
         GdbView view,
         int recordIndex,
         out uint transformOwnerHash,
@@ -978,7 +1543,9 @@ public static class LevelGdbPatchCompiler
                 }
             }
 
-            if (LevelRecordMetadata.IsRecordNode(current3D, out uint recordHash) && recordHash != 0)
+            // An attached effect carries the hash of the record it belongs to (Engine_LevelFx): its name, layer
+            // and place are the effect's, so it never speaks for the record and is no copy of it either.
+            if (LevelRecordMetadata.IsRecordNode(current3D, out uint recordHash) && LevelRecordMetadata.SpeaksForRecord(current3D))
             {
                 if (liveNodesByHash.TryGetValue(recordHash, out Node3D? originalNode) && !ReferenceEquals(originalNode, current3D))
                 {
@@ -988,6 +1555,8 @@ public static class LevelGdbPatchCompiler
                     current3D.SetMeta(LevelRecordMetadata.ParentHashMeta, (long)recordHash);
                     current3D.SetMeta(LevelRecordMetadata.IsNewPlacementMeta, true);
                     current3D.RemoveMeta(LevelRecordMetadata.BaseTransformMeta);
+                    current3D.RemoveMeta(LevelRecordMetadata.EditedSinceBuildMeta);
+                    current3D.RemoveMeta(LevelRecordMetadata.SavedStateMeta);
 
                     string modelPath = LevelRecordMetadata.FindModelPath(current3D);
                     if (string.IsNullOrEmpty(modelPath) && originalNode is not null)

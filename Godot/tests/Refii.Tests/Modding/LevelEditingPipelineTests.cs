@@ -921,7 +921,8 @@ public class LevelEditingPipelineTests
 
         var baselineSpawned = new uint[] { PropTableHash, PropChairHash };
 
-        // Table is now back at vanilla transform (CurrentRegionTransform == BaseRegionTransform):
+        // Table was built with the mod's edit and is now back at its vanilla transform:
+        AssertThat(LevelGdbPatchCompiler.TryLookupBaseTransform(PropTableHash, baseView, null, out Transform3D tableVanilla)).IsTrue();
         var recordSnapshots = new List<LevelSceneRecordSnapshot>
         {
             new()
@@ -933,8 +934,8 @@ public class LevelEditingPipelineTests
                 LayerTag = "id_5A4CBED4",
                 LoadState = GdbSaveLoadState.AlwaysOn,
                 SourceDb = "level",
-                CurrentRegionTransform = Transform3D.Identity,
-                BaseRegionTransform = Transform3D.Identity,
+                CurrentRegionTransform = tableVanilla,
+                BaseRegionTransform = tableVanilla.Translated(new Vector3(0f, 0f, 979f)),
                 HasBaseTransform = true,
                 IsNewPlacement = false,
             },

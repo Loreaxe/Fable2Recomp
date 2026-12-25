@@ -59,6 +59,13 @@ public partial class UiStudioPresentationsView : VBoxContainer
 	/// <summary>An edit is waiting to be exported.</summary>
 	public bool Dirty { get; private set; }
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioPresentationsView()
+	{
+		_docs = null!;
+		_preview = null!;
+	}
+
 	public UiStudioPresentationsView(UiStudioDocs docs, UiStudioPreview preview)
 	{
 		_docs = docs;

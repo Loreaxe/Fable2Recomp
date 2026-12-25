@@ -64,6 +64,19 @@ public partial class Engine_BnkTextureLoader : ResourceFormatLoader
 		ResourceLoader.AddResourceFormatLoader(_registered, atFront: true);
 	}
 
+	/// <summary>Takes out what <see cref="EnsureRegistered"/> put in; false when there was nothing.</summary>
+	public static bool Unregister()
+	{
+		if (_registered is null)
+		{
+			return false;
+		}
+
+		ResourceLoader.RemoveResourceFormatLoader(_registered);
+		_registered = null;
+		return true;
+	}
+
 	public static bool Recognises(string path) =>
 		path.StartsWith(PathPrefix, StringComparison.OrdinalIgnoreCase) &&
 		path.EndsWith(".tex", StringComparison.OrdinalIgnoreCase);

@@ -256,6 +256,7 @@ public static class GdbPatchBuilder
         var fullDb = new GdbPatchDatabase();
         foreach (var kvp in sparseDb.Names) fullDb.Names[kvp.Key] = kvp.Value;
         fullDb.Aliases.AddRange(sparseDb.Aliases);
+        Dictionary<uint, uint> namedByGame = ResolveGameNames(sparseDb, baseMulti);
 
         foreach (GdbPatchEntry sparseEntry in sparseDb.Entries)
         {
@@ -275,7 +276,9 @@ public static class GdbPatchBuilder
                 // The authoring form: a record's name keyed by its id. The writer files it as the
                 // container holds it (GdbPatchDatabase.FileName) when the patch is written.
                 string entryName = baseMulti.NameOf(sparseEntry.Id);
-                if (!string.IsNullOrEmpty(entryName) && !fullDb.Names.ContainsKey(sparseEntry.Id))
+                if (!string.IsNullOrEmpty(entryName) && !fullDb.Names.ContainsKey(sparseEntry.Id) &&
+                    namedByGame.TryGetValue(Refii.Core.Engine_GameHash.Fnv1(entryName), out uint named) &&
+                    named == sparseEntry.Id)
                 {
                     fullDb.Names[sparseEntry.Id] = entryName;
                 }
@@ -338,6 +341,83 @@ public static class GdbPatchBuilder
 
         return fullDb;
     }
+
+    /// <summary>
+    /// Which entry of a patch carries each name the game gives its records, by the name's hash. The game's
+    /// databases each hold a name once, but two of them may give the same name to different records (Fable 3:
+    /// a level's <c>PhysicsSimpleScaledComponent</c> and another's), and a patch that changes both is one
+    /// database: there the name stays with one record. That is the record the game finds by the name, when the
+    /// patch holds it, and else the one with the lowest id. A name the patch itself gives to an entry is the
+    /// patch's and no game record gets it.
+    /// </summary>
+    private static Dictionary<uint, uint> ResolveGameNames(GdbPatchDatabase sparseDb, GdbMulti baseMulti)
+    {
+        var entryIds = new HashSet<uint>(sparseDb.Entries.Count);
+        foreach (GdbPatchEntry entry in sparseDb.Entries)
+        {
+            entryIds.Add(entry.Id);
+        }
+
+        var taken = new Dictionary<uint, uint>();
+        foreach ((uint alias, uint target) in sparseDb.Aliases)
+        {
+            taken[alias] = target;
+        }
+
+        foreach (var (hash, text) in sparseDb.Names)
+        {
+            if (entryIds.Contains(hash) && text is not null)
+            {
+                taken[Refii.Core.Engine_GameHash.Fnv1(text)] = hash;
+            }
+        }
+
+        var named = new Dictionary<uint, uint>();
+        foreach (GdbPatchEntry entry in sparseDb.Entries)
+        {
+            if (sparseDb.Names.ContainsKey(entry.Id) || !baseMulti.TryLookup(entry.Id, out _))
+            {
+                continue;
+            }
+
+            string name = baseMulti.NameOf(entry.Id);
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+
+            uint nameHash = Refii.Core.Engine_GameHash.Fnv1(name);
+            if (nameHash == entry.Id)
+            {
+                // Named by its own id: the pair every reader expects, and nobody else's.
+                named[nameHash] = entry.Id;
+                continue;
+            }
+
+            if (taken.TryGetValue(nameHash, out uint patchTarget))
+            {
+                if (patchTarget == entry.Id)
+                {
+                    named[nameHash] = entry.Id;
+                }
+
+                continue;
+            }
+
+            bool gameFindsThisOne = baseMulti.TryLookup(nameHash, out GdbCursor byName) &&
+                byName.View.RecordHash(byName.Record) == entry.Id;
+            if (!named.TryGetValue(nameHash, out uint holder) ||
+                (holder != nameHash && (gameFindsThisOne || (!GameFinds(baseMulti, nameHash, holder) && entry.Id < holder))))
+            {
+                named[nameHash] = entry.Id;
+            }
+        }
+
+        return named;
+    }
+
+    private static bool GameFinds(GdbMulti baseMulti, uint nameHash, uint record) =>
+        baseMulti.TryLookup(nameHash, out GdbCursor byName) && byName.View.RecordHash(byName.Record) == record;
 
     private static int FindPropertyOccurrence(List<GdbPatchProperty> properties, uint nameHash, int occurrence)
     {

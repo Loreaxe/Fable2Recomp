@@ -249,7 +249,7 @@ public static partial class Engine_LevelProps
         var allViews = new List<GdbView>(supplementalViews.Count + 1) { view };
         allViews.AddRange(supplementalViews);
         AugmentPlacementModelHashes(placements, allViews, stats);
-        AppendSupplementalPlacements(supplementalViews, saveMap, placements, stats, editorHierarchy);
+        AppendSupplementalPlacements(supplementalViews, view, saveMap, placements, stats, editorHierarchy);
         editorHierarchy?.IndexPlacements(placements);
         stats.Placements = placements.Count;
 
@@ -2312,6 +2312,7 @@ public static partial class Engine_LevelProps
 
     private static void AppendSupplementalPlacements(
         List<GdbView> views,
+        GdbView levelView,
         List<KeyValuePair<uint, string>> saveMap,
         List<GdbPlacement> placements,
         PropBuildStats stats,
@@ -2344,8 +2345,8 @@ public static partial class Engine_LevelProps
 
             foreach (GdbView view in views)
             {
-                if (!Engine_GdbPlacements.TryLookupPlacement(
-                        view, entity.Key, entity.Value, true, out GdbPlacement placement) ||
+                if (!Engine_GdbPlacements.TryLookupSharedPlacement(
+                        view, levelView, entity.Key, entity.Value, true, out GdbPlacement placement) ||
                     placement.ModelPathHashes.Count == 0)
                 {
                     continue;

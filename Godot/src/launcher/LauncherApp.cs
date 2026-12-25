@@ -605,6 +605,13 @@ public partial class LauncherApp : Control
 	/// </summary>
 	private static void LoadActiveTitle()
 	{
+		// This scene is a tool scene and the project's main one, so the editor runs it too: there the
+		// game is the editor's (EditorTitlePicker), and setting it here would switch it half way.
+		if (Engine.IsEditorHint())
+		{
+			return;
+		}
+
 		Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Find(
 			Ini.GetString(ActiveTitleKey, Refii.Core.Engine_Title.Fable2.Key, TitleSection))
 			?? Refii.Core.Engine_Title.Fable2;

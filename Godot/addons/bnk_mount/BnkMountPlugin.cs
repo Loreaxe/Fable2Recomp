@@ -89,6 +89,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
     private Refii.Equipment.Engine_BnkClothingLoader? _clothingLoader;
     private Refii.Equipment.Engine_BnkItemLoader? _itemLoader;
     private Refii.Fx.Engine_BnkFxLoader? _fxLoader;
+    private Refii.Video.Engine_BnkVideoLoader? _videoLoader;
+    private bool _loadersSetAside;
+    private bool _textureLoaderSetAside;
     private Dictionary<string, string>? _byFileName;
     private Tree? _tree;
     private TreeItem? _gameRoot;
@@ -120,6 +123,7 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
     private readonly EditorScanRequest _extensionScan = new();
     private Refii.Assets.UI.ModdingHubPanel? _modStudioMainPanel;
     private Refii.Assets.UI.ModStudioDockPanel? _modStudioDockPanel;
+    private ScrollContainer? _modStudioDock;
     private Refii.Assets.UI.LevelPerspectiveToolbar? _levelToolbar;
 
     public override void _EnterTree()
@@ -213,6 +217,7 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         }
         RemoveStreamingLabel();
         RemoveGameRoot();
+        PutLoadersBack();
         RemoveLoaders();
         Refii.Core.Engine_TitleGame.Active.RemoveResourceLoaders();
         RemoveContextMenu();
@@ -420,6 +425,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             filesystem.Connect(EditorFileSystem.SignalName.FilesystemChanged, changed);
         if (!filesystem.IsConnected(EditorFileSystem.SignalName.SourcesChanged, sources))
             filesystem.Connect(EditorFileSystem.SignalName.SourcesChanged, sources);
+        var classes = new Callable(this, MethodName.OnScriptClassesUpdated);
+        if (!filesystem.IsConnected(EditorFileSystem.SignalName.ScriptClassesUpdated, classes))
+            filesystem.Connect(EditorFileSystem.SignalName.ScriptClassesUpdated, classes);
     }
 
     private void DisconnectFilesystemSignals(GodotObject filesystem)
@@ -430,6 +438,61 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             filesystem.Disconnect(EditorFileSystem.SignalName.FilesystemChanged, changed);
         if (filesystem.IsConnected(EditorFileSystem.SignalName.SourcesChanged, sources))
             filesystem.Disconnect(EditorFileSystem.SignalName.SourcesChanged, sources);
+        var classes = new Callable(this, MethodName.OnScriptClassesUpdated);
+        if (filesystem.IsConnected(EditorFileSystem.SignalName.ScriptClassesUpdated, classes))
+            filesystem.Disconnect(EditorFileSystem.SignalName.ScriptClassesUpdated, classes);
+    }
+
+    private IEnumerable<ResourceFormatLoader> RegisteredLoaders() =>
+        new ResourceFormatLoader?[]
+        {
+            _entityLoader, _fxLoader, _weaponLoader, _clothingLoader, _itemLoader, _textureLoader, _meshLoader,
+            _audioLoader, _gdbLoader, _terrainLoader, _albedoLoader, _terrainMaterialLoader, _videoLoader,
+        }.OfType<ResourceFormatLoader>();
+
+    /// <summary>
+    /// Godot drops EVERY loader written in a script straight after this signal and puts back only the
+    /// ones that are global classes (EditorFileSystem::_update_script_classes). Ours are not, so after
+    /// the first scan, or after saving any script, nothing under game:// opened until the plugin was
+    /// restarted. They are taken out here, while still registered, and put back once Godot is done.
+    /// </summary>
+    private void OnScriptClassesUpdated()
+    {
+        if (_loadersSetAside)
+        {
+            return;
+        }
+
+        _loadersSetAside = true;
+        foreach (ResourceFormatLoader loader in RegisteredLoaders())
+        {
+            ResourceLoader.RemoveResourceFormatLoader(loader);
+        }
+
+        _textureLoaderSetAside = Refii.Textures.Engine_BnkTextureLoader.Unregister();
+        Refii.Core.Engine_TitleGame.Active.RemoveResourceLoaders();
+        CallDeferred(MethodName.PutLoadersBack);
+    }
+
+    private void PutLoadersBack()
+    {
+        if (!_loadersSetAside)
+        {
+            return;
+        }
+
+        _loadersSetAside = false;
+        foreach (ResourceFormatLoader loader in RegisteredLoaders())
+        {
+            ResourceLoader.AddResourceFormatLoader(loader);
+        }
+
+        if (_textureLoaderSetAside)
+        {
+            Refii.Textures.Engine_BnkTextureLoader.EnsureRegistered();
+        }
+
+        Refii.Core.Engine_TitleGame.Active.AddResourceLoaders();
     }
 
     private void OnFilesystemChanged()
@@ -803,6 +866,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
 
     private void EnsureLoaders()
     {
+        PutLoadersBack();
+        Refii.Video.Engine_BnkVideoLoader.SetResolver(ResolveBytes);
+        Refii.Video.Engine_BnkVideoLoader.SetLibrary(_videos);
         Refii.Textures.Engine_BnkTextureLoader.SetResolver(ResolveBytes);
         Refii.Models.Engine_BnkMeshLoader.SetResolver(ResolveBytes);
         Refii.Models.Engine_BnkMeshLoader.SetExistsProbe(
@@ -888,6 +954,12 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             ResourceLoader.AddResourceFormatLoader(_gdbLoader);
         }
 
+        if (_videoLoader is null)
+        {
+            _videoLoader = new Refii.Video.Engine_BnkVideoLoader();
+            ResourceLoader.AddResourceFormatLoader(_videoLoader);
+        }
+
         if (_terrainLoader is null)
         {
             _terrainLoader = new Refii.Level.Engine_BnkTerrainLoader();
@@ -940,8 +1012,15 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             _terrainLoader = null;
             _albedoLoader = null;
             _terrainMaterialLoader = null;
+            _videoLoader = null;
             Refii.Textures.Engine_BnkTextureLoader.SetResolver(null);
             return;
+        }
+
+        if (_videoLoader is not null)
+        {
+            ResourceLoader.RemoveResourceFormatLoader(_videoLoader);
+            _videoLoader = null;
         }
 
         if (_weaponLoader is not null)
@@ -1020,6 +1099,8 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         Refii.Models.Engine_BnkMeshLoader.SetResolver(null);
         Refii.Models.Engine_BnkMeshLoader.SetExistsProbe(null);
         Refii.Audio.Engine_BnkAudioLoader.SetResolver(null);
+        Refii.Video.Engine_BnkVideoLoader.SetResolver(null);
+        Refii.Video.Engine_BnkVideoLoader.SetLibrary(null);
         Refii.Gdb.Engine_BnkGdbLoader.SetResolver(null);
         Refii.Level.Engine_BnkTerrainLoader.SetResolver(null);
         Refii.Level.Engine_BnkTerrainAlbedoLoader.SetResolver(null);
@@ -1662,9 +1743,13 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
 
             // 2. Mount as Right Bar Dock (alongside Inspector, collapsed by default)
             _modStudioDockPanel = new Refii.Assets.UI.ModStudioDockPanel();
-            _modStudioDockPanel.Name = "Mod Studio";
+            // Scrolled: a dock slot is as tall as its tallest tab, hidden ones included (see HudEditorPlugin).
+            // Not named "Mod Studio": Godot 4.8 keeps main screens and docks in one saved layout, by name, and
+            // moved this dock up beside the main screen of the same name.
+            _modStudioDock = new ScrollContainer { Name = "Active Mod", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+            _modStudioDock.AddChild(_modStudioDockPanel);
 #pragma warning disable CS0618 // AddControlToDock is deprecated in Godot 4.4+ in favor of AddDock(EditorDock)
-            AddControlToDock(DockSlot.RightUl, _modStudioDockPanel);
+            AddControlToDock(DockSlot.RightUl, _modStudioDock);
 #pragma warning restore CS0618
 
             // 3. Mount 3D Level Perspective & Save Layer Toolbar in SpatialEditorMenu
@@ -1721,12 +1806,13 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             _levelToolbar = null;
         }
 
-        if (_modStudioDockPanel is not null && GodotObject.IsInstanceValid(_modStudioDockPanel))
+        if (_modStudioDock is not null && GodotObject.IsInstanceValid(_modStudioDock))
         {
 #pragma warning disable CS0618 // RemoveControlFromDocks is deprecated in Godot 4.4+ in favor of RemoveDock(EditorDock)
-            RemoveControlFromDocks(_modStudioDockPanel);
+            RemoveControlFromDocks(_modStudioDock);
 #pragma warning restore CS0618
-            _modStudioDockPanel.QueueFree();
+            _modStudioDock.QueueFree();
+            _modStudioDock = null;
             _modStudioDockPanel = null;
         }
 
@@ -1765,18 +1851,18 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
                 return;
             }
 
-            if (EditorModValueService.SaveActiveLevelSceneToMod(
+            bool saved = EditorModValueService.SaveActiveLevelSceneToMod(
                     levelRoot,
                     activeMod,
                     out Refii.Level.LevelPatchCompileResult result,
-                    out string error))
+                    out string error);
+            if (saved)
             {
-                if (result.HasAnyChanges)
+                if (!result.NothingToSave)
                 {
                     GD.Print(
                         $"[level_edit] Auto-compiled saved scene '{filepath}' into '{activeMod}{Refii.Core.Engine_Title.Active.ModExtension}': " +
-                        $"{result.ModifiedTransformCount} moved, {result.NewPlacementCount} added, " +
-                        $"{result.DeletedRecordCount} removed, {result.LayerStateOverrideCount} layer state(s).");
+                        $"{result.Describe()}.");
                 }
             }
             else if (!string.IsNullOrEmpty(error))
@@ -1785,6 +1871,10 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             }
 
             _levelToolbar?.RefreshForScene(editedRoot);
+            if (!saved && !string.IsNullOrEmpty(error))
+            {
+                _levelToolbar?.ShowSaveFailure(error);
+            }
         }
         catch (Exception ex)
         {
@@ -3048,7 +3138,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             return;
         }
 
-        if (_filesystem is null || !_filesystem.TryGetFile(virtualPath, out BnkFile file))
+        // The other titles' trees name their files @<Folder>/…, which only their own mount knows.
+        (BnkFileSystem? banks, string inTitle, _) = MountFor(virtualPath);
+        if (banks is null || !banks.TryGetFile(inTitle, out BnkFile file))
         {
             return;
         }
@@ -3327,13 +3419,55 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
 
         if (Array.IndexOf(EditorInterface.Singleton.GetOpenScenes(), level.ScenePath) >= 0)
         {
+            EmptyOpenSceneMultiMeshes(level.ScenePath);
             EditorInterface.Singleton.ReloadSceneFromPath(level.ScenePath);
+
+            // A reload leaves the tab that was in front where it is; the level asked for comes to the front.
+            if (EditorInterface.Singleton.GetEditedSceneRoot()?.SceneFilePath != level.ScenePath)
+            {
+                EditorInterface.Singleton.OpenSceneFromPath(level.ScenePath);
+            }
+
             Callable.From(() => _levelToolbar?.RefreshForScene(EditorInterface.Singleton.GetEditedSceneRoot())).CallDeferred();
             return;
         }
 
         EditorInterface.Singleton.OpenSceneFromPath(level.ScenePath);
         Callable.From(() => _levelToolbar?.RefreshForScene(EditorInterface.Singleton.GetEditedSceneRoot())).CallDeferred();
+    }
+
+    /// <summary>
+    /// Reloading an open scene reuses the resources of the old copy and sets every property on them again.
+    /// A rebuilt level gets the same resource ids as before (the saver seeds them from the path), and a
+    /// MultiMesh refuses a new transform format or colour switch while it still holds instances, with one
+    /// error each. The old copy is about to be replaced, so its batches are emptied first.
+    /// </summary>
+    private static void EmptyOpenSceneMultiMeshes(string scenePath)
+    {
+        Node? root = null;
+        foreach (Node open in EditorInterface.Singleton.GetOpenSceneRoots())
+        {
+            if (open.SceneFilePath == scenePath)
+            {
+                root = open;
+                break;
+            }
+        }
+
+        if (root is null)
+        {
+            return;
+        }
+
+        string own = scenePath + "::";
+        foreach (Node node in root.FindChildren("*", nameof(MultiMeshInstance3D), true, false))
+        {
+            if (node is MultiMeshInstance3D { Multimesh: { } batch } &&
+                batch.ResourcePath.StartsWith(own, StringComparison.Ordinal))
+            {
+                batch.InstanceCount = 0;
+            }
+        }
     }
 
     private void OnItemCollapsed(TreeItem item)

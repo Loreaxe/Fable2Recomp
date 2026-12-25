@@ -805,10 +805,16 @@ public static class Engine_ShaderSpecialisation
     {
         if (!Refii.Core.Engine_ServerSyncs.OnMainThread)
         {
-            Callable.From(() => SetDebugViews(enabled)).CallDeferred();
+            // Not this method again: with no marked main thread it would defer itself for ever.
+            Callable.From(() => ApplyDebugViews(enabled)).CallDeferred();
             return;
         }
 
+        ApplyDebugViews(enabled);
+    }
+
+    private static void ApplyDebugViews(bool enabled)
+    {
         var baseShaders = new List<Built>();
         var specShaders = new List<Built>();
         bool shadowless;

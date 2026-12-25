@@ -1655,6 +1655,12 @@ public static partial class EditorModValueService
     public static void SaveItemOverrides(ItemDetail detail, ItemModValues values, string? activeMod = null)
     {
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
+        if (!CanSaveInto(modName, out string refusal))
+        {
+            GD.PushWarning($"[mod_values] {refusal}");
+            return;
+        }
+
         string modsRoot = ResolveModsRoot();
 
         string pkgPath = Path.Combine(modsRoot, modName + ModWorkspace.PackageExtension);
@@ -2013,9 +2019,9 @@ public static partial class EditorModValueService
         string? nodeLabel = null)
     {
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out string refusal))
         {
-            throw new InvalidOperationException("No active mod selected.");
+            throw new InvalidOperationException(refusal);
         }
 
         string modsRoot = ResolveModsRoot();
@@ -2347,9 +2353,8 @@ public static partial class EditorModValueService
         string trimmedDesc = description?.Trim() ?? string.Empty;
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -2540,9 +2545,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -2669,9 +2673,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -2819,9 +2822,8 @@ public static partial class EditorModValueService
         uint slotHash = Engine_GameHash.Fnv1(trimmedSlot);
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -2963,9 +2965,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -3157,9 +3158,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -3276,6 +3276,12 @@ public static partial class EditorModValueService
     public static void RevertItemOverrides(ItemDetail detail, string? activeMod = null)
     {
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
+        if (!CanSaveInto(modName, out string refusal))
+        {
+            GD.PushWarning($"[mod_values] {refusal}");
+            return;
+        }
+
         string modsRoot = ResolveModsRoot();
 
         string pkgPath = Path.Combine(modsRoot, modName + ModWorkspace.PackageExtension);
@@ -4679,9 +4685,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -4919,9 +4924,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 
@@ -5391,9 +5395,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected.";
             return false;
         }
 

@@ -14,12 +14,18 @@ public static class GdbTransformMath
     public const float DefaultPositionEpsilon = 0.001f;
     public const float DefaultBasisEpsilon = 0.001f;
 
+    /// <summary>
+    /// The largest size a placement is taken at. Neither game states a limit, and their own trigger areas
+    /// run to several hundred; this one only keeps a damaged value from making a basis no later maths survives.
+    /// </summary>
+    public const float MaxScale = 100000f;
+
+    /// <summary>Whether a size read from a record is one to place with; any other is read as 1.</summary>
+    public static bool IsUsableScale(float scale) => float.IsFinite(scale) && scale > 0.0001f && scale <= MaxScale;
+
     public static Transform3D BuildTransform(GdbPlacement placement)
     {
-        float scale = float.IsFinite(placement.Scale) &&
-                      placement.Scale > 0.0001f && placement.Scale < 100f
-            ? placement.Scale
-            : 1f;
+        float scale = IsUsableScale(placement.Scale) ? placement.Scale : 1f;
 
         Basis basis = !placement.HasRotation ? YawBasis(placement.Yaw, scale)
             : placement.RotationIsQuaternion
@@ -135,6 +141,14 @@ public static class GdbTransformMath
             ToGodotPosition(localX.X, localX.Y, localX.Z) * sx,
             ToGodotPosition(localZ.X, localZ.Y, localZ.Z) * sz,
             -ToGodotPosition(localY.X, localY.Y, localY.Z) * sy);
+    }
+
+    /// <summary>Inverse of <see cref="QuaternionBasis(float, float, float, float, float)"/>, less the scale.</summary>
+    public static Quaternion ExtractGuestQuaternion(Basis region)
+    {
+        static Vector3 Guest(Vector3 godot) => new Vector3(godot.X, godot.Z, godot.Y).Normalized();
+
+        return new Basis(Guest(region.Column0), -Guest(region.Column2), Guest(region.Column1)).GetRotationQuaternion();
     }
 
     /// <summary>The heading in the sign convention used by <see cref="YawBasis"/>.</summary>

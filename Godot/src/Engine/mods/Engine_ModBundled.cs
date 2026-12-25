@@ -87,6 +87,14 @@ public static class ModBundled
 		return listed;
 	}
 
+	/// <summary>
+	/// Whether the package of that name is one the app put there. The next update replaces it or, once it
+	/// is edited, never updates it again, so the editor saves nobody's work into it.
+	/// </summary>
+	public static bool IsBundled(string modsRoot, string name) =>
+		!string.IsNullOrEmpty(modsRoot) && !string.IsNullOrEmpty(name) &&
+		ReadMarker(Path.Combine(modsRoot, MarkerFolder, name + ".sha256")).As.Length != 0;
+
 	private static string InstallOne(string tree, string name, string modsRoot, string extension, HashSet<string>? listed)
 	{
 		string metadataText = File.ReadAllText(Path.Combine(tree, ModWorkspace.ModMetadataFilename));

@@ -52,6 +52,11 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
         return false;
     }
 
+    /// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+    public LevelNodeGdbInspectorCard()
+    {
+    }
+
     public LevelNodeGdbInspectorCard(Node selectedNode)
     {
         AddThemeConstantOverride("separation", 6);
@@ -163,7 +168,7 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
                               recordNode.GetMeta(LevelRecordMetadata.IsNewPlacementMeta).AsBool();
 
         // Check for duplicate node in the scene:
-        if (!isNewPlacement && levelRoot is not null)
+        if (!isNewPlacement && levelRoot is not null && LevelRecordMetadata.SpeaksForRecord(recordNode))
         {
             var seenNodes = new List<Node3D>();
             FindNodesWithRecordHash(levelRoot, recordHash, seenNodes);
@@ -174,6 +179,8 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
                 recordNode.SetMeta(LevelRecordMetadata.ParentHashMeta, (long)recordHash);
                 recordNode.SetMeta(LevelRecordMetadata.IsNewPlacementMeta, true);
                 recordNode.RemoveMeta(LevelRecordMetadata.BaseTransformMeta);
+                recordNode.RemoveMeta(LevelRecordMetadata.EditedSinceBuildMeta);
+                recordNode.RemoveMeta(LevelRecordMetadata.SavedStateMeta);
 
                 string model = LevelRecordMetadata.FindModelPath(recordNode);
                 if (!string.IsNullOrEmpty(model))
@@ -191,6 +198,12 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
 
         bool hasBaseTransform = LevelRecordMetadata.TryGetBaseTransform(recordNode, out Transform3D baseTransform);
         Transform3D currentRegion = LevelRecordMetadata.ComputeRegionTransform(recordNode, levelRoot);
+        // The level is built with the mods' edits: what the unmodded game says is looked up.
+        if (hasBaseTransform && !isNewPlacement &&
+            EditorModValueService.TryGetVanillaTransform(recordHash, out Transform3D vanillaTransform))
+        {
+            baseTransform = vanillaTransform;
+        }
         bool isMoved = !isNewPlacement && hasBaseTransform && !GdbTransformMath.AreTransformsEquivalent(currentRegion, baseTransform);
 
         string headerSuffix = isNewPlacement ? " [NEW PLACEMENT]" : string.Empty;
@@ -318,8 +331,8 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
             {
                 Text = isCulled ? "↺ Restore Deleted Object" : "↺ Reset Transform to Vanilla",
                 TooltipText = isCulled
-                    ? "Restore this deleted object back to its vanilla coordinates and purge any .tu override records"
-                    : "Restore this object's region position and rotation to its baseline vanilla coordinates and purge any .tu override records",
+                    ? "Restore this deleted object back to its vanilla coordinates. Save the level to take the deletion out of the mod"
+                    : "Restore this object's region position and rotation to its vanilla coordinates. Save the level to take the change out of the mod",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
             };
             resetBtn.Pressed += () =>
@@ -327,10 +340,7 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
                 if (!GodotObject.IsInstanceValid(recordNode)) return;
                 LevelRecordMetadata.ApplyRegionTransform(recordNode, baseTransform, levelRoot);
                 recordNode.Visible = true;
-                if (levelRoot is not null)
-                {
-                    EditorModValueService.RemoveRecordTuOverride(levelRoot, recordHash);
-                }
+                recordNode.SetMeta(LevelRecordMetadata.EditedSinceBuildMeta, true);
                 GD.Print($"[level_edit] Restored transform of '{entityName}' [0x{recordHash:X8}] to vanilla.");
                 EditorInterface.Singleton.InspectObject(recordNode);
             };
@@ -426,8 +436,10 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
         {
             string typed = customLayerInput.Text.Trim();
             if (string.IsNullOrEmpty(typed)) return;
-            MoveRecordNodeToLayer(recordNode, levelRoot, typed);
+            // Emptied first: the move takes the node out of the tree and back, the inspector builds a new card
+            // for it, and this one's field is gone by the time the move returns.
             customLayerInput.Text = string.Empty;
+            MoveRecordNodeToLayer(recordNode, levelRoot, typed);
         };
 
         stateDropdown.ItemSelected += idx =>
@@ -571,7 +583,14 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
         }
     }
 
-    private static void MoveRecordNodeToLayer(Node3D recordNode, Node3D? levelRoot, string targetLayerName)
+    /// <summary>
+    /// Puts a record into another layer: under that layer's container among the object's own kind (props,
+    /// creatures and markers each have their own), with the layer's tag and load state.
+    /// <paramref name="levelSave"/> is the layer map the level was built with, asked when no container of
+    /// the layer is in the level; without it the editor's is read.
+    /// </summary>
+    public static void MoveRecordNodeToLayer(
+        Node3D recordNode, Node3D? levelRoot, string targetLayerName, GdbSaveDocument? levelSave = null)
     {
         if (!GodotObject.IsInstanceValid(recordNode) || string.IsNullOrWhiteSpace(targetLayerName))
         {
@@ -597,21 +616,17 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
             layersRoot3D.Name.ToString().Equals("Layers", StringComparison.OrdinalIgnoreCase))
         {
             Transform3D preservedGlobal = recordNode.IsInsideTree() ? recordNode.GlobalTransform : recordNode.Transform;
-            string safeNodeName = cleanLayer.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
-            Node3D? targetContainer = layersRoot3D.GetNodeOrNull<Node3D>(safeNodeName);
-            GdbSaveLoadState targetState = GdbSaveLoadState.AlwaysOn;
-
-            if (targetContainer is null)
+            Node3D targetContainer = LevelRecordMetadata.GetOrCreateLayerContainer(
+                layersRoot3D,
+                levelRoot,
+                cleanLayer,
+                levelSave ?? EditorModValueService.ReadLevelSaveDocument(levelRoot),
+                recordNode.Owner ?? levelRoot);
+            GdbSaveLoadState targetState = LevelRecordMetadata.GetLoadState(targetContainer);
+            if (targetContainer.HasMeta(LevelRecordMetadata.LayerTagMeta) &&
+                targetContainer.GetMeta(LevelRecordMetadata.LayerTagMeta).AsString() is { Length: > 0 } containerTag)
             {
-                targetContainer = new Node3D { Name = safeNodeName };
-                LevelRecordMetadata.StampLayerContainer(targetContainer, cleanLayer, layerTag, targetState);
-                layersRoot3D.AddChild(targetContainer);
-                targetContainer.Owner = recordNode.Owner ?? levelRoot;
-            }
-            else if (targetContainer.HasMeta(LevelRecordMetadata.LayerLoadStateMeta))
-            {
-                targetState = GdbSaveLoadStateExtensions.ParseLoadState(
-                    targetContainer.GetMeta(LevelRecordMetadata.LayerLoadStateMeta).AsString());
+                recordNode.SetMeta(LevelRecordMetadata.LayerTagMeta, containerTag);
             }
 
             if (!ReferenceEquals(currentParent, targetContainer))
@@ -754,7 +769,8 @@ public partial class LevelNodeGdbInspectorCard : VBoxContainer
 
     private static void FindNodesWithRecordHash(Node root, uint targetHash, List<Node3D> results)
     {
-        if (root is Node3D n3d && LevelRecordMetadata.GetRecordHash(n3d) == targetHash)
+        // An effect of the record carries its hash too, and is no copy of it.
+        if (root is Node3D n3d && LevelRecordMetadata.GetRecordHash(n3d) == targetHash && LevelRecordMetadata.SpeaksForRecord(n3d))
         {
             results.Add(n3d);
         }

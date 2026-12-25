@@ -15,6 +15,7 @@ namespace Refii.EditorTools;
 public partial class HudEditorPlugin : EditorPlugin
 {
 	private UiLayoutEditor? _dock;
+	private ScrollContainer? _layout;
 	private MenuEditorDock? _menus;
 
 	public override void _EnterTree()
@@ -24,12 +25,25 @@ public partial class HudEditorPlugin : EditorPlugin
 			return;
 		}
 
-		_dock = new UiLayoutEditor { Name = "HUD Layout", Saves = true, TargetName = PlayerHudLayoutTarget.Name };
+		_dock = new UiLayoutEditor
+		{
+			Saves = true,
+			TargetName = PlayerHudLayoutTarget.Name,
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+		};
 		_dock.SaveRequested += Save;
 		_dock.ReloadRequested += Reload;
 
+		// SCROLLED, because a dock slot is as tall as its tallest tab, hidden ones included: the
+		// wrapping lines of a tab never shown are measured at no width, thousands of pixels high.
+		// That pushed the FileSystem dock off the window, and on Godot 4.8 the layout never settled
+		// ("Message queue out of memory", then a crash).
+		_layout = new ScrollContainer { Name = "HUD Layout", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+		_layout.AddChild(_dock);
+
 #pragma warning disable CS0618 // AddControlToDock is deprecated in Godot 4.4+ in favor of AddDock(EditorDock)
-		AddControlToDock(DockSlot.RightUl, _dock);
+		AddControlToDock(DockSlot.RightUl, _layout);
 
 		_menus = new MenuEditorDock();
 		AddControlToDock(DockSlot.RightBl, _menus);
@@ -41,10 +55,11 @@ public partial class HudEditorPlugin : EditorPlugin
 	public override void _ExitTree()
 	{
 #pragma warning disable CS0618 // RemoveControlFromDocks is deprecated in Godot 4.4+ in favor of RemoveDock(EditorDock)
-		if (_dock is not null)
+		if (_layout is not null)
 		{
-			RemoveControlFromDocks(_dock);
-			_dock.QueueFree();
+			RemoveControlFromDocks(_layout);
+			_layout.QueueFree();
+			_layout = null;
 			_dock = null;
 		}
 

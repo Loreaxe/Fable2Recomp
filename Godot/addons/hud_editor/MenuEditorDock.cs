@@ -10,12 +10,14 @@ namespace Refii.EditorTools;
 /// same editor the Mod Studio's UI tab uses, pointed at the player's file.
 /// </summary>
 [Tool]
-public sealed partial class MenuEditorDock : VBoxContainer
+public sealed partial class MenuEditorDock : ScrollContainer
 {
 	public override void _Ready()
 	{
 		Name = "UI Menus";
-		var editor = new UiMenuEditor { Saves = true, SizeFlagsVertical = SizeFlags.ExpandFill };
+		// Scrolled, so the form does not set the height of the whole editor (see HudEditorPlugin).
+		HorizontalScrollMode = ScrollMode.Disabled;
+		var editor = new UiMenuEditor { Saves = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
 		AddChild(editor);
 		editor.Bind(new PlayerMenuTarget());
 		if (editor.Names.Count == 0)

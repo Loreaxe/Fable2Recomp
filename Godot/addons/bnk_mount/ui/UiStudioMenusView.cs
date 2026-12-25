@@ -45,6 +45,13 @@ public partial class UiStudioMenusView : VBoxContainer
 	private Label? _trail;
 	private string? _root;
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioMenusView()
+	{
+		_docs = null!;
+		_preview = null!;
+	}
+
 	public UiStudioMenusView(UiStudioDocs docs, UiStudioPreview preview)
 	{
 		_docs = docs;

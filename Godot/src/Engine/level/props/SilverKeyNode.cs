@@ -18,8 +18,8 @@ namespace Refii.Level;
 /// (<see cref="Refii.Entities.Engine_StaticTwins.Drive"/>), the node stands exactly where the guest states
 /// and adds nothing of its own.
 ///
-/// With no guest (the editor) nothing states the motion; the node then turns and bobs by the constants
-/// below — the editor's own picture, never the game's.
+/// With no guest (the level viewer) nothing states the motion; the node then turns and bobs by the
+/// constants below — the viewer's own picture, never the game's. In the editor it stands still.
 /// </summary>
 [Tool]
 public partial class SilverKeyNode : MeshInstance3D
@@ -53,6 +53,13 @@ public partial class SilverKeyNode : MeshInstance3D
                 Transform = BaseTransform;
             }
 
+            return;
+        }
+
+        // The level editor saves this node's own transform into the mod: turning it there would write
+        // the pose of the moment as an edit, and undo every move the user makes.
+        if (Engine.IsEditorHint())
+        {
             return;
         }
 

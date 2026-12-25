@@ -178,7 +178,7 @@ public partial class ModdingHubPanel : MarginContainer
         };
         _titleLabel = new Label
         {
-            Text = "🛠️ FABLE 2 MOD STUDIO",
+            Text = $"🛠️ {Refii.Core.Engine_Title.Active.Name.ToUpperInvariant()} MOD STUDIO",
             Modulate = new Color(0.40f, 0.70f, 1.0f)
         };
         _titleLabel.AddThemeFontSizeOverride("font_size", 15);
@@ -452,6 +452,9 @@ public partial class ModdingHubPanel : MarginContainer
         SwitchTab(UiTab);
         _uiView?.ShowPage(page);
     }
+
+    /// <summary>Asks for a new mod of the user's own, which becomes the active one.</summary>
+    public void OpenCreateModDialog() => _createModDialog?.Open();
 
     private void BuildDialogs()
     {

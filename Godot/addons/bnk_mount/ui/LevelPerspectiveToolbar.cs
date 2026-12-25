@@ -1,6 +1,7 @@
 #if TOOLS
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Refii.EditorTools;
 using Refii.Entities;
@@ -72,8 +73,10 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
         // 1. Scenario Dropdown:
         _scenarioDropdown = new OptionButton
         {
-            TooltipText = "Switch active Fable 2 Scenario (.list / .gdb / .save)",
+            TooltipText = $"Switch active {Refii.Core.Engine_Title.Active.Name} Scenario (.list / .gdb / .save)",
             CustomMinimumSize = new Vector2(130, 0),
+            FitToLongestItem = false,
+            ClipText = true,
         };
         _scenarioDropdown.AddThemeFontSizeOverride("font_size", 11);
         _scenarioDropdown.ItemSelected += OnScenarioSelected;
@@ -116,6 +119,9 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
         {
             TooltipText = "Target .save layer where newly placed objects will be added",
             CustomMinimumSize = new Vector2(120, 0),
+            // A long layer name must not make the whole editor wider than the screen.
+            FitToLongestItem = false,
+            ClipText = true,
         };
         _targetLayerDropdown.AddThemeFontSizeOverride("font_size", 11);
         _targetLayerDropdown.ItemSelected += OnTargetLayerSelected;
@@ -164,6 +170,12 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
         {
             Text = "",
             Modulate = new Color(0.55f, 0.92f, 0.62f),
+            // The same width whatever it says: the editor grows with whatever its toolbars ask for, and that
+            // pushes its docks off the screen. The tooltip, the toast and the Output panel have the whole text.
+            CustomMinimumSize = new Vector2(90f, 0f),
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Pass,
         };
         _statusLabel.AddThemeFontSizeOverride("font_size", 11);
         AddChild(_statusLabel);
@@ -452,10 +464,7 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
                 UpdateDeletedButtonText(EditorModValueService.GetDeletedEntities(levelRoot).Count);
             }
 
-            if (_statusLabel is not null)
-            {
-                _statusLabel.Text = "";
-            }
+            SetStatus(string.Empty, Colors.White);
         }
         finally
         {
@@ -657,20 +666,49 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
         if (levelRoot is null) return;
 
         string activeMod = EditorModExporter.ActiveModName;
+        if (!EditorModValueService.CanSaveInto(activeMod, out string refusal))
+        {
+            SetStatus($"⚠️ {refusal}", new Color(1.0f, 0.48f, 0.48f));
+            GD.PushWarning($"[level_edit] {refusal}");
+            ModdingHubPanel.Instance?.OpenCreateModDialog();
+            return;
+        }
+
+        // Whatever happens below, the last save's message is no longer true.
+        SetStatus(string.Empty, Colors.White);
         if (EditorModValueService.SaveActiveLevelSceneToMod(
                 levelRoot,
                 activeMod,
                 out LevelPatchCompileResult result,
                 out string error))
         {
-            string summary =
-                $"✓ Saved [{activeMod}]: {result.ModifiedTransformCount} moved, " +
-                $"{result.NewPlacementCount} added, {result.DeletedRecordCount} removed, " +
-                $"{result.LayerStateOverrideCount} layer state(s)";
-            if (_statusLabel is not null)
+            string summary = result.NothingToSave
+                ? $"✓ Nothing to save into [{activeMod}]."
+                : $"✓ Saved [{activeMod}]: {result.Describe()}.";
+            SetStatus(summary, new Color(0.50f, 0.95f, 0.62f));
+            EditorInterface.Singleton.GetEditorToaster().PushToast(summary);
+            if (result.Notes.Count > 0)
             {
-                _statusLabel.Text = summary;
-                _statusLabel.Modulate = new Color(0.50f, 0.95f, 0.62f);
+                string notes = string.Join(" ", result.Notes);
+                SetStatus($"⚠️ {summary} {notes}", new Color(1.0f, 0.75f, 0.40f));
+                EditorInterface.Singleton.GetEditorToaster().PushToast(notes, EditorToaster.Severity.Warning);
+            }
+            if (result.EffectNamedEntityCount > 0)
+            {
+                string damage =
+                    $"{result.EffectNamedEntityCount} object(s) of this level are named after an effect in [{activeMod}], " +
+                    "written by an earlier version. They were left as they are. To put the game's names and layers back, " +
+                    $"remove '{result.LevelSaveTuSubPath}' from the mod, which also drops its deletions and layer changes " +
+                    "in this level, open the level again and repeat those.";
+                SetStatus($"⚠️ {string.Join(" ", result.Notes.Prepend(summary))} {damage}", new Color(1.0f, 0.75f, 0.40f));
+                GD.PushWarning($"[level_edit] {damage}");
+            }
+            if (result.CombineError.Length != 0)
+            {
+                // Above everything else: the file is written, but the game shows none of it.
+                string refused = $"⚠️ {summary} {result.CombineError}";
+                SetStatus(refused, new Color(1.0f, 0.48f, 0.48f));
+                EditorInterface.Singleton.GetEditorToaster().PushToast(refused, EditorToaster.Severity.Error);
             }
             if (_deletedItemsBtn is not null)
             {
@@ -680,13 +718,24 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
         }
         else
         {
-            if (_statusLabel is not null)
-            {
-                _statusLabel.Text = $"⚠️ {error}";
-                _statusLabel.Modulate = new Color(1.0f, 0.48f, 0.48f);
-            }
+            ShowSaveFailure(error);
             GD.PushWarning($"[level_edit] Failed to save level to mod: {error}");
         }
+    }
+
+    public void ShowSaveFailure(string error)
+    {
+        string text = $"⚠️ Not saved: {error}";
+        SetStatus(text, new Color(1.0f, 0.48f, 0.48f));
+        EditorInterface.Singleton.GetEditorToaster().PushToast(text, EditorToaster.Severity.Error);
+    }
+
+    private void SetStatus(string text, Color color)
+    {
+        if (_statusLabel is null) return;
+        _statusLabel.Text = text;
+        _statusLabel.TooltipText = text;
+        _statusLabel.Modulate = color;
     }
 
     private void OnRevertLevelPressed()
@@ -696,11 +745,7 @@ public partial class LevelPerspectiveToolbar : HBoxContainer
 
         EditorModValueService.RevertLevelSceneToGdbTransforms(levelRoot);
         UpdateDeletedButtonText(EditorModValueService.GetDeletedEntities(levelRoot).Count);
-        if (_statusLabel is not null)
-        {
-            _statusLabel.Text = "↺ Reverted scene to GDB transforms.";
-            _statusLabel.Modulate = new Color(0.70f, 0.85f, 1.0f);
-        }
+        SetStatus("↺ Reverted scene to GDB transforms.", new Color(0.70f, 0.85f, 1.0f));
         GD.Print("[level_edit] Reverted level scene to GDB baseline transforms.");
     }
 

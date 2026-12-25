@@ -30,6 +30,12 @@ public partial class UiStudioScreensView : VBoxContainer
 	private IReadOnlyList<Engine_UiScreenStand.Owner> _ownerList = System.Array.Empty<Engine_UiScreenStand.Owner>();
 	private bool _filling;
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioScreensView()
+	{
+		_preview = null!;
+	}
+
 	public UiStudioScreensView(UiStudioPreview preview)
 	{
 		_preview = preview;

@@ -5,7 +5,11 @@ namespace Refii.Audio;
 
 public static class Engine_AudioStream
 {
-    public static AudioStreamWav? TryCreateStream(byte[] bytes, out string error)
+    public static AudioStreamWav? TryCreateStream(byte[] bytes, out string error) =>
+        TryCreateStream(bytes, Refii.Core.Engine_Title.Active, out error);
+
+    /// <summary><paramref name="title"/> is the game the sound comes from: its files state their format in its own byte order.</summary>
+    public static AudioStreamWav? TryCreateStream(byte[] bytes, Refii.Core.Engine_Title title, out string error)
     {
         error = string.Empty;
 
@@ -16,7 +20,7 @@ public static class Engine_AudioStream
         }
 
         if (Engine_XmaDecoder.TryDecode(
-                bytes, out short[] pcm, out int sampleRate, out int channels, out string xmaError))
+                bytes, title, out short[] pcm, out int sampleRate, out int channels, out string xmaError))
         {
             return FromPcm16(pcm, sampleRate, channels, out error);
         }

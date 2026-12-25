@@ -137,10 +137,12 @@ public static class EditorModExporter
         // Saved mod does not exist on disk! Check if any other mods exist:
         if (Directory.Exists(modsRoot))
         {
+            // One of the user's own: a mod that came with the app is no place for their edits.
             var discovered = ModWorkspace.DiscoverModInstalls(modsRoot);
-            if (discovered.Count > 0)
+            ModInstall? own = discovered.Find(m => !ModBundled.IsBundled(modsRoot, m.Name));
+            if (own is not null)
             {
-                string first = discovered[0].Name;
+                string first = own.Name;
                 SetActiveModName(first);
                 return first;
             }

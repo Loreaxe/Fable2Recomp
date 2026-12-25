@@ -368,29 +368,17 @@ public static partial class EditorModValueService
             layersRoot.Owner = sceneOwner;
         }
 
-        string safeLayerNodeName = layerName.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
-        Node3D? layerContainer = layersRoot.GetNodeOrNull<Node3D>(safeLayerNodeName);
-        GdbSaveLoadState layerLoadState = GdbSaveLoadState.AlwaysOn;
-        string layerTag = layerName.Equals("DefaultLayer", StringComparison.OrdinalIgnoreCase)
-            ? "id_5A4CBED4"
-            : $"id_{Engine_GameHash.Fnv1(layerName):X8}";
-
-        if (layerContainer is null)
-        {
-            layerContainer = new Node3D { Name = safeLayerNodeName };
-            LevelRecordMetadata.StampLayerContainer(layerContainer, layerName, layerTag, layerLoadState);
-            layersRoot.AddChild(layerContainer);
-            layerContainer.Owner = sceneOwner;
-        }
-        else if (layerContainer.HasMeta(LevelRecordMetadata.LayerLoadStateMeta))
-        {
-            layerLoadState = GdbSaveLoadStateExtensions.ParseLoadState(
-                layerContainer.GetMeta(LevelRecordMetadata.LayerLoadStateMeta).AsString());
-            if (layerContainer.HasMeta(LevelRecordMetadata.LayerTagMeta))
-            {
-                layerTag = layerContainer.GetMeta(LevelRecordMetadata.LayerTagMeta).AsString();
-            }
-        }
+        // The layer's container among the props; where it is new there, the layer keeps the tag and state it
+        // has elsewhere in the level or in the game's layer map.
+        Node3D layerContainer = LevelRecordMetadata.GetOrCreateLayerContainer(
+            layersRoot, levelRoot, layerName, ReadLevelSaveDocument(levelRoot), sceneOwner);
+        GdbSaveLoadState layerLoadState = LevelRecordMetadata.GetLoadState(layerContainer);
+        string layerTag = layerContainer.HasMeta(LevelRecordMetadata.LayerTagMeta) &&
+                          layerContainer.GetMeta(LevelRecordMetadata.LayerTagMeta).AsString() is { Length: > 0 } heldTag
+            ? heldTag
+            : layerName.Equals("DefaultLayer", StringComparison.OrdinalIgnoreCase)
+                ? "id_5A4CBED4"
+                : $"id_{Engine_GameHash.Fnv1(layerName):X8}";
 
         Node3D spawnedNode;
         if (!string.IsNullOrWhiteSpace(modelPath))
@@ -477,6 +465,19 @@ public static partial class EditorModValueService
     }
 
     /// <summary>
+    /// Whether edits may be written into a mod: there is one, and it is the user's own. A mod that came with
+    /// the app is refused; the user makes or chooses their own.
+    /// </summary>
+    public static bool CanSaveInto(string? modName, out string error)
+    {
+        error = string.IsNullOrWhiteSpace(modName) ? "No active mod selected. Create or choose your own mod first."
+            : ModBundled.IsBundled(ResolveModsRoot(), modName)
+                ? $"'{modName}' came with the app. Create or choose your own mod to save into."
+                : string.Empty;
+        return error.Length == 0;
+    }
+
+    /// <summary>
     /// Compiles and saves all edits in the currently active 3D <c>LevelScene</c> into the active mod's
     /// <c>.f2mod</c> package (<c>&lt;level&gt;.gdb.tu</c> and <c>&lt;level&gt;.save.tu</c>), then triggers
     /// a hot-reload notification.
@@ -508,9 +509,8 @@ public static partial class EditorModValueService
         }
 
         string modName = !string.IsNullOrWhiteSpace(activeMod) ? activeMod! : EditorModExporter.ActiveModName;
-        if (string.IsNullOrWhiteSpace(modName))
+        if (!CanSaveInto(modName, out error))
         {
-            error = "No active mod selected. Create or select a mod in the Mod Studio first.";
             return false;
         }
 
@@ -525,15 +525,40 @@ public static partial class EditorModValueService
             ? NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelSavePathMeta).AsString())
             : Engine_LevelGdb.SiblingWithExtension(gdbSubPath, ".save");
 
+        if (Engine_TitlePath.TrySplit(gdbSubPath, out Engine_Title title, out _) && title != Engine_Title.Active)
+        {
+            error = $"This level is from {title.Name}. Choose {title.Name} as the game to save it into a mod.";
+            return false;
+        }
+
+        // The level was built with every enabled mod, this one's earlier edits included. What an edit is
+        // compared with is the game's data and the mods below this one.
         GdbView? baseLevelView = null;
-        byte[]? baseGdbBytes = ReadVanillaFileBytes(gdbSubPath);
-        if (baseGdbBytes is { Length: > 0 } && GdbView.TryParse(baseGdbBytes, out GdbView parsedView, out _))
+        byte[] baseGdbBytes = ReadVanillaFileBytes(gdbSubPath) ?? Array.Empty<byte>();
+        GdbSaveDocument baseSaveDoc = Engine_GdbSaveMap.ParseDocument(ReadVanillaFileBytes(saveSubPath), out _);
+        if (baseGdbBytes.Length == 0)
+        {
+            error = $"The game's own '{gdbSubPath}' could not be read, so nothing was saved.";
+            return false;
+        }
+
+        byte[] gameGdbBytes = baseGdbBytes;
+        (List<ModOverlay> below, List<ModOverlay> above) = ResolveOverlaysAround(modsRoot, modName);
+        try
+        {
+            (baseGdbBytes, baseSaveDoc) = GdbPatchCompositor.ComposeLevel(
+                gdbSubPath, baseGdbBytes, saveSubPath, baseSaveDoc, below);
+        }
+        catch (InvalidOperationException e)
+        {
+            error = $"The mods loaded before '{modName}' could not be put together for this level, so nothing was saved: {e.Message}";
+            return false;
+        }
+
+        if (GdbView.TryParse(baseGdbBytes, out GdbView parsedView, out _))
         {
             baseLevelView = parsedView;
         }
-
-        byte[]? baseSaveBytes = ReadVanillaFileBytes(saveSubPath);
-        GdbSaveDocument baseSaveDoc = Engine_GdbSaveMap.ParseDocument(baseSaveBytes, out _);
 
         GdbMulti? supplementalMulti = Engine_GameGdb.BaseDatabase ?? Engine_GameGdb.Database;
 
@@ -546,50 +571,84 @@ public static partial class EditorModValueService
             out result,
             out error);
 
+        if (ok && !result.NothingToSave)
+        {
+            NoteOverridingMods(gdbSubPath, baseGdbBytes, saveSubPath, baseSaveDoc, above, supplementalMulti, result);
+
+            // The mount composes every enabled mod again, as it does after the Mod Studio's own saves.
+            BnkMountPlugin.Instance?.ReloadModOverlays();
+            EditorModExporter.NotifyModContentChanged(modName);
+        }
+
+        if (ok && File.Exists(pkgPath))
+        {
+            // Saved is not yet loaded: the mount makes one patch of this level from every enabled mod's, and
+            // refuses it as a whole when they do not go together.
+            var mods = new List<ModOverlay>(below) { new() { Name = modName, PackagePath = pkgPath, AssetRoot = pkgPath } };
+            mods.AddRange(above);
+            result.CombineError = LevelGdbPatchCompiler.CheckLevelCombines(gdbSubPath, gameGdbBytes, mods);
+            if (result.CombineError.Length != 0)
+            {
+                GD.PushWarning($"[level_edit] {result.CombineError}");
+            }
+        }
+
         if (ok)
         {
-            // Mount the newly saved .gdb.tu and composite .save into the live editor VFS immediately:
-            ApplySavedLevelOverlaysToEditorVfs(result, baseSaveBytes, modName);
-            EditorModExporter.NotifyModContentChanged(modName);
+            foreach (string note in result.Notes)
+            {
+                GD.PushWarning($"[level_edit] {note}");
+            }
         }
 
         return ok;
     }
 
-    private static void ApplySavedLevelOverlaysToEditorVfs(
-        LevelPatchCompileResult result,
-        byte[]? baseSaveBytes,
-        string modName)
+    private static void NoteOverridingMods(
+        string gdbSubPath,
+        byte[] baseGdb,
+        string saveSubPath,
+        GdbSaveDocument baseSave,
+        List<ModOverlay> above,
+        GdbMulti? supplementalMulti,
+        LevelPatchCompileResult result)
     {
-        var fs = BnkMountPlugin.Instance?.FileSystem;
-        if (fs is null)
+        try
         {
-            return;
+            foreach ((string mod, int records) in LevelGdbPatchCompiler.FindOverridingMods(
+                gdbSubPath, baseGdb, saveSubPath, baseSave, above, result.EditedRecords, supplementalMulti))
+            {
+                result.Notes.Add(
+                    $"'{mod}' is loaded after this mod and changes {records} of the edited objects too. " +
+                    "Where both change the same thing, its version is the one you will see.");
+            }
         }
+        catch (InvalidOperationException e)
+        {
+            // The save is done; a mod above that does not compose is the mount's to report.
+            GD.PushWarning($"[level_edit] The mods loaded after this one were not compared: {e.Message}");
+        }
+    }
 
-        if (!string.IsNullOrEmpty(result.LevelGdbTuSubPath) && result.LevelGdbPatch.Entries.Count > 0)
-        {
-            byte[] tuBytes = GdbWriter.Serialize(result.LevelGdbPatch);
-            fs.AddVirtualFile(
-                result.LevelGdbTuSubPath,
-                $"<level_tu:{modName}>",
-                tuBytes.Length,
-                () => tuBytes,
-                modName);
-        }
+    /// <summary>The enabled mods loaded before and after a mod, lowest priority first; all are before it when
+    /// it is not enabled.</summary>
+    private static (List<ModOverlay> Below, List<ModOverlay> Above) ResolveOverlaysAround(string modsRoot, string modName)
+    {
+        List<ModOverlay> overlays = ModIndex.ResolveOverlays(
+            modsRoot, ModLoadOrder.Read(modsRoot), ModWorkspace.DiscoverModInstalls(modsRoot));
+        int at = overlays.FindIndex(o => string.Equals(o.Name, modName, StringComparison.OrdinalIgnoreCase));
+        return at < 0
+            ? (overlays, new List<ModOverlay>())
+            : (overlays.GetRange(0, at), overlays.GetRange(at + 1, overlays.Count - at - 1));
+    }
 
-        if (!string.IsNullOrEmpty(result.LevelSaveSubPath) && !result.SavePatch.IsEmpty)
-        {
-            byte[] compositeSave = SaveMapCompositor.ApplyPatchesToSaveBytes(
-                baseSaveBytes,
-                new[] { result.SavePatch });
-            fs.AddVirtualFile(
-                result.LevelSaveSubPath,
-                $"<save_tu:{modName}>",
-                compositeSave.Length,
-                () => compositeSave,
-                modName);
-        }
+    /// <summary>Where the unmodded game places a record of the active level.</summary>
+    public static bool TryGetVanillaTransform(uint recordHash, out Transform3D transform)
+    {
+        transform = Transform3D.Identity;
+        return GetEffectiveBaseDatabase() is { } multi &&
+            multi.TryLookup(recordHash, out GdbCursor cursor) && cursor.Valid &&
+            LevelGdbPatchCompiler.TryLookupBaseTransform(recordHash, cursor.View, null, out transform);
     }
 
     private static Vector3 ResolveDefaultCameraSpawnPosition(Node3D levelRoot)
@@ -608,6 +667,37 @@ public static partial class EditorModValueService
         }
 
         return levelRoot.IsInsideTree() ? levelRoot.GlobalPosition : Vector3.Zero;
+    }
+
+    /// <summary>
+    /// The layer map a level was built with: the game's, with what the enabled mods change in it. Null when
+    /// nothing is mounted to read it from.
+    /// </summary>
+    public static GdbSaveDocument? ReadLevelSaveDocument(Node3D? levelRoot)
+    {
+        if (levelRoot is null || !GodotObject.IsInstanceValid(levelRoot))
+        {
+            return null;
+        }
+
+        string saveSubPath = levelRoot.HasMeta(LevelRecordMetadata.LevelSavePathMeta)
+            ? NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelSavePathMeta).AsString())
+            : levelRoot.HasMeta(LevelRecordMetadata.LevelGdbPathMeta)
+                ? Engine_LevelGdb.SiblingWithExtension(
+                    NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelGdbPathMeta).AsString()), ".save")
+                : string.Empty;
+        if (saveSubPath.Length == 0)
+        {
+            return null;
+        }
+
+        byte[]? bytes = Engine_BnkGdbLoader.ReadBytes(saveSubPath) ?? Engine_BnkGdbLoader.ReadBytes("data/" + saveSubPath);
+        if (bytes is null || bytes.Length == 0)
+        {
+            bytes = ReadVanillaFileBytes(saveSubPath);
+        }
+
+        return bytes is { Length: > 0 } ? Engine_GdbSaveMap.ParseDocument(bytes, out _) : null;
     }
 
     private static byte[]? ReadVanillaFileBytes(string virtualPath)
@@ -682,9 +772,11 @@ public static partial class EditorModValueService
 
     /// <summary>
     /// Returns the list of vanilla entities in the level's .save document that are currently missing
-    /// from the active scene tree (i.e. deleted by the user).
+    /// from the active scene tree (i.e. deleted by the user), with those the active mod already holds as
+    /// deleted unless <paramref name="savedToo"/> is false.
     /// </summary>
-    public static List<GdbSaveEntityEntry> GetDeletedEntities(Node3D levelRoot, GdbSaveDocument? fallbackSaveDoc = null)
+    public static List<GdbSaveEntityEntry> GetDeletedEntities(
+        Node3D levelRoot, GdbSaveDocument? fallbackSaveDoc = null, bool savedToo = true)
     {
         var deleted = new List<GdbSaveEntityEntry>();
         if (!GodotObject.IsInstanceValid(levelRoot))
@@ -692,10 +784,11 @@ public static partial class EditorModValueService
             return deleted;
         }
 
+        string saveSubPath = string.Empty;
         GdbSaveDocument? baseSaveDoc = fallbackSaveDoc;
         if (baseSaveDoc is null)
         {
-            string saveSubPath = levelRoot.HasMeta(LevelRecordMetadata.LevelSavePathMeta)
+            saveSubPath = levelRoot.HasMeta(LevelRecordMetadata.LevelSavePathMeta)
                 ? NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelSavePathMeta).AsString())
                 : (levelRoot.HasMeta(LevelRecordMetadata.LevelGdbPathMeta)
                     ? Engine_LevelGdb.SiblingWithExtension(NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelGdbPathMeta).AsString()), ".save")
@@ -714,22 +807,14 @@ public static partial class EditorModValueService
 
             baseSaveDoc = Engine_GdbSaveMap.ParseDocument(baseSaveBytes, out _);
         }
-        var liveHashes = new HashSet<uint>();
-        LevelRecordMetadata.CollectRecordHashes(levelRoot, liveHashes);
-
-        HashSet<uint>? baselineSpawned = null;
-        if (levelRoot.HasMeta(LevelRecordMetadata.SpawnedRecordHashesMeta))
+        HashSet<uint> liveHashes = LevelRecordMetadata.CollectPresentRecordHashes(levelRoot);
+        HashSet<uint> baselineSpawned = LevelRecordMetadata.ReadHashes(levelRoot, LevelRecordMetadata.SpawnedRecordHashesMeta);
+        if (savedToo && saveSubPath.Length != 0 &&
+            LevelGdbPatchCompiler.TryReadExistingPatches(
+                ResolveActiveModPackagePath(), string.Empty, saveSubPath, out LevelModPatches held, out _) &&
+            held.Save is not null)
         {
-            baselineSpawned = new HashSet<uint>();
-            long[] rawArr = levelRoot.GetMeta(LevelRecordMetadata.SpawnedRecordHashesMeta).AsInt64Array();
-            foreach (long raw in rawArr)
-            {
-                uint h = unchecked((uint)raw);
-                if (h != 0)
-                {
-                    baselineSpawned.Add(h);
-                }
-            }
+            baselineSpawned.UnionWith(held.Save.RemovedEntities);
         }
 
         return ResolveDeletedEntities(liveHashes, baselineSpawned, baseSaveDoc);
@@ -840,7 +925,8 @@ public static partial class EditorModValueService
         Node3D? existingCulledNode = null;
         void FindCulledNode(Node parent)
         {
-            if (parent is Node3D n3d && LevelRecordMetadata.GetRecordHash(n3d) == entityHash)
+            if (parent is Node3D n3d && LevelRecordMetadata.GetRecordHash(n3d) == entityHash &&
+                LevelRecordMetadata.SpeaksForRecord(n3d))
             {
                 existingCulledNode = n3d;
                 return;
@@ -860,13 +946,13 @@ public static partial class EditorModValueService
 
         if (existingCulledNode is not null)
         {
-            if (LevelRecordMetadata.TryGetBaseTransform(existingCulledNode, out Transform3D bt))
+            if (placement is null && LevelRecordMetadata.TryGetBaseTransform(existingCulledNode, out Transform3D bt))
             {
                 regionTransform = bt;
             }
             LevelRecordMetadata.ApplyRegionTransform(existingCulledNode, regionTransform, levelRoot);
             existingCulledNode.Visible = true;
-            RemoveRecordTuOverride(levelRoot, entityHash);
+            existingCulledNode.SetMeta(LevelRecordMetadata.EditedSinceBuildMeta, true);
 
             try
             {
@@ -971,6 +1057,7 @@ public static partial class EditorModValueService
             regionTransform,
             LevelNodeCategory.Prop,
             isNewPlacement: false);
+        restoredNode.SetMeta(LevelRecordMetadata.EditedSinceBuildMeta, true);
 
         Engine_LevelProps.ApplyEditorLoadStateVisuals(
             restoredNode,
@@ -1006,8 +1093,6 @@ public static partial class EditorModValueService
         {
         }
 
-        RemoveRecordTuOverride(levelRoot, entityHash);
-
         GD.Print($"[level_edit] Restored vanilla entity '{entityEntry.EntityName}' [0x{entityHash:X8}] to layer '{layerName}'.");
         return restoredNode;
     }
@@ -1022,93 +1107,6 @@ public static partial class EditorModValueService
 
         string modsRoot = ResolveModsRoot();
         return Path.Combine(modsRoot, modName + ModWorkspace.PackageExtension);
-    }
-
-    /// <summary>
-    /// Removes any transform override entries for <paramref name="recordHash"/> from the active
-    /// mod package's <c>&lt;level&gt;.gdb.tu</c>.
-    /// </summary>
-    public static bool RemoveRecordTuOverride(Node3D levelRoot, uint recordHash)
-    {
-        if (!GodotObject.IsInstanceValid(levelRoot) || recordHash == 0)
-        {
-            return false;
-        }
-
-        string modPath = ResolveActiveModPackagePath();
-        if (string.IsNullOrEmpty(modPath) || !File.Exists(modPath))
-        {
-            return true;
-        }
-
-        string levelGdbSubPath = levelRoot.HasMeta(LevelRecordMetadata.LevelGdbPathMeta)
-            ? NormalizeLevelSubPath(levelRoot.GetMeta(LevelRecordMetadata.LevelGdbPathMeta).AsString())
-            : string.Empty;
-
-        if (string.IsNullOrEmpty(levelGdbSubPath))
-        {
-            return false;
-        }
-
-        string levelTuSubPath = levelGdbSubPath.EndsWith(".tu", StringComparison.OrdinalIgnoreCase)
-            ? levelGdbSubPath
-            : levelGdbSubPath + ".tu";
-
-        try
-        {
-            if (!F2ModPackage.TryOpen(modPath, out F2ModPackage? pkg, out _) || pkg is null)
-            {
-                return false;
-            }
-
-            var upserts = new List<(string VirtualPath, byte[] Data)>();
-            var removals = new List<string>();
-
-            using (pkg)
-            {
-                if (pkg.TryGetEntry(levelTuSubPath, out F2ModEntry? lvlTuEntry) && lvlTuEntry is not null)
-                {
-                    byte[] bytes = pkg.ReadEntryBytes(lvlTuEntry);
-                    GdbPatchDatabase patch = GdbPatchBuilder.LoadOrCreatePatchDatabase(bytes);
-                    GdbMulti? baseMulti = GetEffectiveBaseDatabase();
-                    GdbView? ownerView = null;
-                    if (baseMulti is not null)
-                    {
-                        foreach (GdbView view in baseMulti.Views)
-                        {
-                            if (view.TryLookup(recordHash, out _))
-                            {
-                                ownerView = view;
-                                break;
-                            }
-                        }
-                    }
-
-                    LevelGdbPatchCompiler.ClearRecordTransformEntries(patch, ownerView, recordHash);
-                    if (patch.Entries.Count == 0)
-                    {
-                        removals.Add(levelTuSubPath);
-                    }
-                    else
-                    {
-                        upserts.Add((levelTuSubPath, GdbWriter.Serialize(patch)));
-                    }
-                }
-            }
-
-            if (upserts.Count > 0 || removals.Count > 0)
-            {
-                F2ModPackage.IncrementalSync(modPath, upserts, removals);
-                GD.Print($"[level_edit] Purged .tu override for 0x{recordHash:X8} in '{modPath}'.");
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[level_edit] Failed to purge .tu override for 0x{recordHash:X8}: {ex.Message}");
-            return false;
-        }
     }
 
     /// <summary>
@@ -1169,7 +1167,7 @@ public static partial class EditorModValueService
             }
         }
 
-        List<GdbSaveEntityEntry> deleted = GetDeletedEntities(levelRoot);
+        List<GdbSaveEntityEntry> deleted = GetDeletedEntities(levelRoot, savedToo: false);
         foreach (GdbSaveEntityEntry del in deleted)
         {
             RestoreDeletedEntity(levelRoot, del.RecordHash, out _);

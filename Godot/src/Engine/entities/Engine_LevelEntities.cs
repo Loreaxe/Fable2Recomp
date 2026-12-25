@@ -124,9 +124,12 @@ public static class Engine_LevelEntities
             return layerNode;
         }
 
+        // A layer map may name one record twice. In the editor a second node of it would be saved as a copy.
+        var drawnRecords = new HashSet<uint>();
         foreach (KeyValuePair<uint, string> saved in saveMap)
         {
             if (saved.Key == 0 ||
+                (isEditor && drawnRecords.Contains(saved.Key)) ||
                 !Engine_EntityCatalog.TryDescribe(multi, saved.Key, out EntityEntry entry))
             {
                 continue;
@@ -145,8 +148,8 @@ public static class Engine_LevelEntities
                 // in <level>.save but defined in Globals/globals.gdb rather than <level>.gdb.
                 foreach ((string suppPath, GdbView suppView) in supplementalViews)
                 {
-                    if (Engine_GdbPlacements.TryLookupPlacement(
-                            suppView, saved.Key, saved.Value, true, out placement))
+                    if (Engine_GdbPlacements.TryLookupSharedPlacement(
+                            suppView, levelView, saved.Key, saved.Value, true, out placement))
                     {
                         foundPlacement = true;
                         sourceGdbPath = suppPath;
@@ -262,6 +265,7 @@ public static class Engine_LevelEntities
                     ? saveLayer.LoadState
                     : GdbSaveLoadState.AlwaysOn;
 
+                drawnRecords.Add(saved.Key);
                 Node3D layerContainer = GetOrCreateEditorLayerContainer(layerName, layerTag, loadState);
                 layerContainer.AddChild(node);
 

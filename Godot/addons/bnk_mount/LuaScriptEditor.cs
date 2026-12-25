@@ -39,6 +39,14 @@ public sealed partial class LuaScriptEditor : Window
 	/// <summary>How often the live buttons re-check for a running game; a cheap file read.</summary>
 	private const double LivePollSeconds = 2.0;
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public LuaScriptEditor()
+	{
+		_file = null!;
+		_virtualPath = null!;
+		_remount = null!;
+	}
+
 	/// <summary>
 	/// <paramref name="otherTitle"/> names the title the script belongs to when it is not the active one:
 	/// it is read and checked, but saved only into a mod of its own title, so the mod controls are off.

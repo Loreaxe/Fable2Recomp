@@ -33,6 +33,12 @@ public partial class UiStudioModalsView : VBoxContainer
 	private JsonObject _shipped = new();
 	private bool _filling;
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioModalsView()
+	{
+		_docs = null!;
+	}
+
 	public UiStudioModalsView(UiStudioDocs docs) => _docs = docs;
 
 	public override void _Ready()

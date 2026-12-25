@@ -35,6 +35,7 @@ public static class LevelRecordMetadata
     public const string LayerLoadStateMeta = "gdb_layer_load";
     public const string SourceDbMeta = "gdb_source_db";
     public const string BaseTransformMeta = "gdb_base_transform";
+    public const string BaseEntityNameMeta = "gdb_base_entity_name";
     public const string BaseLayerNameMeta = "gdb_base_layer_name";
     public const string BaseLoadStateMeta = "gdb_base_layer_load";
     public const string IsNewPlacementMeta = "gdb_is_new_placement";
@@ -45,6 +46,19 @@ public static class LevelRecordMetadata
     public const string ScenarioNameMeta = "gdb_scenario_name";
     public const string AvailableScenariosMeta = "gdb_available_scenarios";
     public const string SpawnedRecordHashesMeta = "gdb_spawned_record_hashes";
+
+    /// <summary>On the level root: the records the level drew only with nodes that carry no record of their
+    /// own (effects). Such a node says that its record is there, and nothing else about it.</summary>
+    public const string EffectOnlyRecordHashesMeta = "gdb_effect_only_record_hashes";
+
+    /// <summary>On a record node or a layer container: an edit of it was saved, or its original was restored,
+    /// since the level was built. It is compared with the game's data again on every save.</summary>
+    public const string EditedSinceBuildMeta = "gdb_edited_since_build";
+
+    /// <summary>Beside <see cref="EditedSinceBuildMeta"/>: the state the last save wrote. On the level root,
+    /// <see cref="SavedIntoMeta"/> says which mod that save went into.</summary>
+    public const string SavedStateMeta = "gdb_saved_state";
+    public const string SavedIntoMeta = "gdb_saved_into";
     public const string IsLayerContainerMeta = "gdb_is_layer_container";
     public const string OwnerRecordHashMeta = "gdb_owner_record_hash";
     public const string SummaryTextMeta = "gdb_summary_text";
@@ -75,6 +89,7 @@ public static class LevelRecordMetadata
         node.SetMeta(LayerLoadStateMeta, loadState.ToXmlAttribute());
         node.SetMeta(SourceDbMeta, string.IsNullOrEmpty(sourceDb) ? SourceDbLevel : sourceDb);
         node.SetMeta(BaseTransformMeta, baseRegionTransform);
+        node.SetMeta(BaseEntityNameMeta, entityName ?? string.Empty);
         node.SetMeta(BaseLayerNameMeta, string.IsNullOrEmpty(layerName) ? "DefaultLayer" : layerName);
         node.SetMeta(BaseLoadStateMeta, loadState.ToXmlAttribute());
         node.SetMeta(IsNewPlacementMeta, isNewPlacement);
@@ -92,6 +107,97 @@ public static class LevelRecordMetadata
         layerNode.SetMeta(LayerTagMeta, layerTag);
         layerNode.SetMeta(LayerLoadStateMeta, loadState.ToXmlAttribute());
         layerNode.SetMeta(BaseLoadStateMeta, loadState.ToXmlAttribute());
+    }
+
+    /// <summary>
+    /// The container of <paramref name="layerName"/> under <paramref name="layersRoot"/>, made when there is none.
+    /// Props, creatures and markers each keep containers of their own, so a layer that one of them has not used
+    /// yet gets a new one here. It takes tag and load state from a container the layer has elsewhere in
+    /// <paramref name="levelRoot"/>, or else from <paramref name="levelSave"/>, the layer map the level was
+    /// built with. Only a layer new to both is <c>AlwaysOn</c>.
+    /// </summary>
+    public static Node3D GetOrCreateLayerContainer(
+        Node3D layersRoot,
+        Node? levelRoot,
+        string layerName,
+        GdbSaveDocument? levelSave,
+        Node? owner)
+    {
+        string safeName = layerName.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
+        foreach (Node child in layersRoot.GetChildren())
+        {
+            if (child is Node3D held && IsLayerContainer(held) && held.HasMeta(LayerNameMeta) &&
+                string.Equals(held.GetMeta(LayerNameMeta).AsString(), layerName, StringComparison.OrdinalIgnoreCase))
+            {
+                return held;
+            }
+        }
+
+        if (layersRoot.GetNodeOrNull<Node3D>(safeName) is { } named)
+        {
+            return named;
+        }
+
+        var container = new Node3D { Name = safeName };
+        string derivedTag = layerName.Equals("DefaultLayer", StringComparison.OrdinalIgnoreCase)
+            ? "id_5A4CBED4"
+            : $"id_{Refii.Core.Engine_GameHash.Fnv1(layerName):X8}";
+        if (FindLayerContainer(levelRoot, layerName) is { } elsewhere)
+        {
+            string tag = elsewhere.HasMeta(LayerTagMeta) ? elsewhere.GetMeta(LayerTagMeta).AsString() : string.Empty;
+            StampLayerContainer(container, layerName, tag.Length != 0 ? tag : derivedTag, GetLoadState(elsewhere));
+            // What the user changed on the layer since the level was built holds for this part of it too.
+            foreach (string meta in new[] { BaseLoadStateMeta, EditedSinceBuildMeta, SavedStateMeta })
+            {
+                if (elsewhere.HasMeta(meta))
+                {
+                    container.SetMeta(meta, elsewhere.GetMeta(meta));
+                }
+            }
+        }
+        else if (levelSave?.FindLayer(layerName) is { } stated)
+        {
+            StampLayerContainer(
+                container, layerName, string.IsNullOrWhiteSpace(stated.LayerTag) ? derivedTag : stated.LayerTag, stated.LoadState);
+        }
+        else
+        {
+            StampLayerContainer(container, layerName, derivedTag, GdbSaveLoadState.AlwaysOn);
+        }
+
+        layersRoot.AddChild(container);
+        if (owner is not null)
+        {
+            container.Owner = owner;
+        }
+
+        return container;
+    }
+
+    /// <summary>The first container of a layer anywhere under <paramref name="root"/>, in tree order.</summary>
+    public static Node3D? FindLayerContainer(Node? root, string layerName)
+    {
+        if (root is null)
+        {
+            return null;
+        }
+
+        if (root is Node3D node && IsLayerContainer(node) && node.HasMeta(LayerNameMeta) &&
+            string.Equals(node.GetMeta(LayerNameMeta).AsString(), layerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return node;
+        }
+
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (FindLayerContainer(root.GetChild(i), layerName) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     public static bool IsLayerContainer(Node? node) =>
@@ -291,6 +397,88 @@ public static class LevelRecordMetadata
         }
     }
 
+    /// <summary>
+    /// Whether the node was built or placed AS its record (<see cref="StampRecordNode"/>). An attached
+    /// effect carries its record's hash too, but its name, layer and place are its own.
+    /// </summary>
+    public static bool SpeaksForRecord(Node? node) =>
+        GetRecordHash(node) != 0u && node!.HasMeta(EntityNameMeta);
+
+    public static HashSet<uint> ReadHashes(Node node, string meta)
+    {
+        var hashes = new HashSet<uint>();
+        if (node.HasMeta(meta))
+        {
+            foreach (long raw in node.GetMeta(meta).AsInt64Array())
+            {
+                uint hash = unchecked((uint)raw);
+                if (hash != 0u)
+                {
+                    hashes.Add(hash);
+                }
+            }
+        }
+
+        return hashes;
+    }
+
+    public static void WriteHashes(Node node, string meta, IReadOnlyCollection<uint> hashes)
+    {
+        var raw = new long[hashes.Count];
+        int at = 0;
+        foreach (uint hash in hashes)
+        {
+            raw[at++] = hash;
+        }
+
+        node.SetMeta(meta, raw);
+    }
+
+    /// <summary>
+    /// The records the scene still holds: those with a node of their own, and those an effect alone drew
+    /// when the level was built and still draws. A deleted prop's leftover effect does not keep it.
+    /// </summary>
+    public static HashSet<uint> CollectPresentRecordHashes(Node3D levelRoot, bool includeCulled = false, bool effects = true)
+    {
+        var present = new HashSet<uint>();
+        var drawnByEffect = new HashSet<uint>();
+        CollectPresent(levelRoot, present, drawnByEffect, includeCulled);
+        if (!effects)
+        {
+            return present;
+        }
+
+        if (levelRoot.HasMeta(EffectOnlyRecordHashesMeta))
+        {
+            drawnByEffect.IntersectWith(ReadHashes(levelRoot, EffectOnlyRecordHashesMeta));
+        }
+
+        present.UnionWith(drawnByEffect);
+        return present;
+    }
+
+    private static void CollectPresent(Node node, HashSet<uint> present, HashSet<uint> drawnByEffect, bool includeCulled)
+    {
+        uint hash = GetRecordHash(node);
+        if (hash != 0u)
+        {
+            if (!SpeaksForRecord(node))
+            {
+                drawnByEffect.Add(hash);
+            }
+            else if (includeCulled || !IsAbyssCulled(node))
+            {
+                present.Add(hash);
+            }
+        }
+
+        int count = node.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            CollectPresent(node.GetChild(i), present, drawnByEffect, includeCulled);
+        }
+    }
+
     public static bool IsRecordNode(Node? node) =>
         GetRecordHash(node) != 0u;
 
@@ -310,8 +498,10 @@ public static class LevelRecordMetadata
         {
             return true;
         }
+        // The game places objects as small as a hundredth of their size (the castle's map pieces): only
+        // a scale of nothing, which GdbTransformMath.BuildTransform never makes, is a deletion.
         float det = MathF.Abs(transform.Basis.Determinant());
-        if (det <= 1e-4f)
+        if (det <= 1e-12f)
         {
             return true;
         }

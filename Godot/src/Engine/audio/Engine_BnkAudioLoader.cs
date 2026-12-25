@@ -49,7 +49,12 @@ public partial class Engine_BnkAudioLoader : ResourceFormatLoader
             return Variant.CreateFrom((int)Error.FileNotFound);
         }
 
-        AudioStreamWav? stream = Engine_AudioStream.TryCreateStream(bytes, out string error);
+        if (!Refii.Core.Engine_TitlePath.TrySplit(virtualPath, out Refii.Core.Engine_Title title, out _))
+        {
+            title = Refii.Core.Engine_Title.Active;
+        }
+
+        AudioStreamWav? stream = Engine_AudioStream.TryCreateStream(bytes, title, out string error);
         if (stream is null)
         {
             GD.Print($"[bnk] {path}: {error}");

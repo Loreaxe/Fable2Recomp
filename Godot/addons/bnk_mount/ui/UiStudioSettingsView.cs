@@ -57,6 +57,13 @@ public partial class UiStudioSettingsView : VBoxContainer
 	/// <summary>The stepping controls under the window.</summary>
 	private VBoxContainer? _controls;
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioSettingsView()
+	{
+		_docs = null!;
+		_preview = null!;
+	}
+
 	/// <param name="preview">The tab's preview window; the options book stands on its host.</param>
 	public UiStudioSettingsView(UiStudioDocs docs, UiStudioPreview preview)
 	{

@@ -59,6 +59,13 @@ public partial class UiStudioHudView : VBoxContainer
 	private Vector2 _dragFrom;
 	private readonly List<(Node3D Node, Vector3 From)> _dragNodes = new();
 
+	/// <summary>For the engine, which makes the object again without arguments after a build.</summary>
+	public UiStudioHudView()
+	{
+		_docs = null!;
+		_preview = null!;
+	}
+
 	public UiStudioHudView(UiStudioDocs docs, UiStudioPreview preview)
 	{
 		_docs = docs;

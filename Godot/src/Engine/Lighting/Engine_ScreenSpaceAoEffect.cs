@@ -202,10 +202,18 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 
 		if (!Engine_ServerSyncs.OnMainThread)
 		{
-			Callable.From(() => SyncEnabledState(enabled)).CallDeferred();
+			// Not this method again: where nothing marks the main thread (the editor, the level
+			// viewer) it would defer itself for ever inside one flush, fill the message queue and
+			// take the program down.
+			Callable.From(() => ApplyEnabledState(enabled)).CallDeferred();
 			return;
 		}
 
+		ApplyEnabledState(enabled);
+	}
+
+	private static void ApplyEnabledState(bool enabled)
+	{
 		lock (LiveInstancesGate)
 		{
 			for (int i = LiveInstances.Count - 1; i >= 0; i--)

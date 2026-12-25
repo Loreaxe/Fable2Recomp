@@ -244,9 +244,7 @@ public static class Engine_GdbPlacements
             Scale = transform.Scale > 0.0001f ? transform.Scale : 1f,
         };
 
-        result.Yaw = !result.HasRotation ? 0f
-            : result.RotationIsQuaternion ? GdbTransformMath.QuaternionYaw(result.RotX, result.RotY, result.RotZ, result.RotW)
-            : float.IsFinite(result.RotX) ? result.RotX : 0f;
+        result.Yaw = YawOf(result);
 
         if (view.TryFindLocalRaw(record, GdbView.HashParent, 6, out uint parent, out _))
         {
@@ -296,6 +294,56 @@ public static class Engine_GdbPlacements
         placement = result;
         return true;
     }
+
+    /// <summary>
+    /// The placement of a record that a shared database (globals.gdb) holds and a level uses. The game keeps
+    /// every loaded database in one map by id, and a level's comes after the shared ones
+    /// (Fable 2 TU1: <c>Level_MountLevelVfsAndLoadResources</c> 0x8250DC10 loads each of the level's with its
+    /// <c>.tu</c> through <c>GDB_LoadDatabaseWithTU</c> 0x829FFD68; Fable 3 TU3: 0x827172A8, 0x82D334E0). So
+    /// where <paramref name="levelView"/> states the record's transform component, that one is used.
+    /// </summary>
+    public static bool TryLookupSharedPlacement(
+        GdbView view,
+        GdbView? levelView,
+        uint recordHash,
+        string entityName,
+        bool lenient,
+        out GdbPlacement placement)
+    {
+        if (!TryLookupPlacement(view, recordHash, entityName, lenient, out placement))
+        {
+            return false;
+        }
+
+        var transform = new Transform { Scale = placement.Scale };
+        if (levelView is not null &&
+            view.TryLookup(recordHash, out int record) &&
+            Refii.Level.LevelGdbPatchCompiler.TryFindTransformHierarchy(
+                view, record, out uint owner, out _, out _, out _, out _) &&
+            levelView.TryLookup(owner, out int component) &&
+            TryTransformRecord(levelView, component, transform, lenient))
+        {
+            placement.X = transform.X;
+            placement.Y = transform.Y;
+            placement.Z = transform.Z;
+            placement.RotX = transform.RotX;
+            placement.RotY = transform.RotY;
+            placement.RotZ = transform.RotZ;
+            placement.RotW = transform.RotW;
+            placement.HasRotation = transform.HasRotation;
+            placement.RotationIsQuaternion = transform.RotationIsQuaternion;
+            placement.Scale = transform.Scale > 0.0001f ? transform.Scale : 1f;
+            placement.Yaw = YawOf(placement);
+        }
+
+        return true;
+    }
+
+    private static float YawOf(GdbPlacement placement) =>
+        !placement.HasRotation ? 0f
+            : placement.RotationIsQuaternion
+                ? GdbTransformMath.QuaternionYaw(placement.RotX, placement.RotY, placement.RotZ, placement.RotW)
+                : float.IsFinite(placement.RotX) ? placement.RotX : 0f;
 
     private sealed class Transform
     {
@@ -445,8 +493,10 @@ public static class Engine_GdbPlacements
         if (view.TryFindLocalRaw(owner, HashScale, (int)GdbFieldType.Float, out uint rawScale, out _) ||
             view.TryFindLocalRaw(record, HashScale, (int)GdbFieldType.Float, out rawScale, out _))
         {
+            // The size a level save writes (LevelGdbPatchCompiler), so whatever it can write is read back:
+            // an area the user made larger than 100 came back at its old size.
             float s = BitConverter.Int32BitsToSingle(unchecked((int)rawScale));
-            if (float.IsFinite(s) && s > 0.0001f && s <= 100f)
+            if (GdbTransformMath.IsUsableScale(s))
             {
                 transform.Scale = s;
             }

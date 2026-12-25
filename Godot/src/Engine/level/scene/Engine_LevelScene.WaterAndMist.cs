@@ -927,7 +927,8 @@ public static partial class Engine_LevelScene
                 LevelRecordMetadata.CollectRecordHashes(entities, spawnedHashes, includeCulled: true);
 
                 Node3D? levelMarkers = Engine_LevelMarkers.Build(
-                    level, p => source(p), spawnedHashes, out MarkerBuildStats markerStats);
+                    level, p => source(p), spawnedHashes, out MarkerBuildStats markerStats,
+                    LevelRecordMetadata.CollectPresentRecordHashes(root, includeCulled: true, effects: false));
                 if (levelMarkers is not null)
                 {
                     root.AddChild(levelMarkers);
@@ -968,6 +969,8 @@ public static partial class Engine_LevelScene
                 }
 
                 root.SetMeta(LevelRecordMetadata.SpawnedRecordHashesMeta, spawnedArray);
+                spawnedHashes.ExceptWith(LevelRecordMetadata.CollectPresentRecordHashes(root, includeCulled: true, effects: false));
+                LevelRecordMetadata.WriteHashes(root, LevelRecordMetadata.EffectOnlyRecordHashesMeta, spawnedHashes);
                 Mark("editor-overlays");
             }
         }

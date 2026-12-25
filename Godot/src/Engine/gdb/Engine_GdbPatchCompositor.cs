@@ -412,6 +412,95 @@ public static class GdbPatchCompositor
     }
 
     /// <summary>
+    /// A level's database and layer map as <paramref name="overlays"/> (lowest priority first) leave them,
+    /// read on their own: nothing is cached or mounted. What an edit of the next mod up is compared with.
+    /// </summary>
+    public static (byte[] Gdb, GdbSaveDocument Save) ComposeLevel(
+        string gdbSubPath,
+        byte[] baseGdb,
+        string saveSubPath,
+        GdbSaveDocument baseSave,
+        IReadOnlyList<ModOverlay> overlays)
+    {
+        var installs = new List<ModInstall>(overlays.Count);
+        var savePatches = new List<SaveMapPatch>();
+        string saveTuSubPath = ModLoadOrder.Normalize(saveSubPath) + ".tu";
+        foreach (ModOverlay overlay in overlays)
+        {
+            string source = !string.IsNullOrEmpty(overlay.PackagePath) ? overlay.PackagePath : overlay.AssetRoot;
+            installs.Add(new ModInstall { Name = overlay.Name, PackagePath = source });
+            if (LevelFileOf(source, saveTuSubPath) is { } saveBytes)
+            {
+                savePatches.Add(SaveMapPatch.Parse(saveBytes));
+            }
+        }
+
+        GdbSaveDocument save = savePatches.Count == 0 ? baseSave : SaveMapCompositor.ApplyPatches(baseSave, savePatches);
+        byte[]? complete = ComposeLevelPatch(gdbSubPath, baseGdb, installs);
+        return (complete is null ? baseGdb : GdbPatchBuilder.ApplyOverlayToBaseGdb(baseGdb, complete), save);
+    }
+
+    /// <summary>
+    /// The one <c>.gdb.tu</c> the mount writes for a level from the patches of <paramref name="overlays"/>
+    /// (lowest priority first), or null when none of them has one. Nothing is cached or mounted. Throws
+    /// <see cref="InvalidOperationException"/> where the mount refuses the level's patches: the game then
+    /// loads none of them.
+    /// </summary>
+    public static byte[]? ComposeLevelPatch(string gdbSubPath, byte[] baseGdb, IReadOnlyList<ModOverlay> overlays)
+    {
+        var installs = new List<ModInstall>(overlays.Count);
+        foreach (ModOverlay overlay in overlays)
+        {
+            installs.Add(new ModInstall
+            {
+                Name = overlay.Name,
+                PackagePath = !string.IsNullOrEmpty(overlay.PackagePath) ? overlay.PackagePath : overlay.AssetRoot,
+            });
+        }
+
+        return ComposeLevelPatch(gdbSubPath, baseGdb, installs);
+    }
+
+    private static byte[]? ComposeLevelPatch(string gdbSubPath, byte[] baseGdb, List<ModInstall> installs)
+    {
+        string tuSubPath = ModLoadOrder.Normalize(gdbSubPath) + ".tu";
+        if (!DiscoverTuFiles(installs).TryGetValue(tuSubPath, out List<GdbPatchSource>? sources))
+        {
+            return null;
+        }
+
+        GdbMulti? supplemental = Engine_GameGdb.BaseDatabase ?? Engine_GameGdb.Database;
+        GdbMulti baseMulti = supplemental is not null
+            ? GdbMulti.BuildWithOverlays(supplemental, new[] { baseGdb })
+            : GdbMulti.Build(new[] { baseGdb });
+        (GdbPatchDatabase merged, _) = MergeSources(tuSubPath, sources, baseMulti, new List<string>());
+        return GdbWriter.Serialize(
+            GdbPatchBuilder.SynthesizeCompleteDatabase(merged, baseMulti),
+            GdbMagic.SelectOutputMagic(GdbMagic.ReadVersionWordOrDefault(baseGdb)));
+    }
+
+    private static byte[]? LevelFileOf(string modPath, string normalizedSubPath)
+    {
+        if (!File.Exists(modPath))
+        {
+            string loose = Path.Combine(modPath, normalizedSubPath.Replace('/', Path.DirectorySeparatorChar));
+            return File.Exists(loose) ? File.ReadAllBytes(loose) : null;
+        }
+
+        if (!F2ModPackage.TryOpen(modPath, out F2ModPackage? package, out _) || package is null)
+        {
+            return null;
+        }
+
+        using (package)
+        {
+            return package.TryGetEntry(normalizedSubPath, out F2ModEntry? entry) && entry is not null
+                ? package.ReadEntryBytes(entry)
+                : null;
+        }
+    }
+
+    /// <summary>
     /// Ensures any record-scoped <c>mods/.../*.mdl</c> referenced by a <c>.gdb.tu</c> record has a companion
     /// <c>.mdl.gmd</c> in <paramref name="mounted"/> (inheriting the record's vanilla <c>.mdl.gmd</c> dummy transforms
     /// if the <c>.f2mod</c> package did not already include one).

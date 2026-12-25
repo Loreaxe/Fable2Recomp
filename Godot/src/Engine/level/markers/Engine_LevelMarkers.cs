@@ -45,7 +45,8 @@ public static class Engine_LevelMarkers
         LevelEntry level,
         Func<string, byte[]?> read,
         ISet<uint>? alreadySpawnedHashes,
-        out MarkerBuildStats stats)
+        out MarkerBuildStats stats,
+        ISet<uint>? recordsWithNode = null)
     {
         stats = new MarkerBuildStats();
 
@@ -113,10 +114,13 @@ public static class Engine_LevelMarkers
         StandardMaterial3D splineMat = CreateLineMaterial(new Color(1.00f, 0.65f, 0.15f, 0.95f));
         StandardMaterial3D vaultMat = CreateLineMaterial(new Color(0.25f, 0.95f, 0.45f, 0.95f));
 
-        foreach (GdbSaveEntityEntry entry in allSaveEntries)
+        var drawnRecords = new HashSet<uint>();
+        foreach (GdbSaveEntityEntry listed in allSaveEntries)
         {
-            uint hash = entry.RecordHash;
-            if (hash == 0)
+            uint hash = listed.RecordHash;
+            // A layer map may name one record in two layers: one marker, or the second is saved as a copy, and
+            // in the layer every other reader takes, or a save finds a layer change nobody made.
+            if (hash == 0 || drawnRecords.Contains(hash) || !saveDoc.EntriesByHash.TryGetValue(hash, out GdbSaveEntityEntry entry))
             {
                 continue;
             }
@@ -155,8 +159,8 @@ public static class Engine_LevelMarkers
                 continue;
             }
 
-            bool hasPlacement = Engine_GdbPlacements.TryLookupPlacement(
-                ownerView, hash, entry.EntityName, true, out GdbPlacement placement);
+            bool hasPlacement = Engine_GdbPlacements.TryLookupSharedPlacement(
+                ownerView, ReferenceEquals(ownerView, levelView) ? null : levelView, hash, entry.EntityName, true, out GdbPlacement placement);
 
             List<Vector3>? curvePoints = null;
             if (category is CategorySpline or CategoryVaultLine)
@@ -217,6 +221,7 @@ public static class Engine_LevelMarkers
             markerNode.Name = UniqueChildName(nameCounters, $"{entityName} [0x{hash:X8}]");
             markerNode.SetMeta(MarkerCategoryMeta, category);
             layerContainer.AddChild(markerNode);
+            drawnRecords.Add(hash);
 
             LevelNodeCategory nodeCat = category switch
             {
@@ -226,18 +231,26 @@ public static class Engine_LevelMarkers
                 _ => LevelNodeCategory.VillageOrNpcMarker,
             };
 
-            uint parentHash = hasPlacement ? placement!.ParentHash : ReadParentHash(ownerView, recordIndex);
-            LevelRecordMetadata.StampRecordNode(
-                markerNode,
-                hash,
-                parentHash,
-                entityName,
-                entry.LayerName,
-                entry.LayerTag,
-                entry.LoadState,
-                sourceGdbPath,
-                markerNode.Transform,
-                nodeCat);
+            if (recordsWithNode is not null && recordsWithNode.Contains(hash))
+            {
+                // The curve or spawner of an object that stands in the level already: that node is the record.
+                markerNode.SetMeta(LevelRecordMetadata.OwnerRecordHashMeta, (long)hash);
+            }
+            else
+            {
+                uint parentHash = hasPlacement ? placement!.ParentHash : ReadParentHash(ownerView, recordIndex);
+                LevelRecordMetadata.StampRecordNode(
+                    markerNode,
+                    hash,
+                    parentHash,
+                    entityName,
+                    entry.LayerName,
+                    entry.LayerTag,
+                    entry.LoadState,
+                    sourceGdbPath,
+                    markerNode.Transform,
+                    nodeCat);
+            }
 
             Engine_LevelProps.ApplyEditorLoadStateVisuals(
                 markerNode, entry.LoadState, ghostInitiallyOff: true);
