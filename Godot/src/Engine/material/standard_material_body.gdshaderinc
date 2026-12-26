@@ -555,8 +555,20 @@ void fragment() {
     // The tree fade, as an ordered 4x4 dither (Godot's own pattern style; the title's is a 2x2
     // alpha-to-mask). A copy past its band is wholly discarded. Not in FABLE_SOLID: a discard
     // there refuses the shared depth-only shadow material, and no culled surface has a band.
+    //
+    // PATH TRACED, THE FADE IS HANDED TO THE ENGINE INSTEAD (RAY_FADE). A ray has no screen cell:
+    // the pattern there is the launch pixel's, so it showed at render size (dots twice as coarse
+    // at half scale) and on every bounce and shadow ray alike. With `rendering/pathtracing/
+    // smooth_fade` on the engine blends the copy over what is behind it by this share and shades
+    // its shadow by it. RAY_FADE_AVAILABLE is the engine's own define: an engine without the two
+    // built-ins compiles the dither alone. In the rasterizers RAY_FADE_SMOOTH is the constant false.
 #if !defined(FABLE_SOLID) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE)
     if (v_tree_fade < 0.999) {
+#ifdef RAY_FADE_AVAILABLE
+        if (RAY_FADE_SMOOTH) {
+            RAY_FADE = v_tree_fade;
+        } else
+#endif
         if (v_tree_fade <= fable_bayer_threshold(FRAGCOORD.xy)) {
             should_discard = true;
         }

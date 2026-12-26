@@ -41,7 +41,13 @@ void fragment() {
 	// and emit ONE single `if (should_discard) { discard; }` at the very end of `fragment()`.
 	bool should_discard = !IN_SHADOW_PASS;
 
+	// Path traced, the engine shades the shadow by the fade (RAY_FADE, see the body).
 	if (!should_discard && v_fade < 0.999) {
+#ifdef RAY_FADE_AVAILABLE
+		if (RAY_FADE_SMOOTH) {
+			RAY_FADE = v_fade;
+		} else
+#endif
 		if (v_fade <= fable_bayer_threshold(FRAGCOORD.xy)) {
 			should_discard = true;
 		}
