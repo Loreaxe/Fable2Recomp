@@ -432,6 +432,14 @@ public static class Engine_ServerSyncs
 			}
 		}
 
+		public void ReleaseWorkerGpuUploads()
+		{
+			while (_workerUploads.TryDequeue(out GpuUploadWorkItem? item))
+			{
+				item.Cancel();
+			}
+		}
+
 		public void Reset()
 		{
 			Volatile.Write(ref _mainThreadId, -1);
@@ -473,6 +481,13 @@ public static class Engine_ServerSyncs
 	/// with main-thread <c>_Process</c> or <c>RenderingServer::draw()</c>.
 	/// </summary>
 	public static void PumpWorkerGpuUploads(double budgetMs) => DefaultPacer.PumpWorkerGpuUploads(budgetMs, false);
+
+	/// <summary>
+	/// Releases every worker waiting in <see cref="RunGpuUpload(long, System.Action)"/> without running
+	/// its upload. For the exit only: no frame comes to pump them, and a thread the exit waits for may be
+	/// one of the waiters.
+	/// </summary>
+	public static void ReleaseWorkerGpuUploads() => DefaultPacer.ReleaseWorkerGpuUploads();
 
 	/// <summary>
 	/// Executes queued worker-thread GPU uploads on the main thread and, when <paramref name="waitForWorkers"/>

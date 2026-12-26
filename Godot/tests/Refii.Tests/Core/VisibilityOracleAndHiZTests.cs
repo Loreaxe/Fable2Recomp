@@ -24,6 +24,65 @@ public class VisibilityOracleAndHiZTests
             new Plane(new Vector3(0, 1, 0), 20.0f),    // Top
         };
 
+    /// <summary>
+    /// A holder that outlives Clear (a parked region's light) still has the number it was given.
+    /// Clear hands the numbers out again, so that number is another object's now: the old holder
+    /// must neither move its box nor free it. In the Fable 3 Sanctuary this hid plainly visible
+    /// hub pieces — a wall bay, the map table — behind another object's answer.
+    /// </summary>
+    [TestCase]
+    public void AHandleFromBeforeClearNamesNothing()
+    {
+        Engine_VisibilityOracle.Clear();
+        try
+        {
+            var half = new Vector3(1f, 1f, 1f);
+            int light = Engine_VisibilityOracle.Register(
+                Engine_VisibilityOracle.VisibilityCategory.Light, new Vector3(0f, 0f, -5f), half);
+            AssertThat(Engine_VisibilityOracle.IsLive(light)).IsTrue();
+
+            Engine_VisibilityOracle.Clear();
+            AssertThat(Engine_VisibilityOracle.IsLive(light)).IsFalse();
+
+            // The table takes the slot the light had.
+            var tableAt = new Vector3(-241f, 50f, 77f);
+            int table = Engine_VisibilityOracle.Register(
+                Engine_VisibilityOracle.VisibilityCategory.Prop, tableAt, half);
+            AssertThat(table).IsNotEqual(light);
+            AssertThat(Engine_VisibilityOracle.IsLive(table)).IsTrue();
+
+            long staleBefore = Engine_VisibilityOracle.StaleHandleUses;
+
+            // The light moves: the table's box stays the table's.
+            Engine_VisibilityOracle.UpdateBounds(light, new Vector3(900f, 0f, 900f), half);
+            AssertThat(Engine_VisibilityOracle.TryGetBounds(table, out Vector3 center, out _)).IsTrue();
+            AssertThat(center).IsEqual(tableAt);
+            AssertThat(Engine_VisibilityOracle.TryGetBounds(light, out _, out _)).IsFalse();
+
+            // The light goes: the table keeps its slot, and the next object gets another.
+            Engine_VisibilityOracle.Unregister(light);
+            AssertThat(Engine_VisibilityOracle.ActiveCount).IsEqual(1);
+            int chair = Engine_VisibilityOracle.Register(
+                Engine_VisibilityOracle.VisibilityCategory.Prop, new Vector3(5f, 0f, 5f), half);
+            AssertThat(chair).IsNotEqual(table);
+            AssertThat(Engine_VisibilityOracle.TryGetBounds(table, out center, out _)).IsTrue();
+            AssertThat(center).IsEqual(tableAt);
+
+            // A stale handle reads as plainly visible, never as hidden.
+            AssertThat(Engine_VisibilityOracle.Query(light)).IsEqual(Engine_VisibilityOracle.VisibilityTier.VisibleNear);
+            AssertThat(Engine_VisibilityOracle.StaleHandleUses - staleBefore).IsEqual(4L);
+
+            // Its own handle still frees it.
+            Engine_VisibilityOracle.Unregister(table);
+            AssertThat(Engine_VisibilityOracle.ActiveCount).IsEqual(1);
+            AssertThat(Engine_VisibilityOracle.TryGetBounds(table, out _, out _)).IsFalse();
+        }
+        finally
+        {
+            Engine_VisibilityOracle.Clear();
+        }
+    }
+
     [TestCase]
     public void HiZReversedZMath_ReducesWithMinAndTestsNearestGreaterOrEqualFarthest()
     {
@@ -96,7 +155,7 @@ public class VisibilityOracleAndHiZTests
 
             // 0-frame instant wake-up when GPU bit flips back to visible
             var wakeBits = new uint[Engine_VisibilityOracle.BitWordCount];
-            wakeBits[farNpc >> 5] |= 1u << (farNpc & 31);
+            wakeBits[Engine_VisibilityOracle.SlotOf(farNpc) >> 5] |= 1u << (Engine_VisibilityOracle.SlotOf(farNpc) & 31);
             Engine_VisibilityOracle.SetTestView(0, active: true, Vector3.Zero, Vector3.Forward, frustum);
             Engine_VisibilityOracle.PublishGpuReadback(0, wakeBits, 1);
             AssertThat(Engine_VisibilityOracle.Query(farNpc, out bool justWokeUp))
@@ -145,7 +204,7 @@ public class VisibilityOracleAndHiZTests
 
             var p1Hidden = new uint[Engine_VisibilityOracle.BitWordCount];
             var p2Visible = new uint[Engine_VisibilityOracle.BitWordCount];
-            p2Visible[slot >> 5] |= 1u << (slot & 31);
+            p2Visible[Engine_VisibilityOracle.SlotOf(slot) >> 5] |= 1u << (Engine_VisibilityOracle.SlotOf(slot) & 31);
 
             for (int f = 0; f < 6; f++)
             {
@@ -733,7 +792,7 @@ public class VisibilityOracleAndHiZTests
             Vector3 sunBehind = new Vector3(0.3f, -0.5f, -0.8f).Normalized();
             var meshHidden = new uint[Engine_VisibilityOracle.BitWordCount];
             var shadowVis = new uint[Engine_VisibilityOracle.BitWordCount];
-            shadowVis[slot >> 5] |= 1u << (slot & 31);
+            shadowVis[Engine_VisibilityOracle.SlotOf(slot) >> 5] |= 1u << (Engine_VisibilityOracle.SlotOf(slot) & 31);
 
             for (int f = 0; f < Engine_VisibilityOracle.SleepAfterFrames; f++)
             {

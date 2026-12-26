@@ -784,6 +784,7 @@ public partial class RefiiHost : Node
 			if (kind == ModSaveGate.SaveWrittenKind)
 			{
 				ModSaveGate.OnSaveWritten(fields);
+				Refii.Core.Engine_TitleGame.Active.OnSaveWritten(PartnerSaveWritten(fields));
 				Godot.Collections.Dictionary written = SaveWrittenFields(fields);
 				if (written["player"].AsInt64() == 1 && written["save"].AsString().Length != 0)
 				{
@@ -2373,6 +2374,20 @@ public partial class RefiiHost : Node
 		}
 
 		return (save, player);
+	}
+
+	/// <summary>Whether a written package's fields mark it the couch partner's (<c>partner=1</c>).</summary>
+	public static bool PartnerSaveWritten(string fields)
+	{
+		foreach ((string key, object value) in ParseFieldsPlain(fields))
+		{
+			if (key == "partner" && value is long and not 0L)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static Godot.Collections.Dictionary SaveWrittenFields(string fields)

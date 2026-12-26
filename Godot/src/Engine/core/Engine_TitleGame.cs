@@ -363,6 +363,11 @@ public abstract class Engine_TitleGame
 	/// </summary>
 	public virtual bool HoldWorld(bool held) => false;
 
+	/// <summary>The guest wrote a save package; <paramref name="partner"/> when it is the couch partner's. A failed write is not reported.</summary>
+	public virtual void OnSaveWritten(bool partner)
+	{
+	}
+
 	/// <summary>The mods' title-side declarations reach the game, once per guest and after a remount.</summary>
 	public virtual void PumpMods(bool guestUp)
 	{

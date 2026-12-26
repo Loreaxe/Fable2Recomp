@@ -162,8 +162,8 @@ public sealed class BugsPerfAndPostPr121Tests
                 nearGuardMetres: 2f,
                 farDistanceMetres: 80f);
 
-            AssertThat(slot0).IsEqual(0);
-            AssertThat(slot1).IsEqual(1);
+            AssertThat(Engine_VisibilityOracle.SlotOf(slot0)).IsEqual(0);
+            AssertThat(Engine_VisibilityOracle.SlotOf(slot1)).IsEqual(1);
 
             var dest = new Engine_VisibilityOracle.GpuQueryBounds[8];
             uint seenGen = 0u;

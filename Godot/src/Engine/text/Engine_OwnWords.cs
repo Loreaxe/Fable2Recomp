@@ -3556,6 +3556,12 @@ public static class Engine_OwnWords
 	/// no line for.
 	/// </summary>
 	public static readonly Table Fable3 = new Table()
+		// X on the save menu's Save and Quit row (Fable3QuitToDesktop), Fable 2's wording of its own row.
+		.Add("REFII_F3_SAVE_QUIT_DESKTOP", "Save and Quit to Desktop", "Sauvegarder et quitter vers le bureau",
+			"Speichern und zum Desktop beenden", "Salva ed esci al desktop", "Guardar y salir al escritorio",
+			"Сохранить и выйти на рабочий стол", "Zapisz i wyjdź do pulpitu", "Uložit a ukončit na plochu",
+			"Mentés és kilépés az asztalra", "セーブしてデスクトップに戻る", "저장하고 바탕 화면으로 끝내기",
+			"儲存並結束返回桌面")
 		// Another player's card (Fable3GamerCard): its Join Game / Invite to Game rows and their outcomes, Fable 2's
 		// card's wording; Join Game is the title's own TEXT_GUI_ORB_JOIN_GAME where its text has it.
 		.Add("REFII_F3_CARD_JOIN_GAME",

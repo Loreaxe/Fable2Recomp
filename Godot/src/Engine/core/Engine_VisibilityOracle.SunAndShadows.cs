@@ -541,7 +541,7 @@ public static partial class Engine_VisibilityOracle
             {
                 BatchQueryInput item = inputs[i];
                 int slot = item.Slot;
-                if ((uint)slot >= MaxSlots)
+                if (!Live(ref slot))
                 {
                     outTiers[i] = VisibilityTier.VisibleNear;
                     outSunShadowVisible[i] = false;
@@ -685,7 +685,7 @@ public static partial class Engine_VisibilityOracle
         bool outdoorsInSunlight,
         VisibilityTier tier)
     {
-        if (!outdoorsInSunlight || sunFarDepth <= 0f || casterIndoors || (uint)slot >= MaxSlots)
+        if (!outdoorsInSunlight || sunFarDepth <= 0f || casterIndoors || !Live(ref slot))
         {
             return false;
         }
@@ -714,7 +714,7 @@ public static partial class Engine_VisibilityOracle
         float sunFarDepth,
         float localBleedMetres)
     {
-        if (sunFarDepth <= 0f || (uint)slot >= MaxSlots)
+        if (sunFarDepth <= 0f || !Live(ref slot))
         {
             return false;
         }
@@ -764,7 +764,7 @@ public static partial class Engine_VisibilityOracle
         double nowSec = -1.0,
         float bleedRadiusMetres = -1.0f)
     {
-        if (!outdoorsInSunlight || (uint)slot >= MaxSlots)
+        if (!outdoorsInSunlight || !Live(ref slot))
         {
             return false;
         }
@@ -831,7 +831,7 @@ public static partial class Engine_VisibilityOracle
         out bool sunShadowVisible,
         out bool occludedShadowPoseDue)
     {
-        if ((uint)slot >= MaxSlots)
+        if (!Live(ref slot))
         {
             justWokeUp = false;
             sunShadowVisible = false;

@@ -40,6 +40,9 @@ public static class Engine_LevelShadowPrebuild
 	private static LevelEntry? _activeScenarioLevel;
 	private static string _activeScenarioGdbPath = string.Empty;
 
+	/// <summary>Background bake threads that have not ended yet. Each one may own a local rendering device.</summary>
+	private static readonly Engine_BakeThreads RunningBakes = new();
+
 	/// <summary>
 	/// True while an uncached during-load GPU shadow/AO bake launched for the active scenario is still
 	/// running and should hold the loading screen (<c>GameWorld.ReleaseWhenPropsHaveStreamed</c>).
@@ -1152,6 +1155,7 @@ public static class Engine_LevelShadowPrebuild
 				}
 
 				Engine_BakePolicy.AfterInGameBake();
+				RunningBakes.Ended(Thread.CurrentThread);
 			}
 		})
 		{
@@ -1159,7 +1163,38 @@ public static class Engine_LevelShadowPrebuild
 			Name = "Refii.LightingBake",
 			Priority = holdLoadCover ? ThreadPriority.Normal : ThreadPriority.BelowNormal,
 		};
+		RunningBakes.Started(bakeThread);
 		bakeThread.Start();
+	}
+
+	/// <summary>
+	/// Cancels the background bake and waits until its thread has ended. Must run before the engine
+	/// shuts down: the bake owns a local rendering device, and when the engine closes the graphics
+	/// driver while that device is still in use, the driver crashes on exit.
+	/// </summary>
+	/// <remarks>
+	/// Main thread, at exit only. A bake that is about to bind its result waits for the main thread to
+	/// run the upload (<see cref="Refii.Core.Engine_ServerSyncs.RunGpuUpload(long, Action)"/>); nothing
+	/// pumps those any more, so they are released unrun between the waits. Nothing of a cancelled bake
+	/// is written to disk: every write is behind its cancel test.
+	/// </remarks>
+	/// <param name="timeoutMs">Longest total wait in milliseconds.</param>
+	/// <returns>False when a bake was still running after the wait.</returns>
+	public static bool StopForExit(int timeoutMs = 5000)
+	{
+		ClearActiveScenario();
+		var wait = Stopwatch.StartNew();
+		bool stopped = RunningBakes.WaitForAll(timeoutMs, Refii.Core.Engine_ServerSyncs.ReleaseWorkerGpuUploads);
+		if (!stopped)
+		{
+			GD.PushWarning($"[lighting-bake] the background bake was still running {timeoutMs} ms after it was cancelled for exit");
+		}
+		else if (wait.ElapsedMilliseconds >= 250)
+		{
+			GD.Print($"[lighting-bake] the background bake ended {wait.ElapsedMilliseconds} ms after it was cancelled for exit");
+		}
+
+		return stopped;
 	}
 
 	/// <summary>

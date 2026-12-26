@@ -1290,6 +1290,61 @@ public static class Engine_StaticHiZCuller
         }
     }
 
+    /// <summary>
+    /// The statics Hi-Z hides now, for the debug channel: each with the box it registered ("reg"),
+    /// the box its node has ("act", and "drift" between their centres) and how far the oracle's box
+    /// for its slot is from the registered one ("oracleDrift", -1 when the slot is not its own any
+    /// more). A plainly visible static in this list with a drift is a wrong box, not an occluder.
+    /// </summary>
+    public static List<Dictionary<string, object?>> DescribeHidden(int limit)
+    {
+        var list = new List<Dictionary<string, object?>>();
+        lock (Sync)
+        {
+            for (int i = 0; i < Entries.Count && list.Count < limit; i++)
+            {
+                Entry e = Entries[i];
+                if (!e.LastHiZHidden)
+                {
+                    continue;
+                }
+                Aabb actual = default;
+                string name = "?";
+                string path = "?";
+                bool inTree = false;
+                if (GodotObject.IsInstanceValid(e.Node))
+                {
+                    name = e.Node.Name;
+                    inTree = e.Node.IsInsideTree();
+                    if (inTree)
+                    {
+                        path = e.Node.GetPath();
+                        if (e.Node is MeshInstance3D mi && mi.Mesh is { } m)
+                        {
+                            actual = mi.GlobalTransform * m.GetAabb();
+                        }
+                        else if (e.Node is MultiMeshInstance3D mmi && mmi.Multimesh is { } mm)
+                        {
+                            actual = mmi.GlobalTransform * (mm.CustomAabb.Size.LengthSquared() > 1e-4f ? mm.CustomAabb : mm.GetAabb());
+                        }
+                    }
+                }
+                list.Add(new Dictionary<string, object?>
+                {
+                    ["name"] = name, ["path"] = path, ["inTree"] = inTree, ["slot"] = e.OracleSlot,
+                    ["batch"] = e.IsBatch, ["terrain"] = e.IsTerrain, ["interior"] = e.IsInterior, ["mode"] = e.LastCullMode.ToString(),
+                    ["reg"] = $"{e.WorldAabb.Position} {e.WorldAabb.Size}",
+                    ["act"] = $"{actual.Position} {actual.Size}",
+                    ["drift"] = (actual.GetCenter() - e.WorldAabb.GetCenter()).Length(),
+                    ["oracleDrift"] = Engine_VisibilityOracle.TryGetBounds(e.OracleSlot, out Vector3 held, out _)
+                        ? (held - e.WorldAabb.GetCenter()).Length()
+                        : -1f,
+                });
+            }
+        }
+        return list;
+    }
+
     public static StaticHiZStats GetStats()
     {
         lock (Sync)

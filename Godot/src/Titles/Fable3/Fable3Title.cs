@@ -140,6 +140,9 @@ public sealed class Fable3Title : Engine_TitleGame
 		}
 	}
 
+	/// <summary>Save and Quit goes on to the desktop only with its save written (<see cref="Fable3QuitToDesktop"/>).</summary>
+	public override void OnSaveWritten(bool partner) => Fable3QuitToDesktop.SaveWritten(partner);
+
 	private ulong _lastAbilityCheck;
 	private Godot.CanvasItem? _hud;
 	private Godot.CanvasItem? _statedScreen;

@@ -555,8 +555,19 @@ public static class Fable3BoxScreenModel
 		};
 
 		int selected = screen.SaveRow is >= 1 and <= 4 ? screen.SaveRow - 1 : 2;
-		return new Fable3ScreenPage(string.Empty, rows, selected, string.Empty,
-			new[] { new Fable3ScreenPage.Prompt("A", resolve("GUI_SELECT")), new Fable3ScreenPage.Prompt("B", resolve("GUI_BACK")) }, true);
+		var prompts = new List<Fable3ScreenPage.Prompt>
+		{
+			new("A", resolve("GUI_SELECT")),
+			new("B", resolve("GUI_BACK")),
+		};
+
+		// The host's: X on a quitting row goes on to the desktop (Fable3QuitToDesktop).
+		if (Fable3QuitToDesktop.SaveMenuWord(selected, screen.SaveAllowed) is { } word)
+		{
+			prompts.Add(new Fable3ScreenPage.Prompt("X", Fable3QuitToDesktop.Caption(word)));
+		}
+
+		return new Fable3ScreenPage(string.Empty, rows, selected, string.Empty, prompts, true);
 	}
 
 	private static int Clamp(int index, int count) => index >= 0 && index < count ? index : -1;

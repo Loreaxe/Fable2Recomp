@@ -505,7 +505,20 @@ public static partial class HostBridge
 			: -(Refii.Core.Engine_FramePhases.FrameIndex + 2L);
 	}
 
-	public static ProbeResult Shutdown()
+	/// <summary>
+	/// The longest a shutdown waits for the guest's threads when the process ends right after it
+	/// (<see cref="Shutdown"/>'s <c>withinMs</c>). A guest that stops at all stops inside the runtime's own
+	/// 200 ms grace; one that does not (the game thread spinning for a tick nobody grants any more, the
+	/// title screen's usual case) is not stopped by any wait, and the native side's full budget is 15 s.
+	/// </summary>
+	public const int ProcessEndShutdownMs = 2000;
+
+	/// <summary>
+	/// Tears the hosted guest down. <paramref name="withinMs"/> bounds the wait for its threads, for a
+	/// caller whose process ends right after; negative keeps the native side's full budget, which is for
+	/// a process that carries on with the runtime either stopped or left resident.
+	/// </summary>
+	public static ProbeResult Shutdown(int withinMs = -1)
 	{
 		_guestUpFrame = -1;
 		_isInGameFrame = -1;
@@ -516,12 +529,25 @@ public static partial class HostBridge
 		var message = new byte[MessageCapacity];
 		try
 		{
-			int ok = RefiiHostShutdown(message, (nuint)message.Length);
+			int ok = withinMs >= 0 ? ShutdownWithin(message, (uint)withinMs) : RefiiHostShutdown(message, (nuint)message.Length);
 			return new ProbeResult(ok == 1, Decode(message));
 		}
 		catch (DllNotFoundException)
 		{
 			return new ProbeResult(false, "host bridge not loaded");
+		}
+	}
+
+	/// <summary>A host bridge built before the bounded shutdown existed has the plain one only.</summary>
+	private static int ShutdownWithin(byte[] message, uint withinMs)
+	{
+		try
+		{
+			return RefiiHostShutdownWithin(message, (nuint)message.Length, withinMs);
+		}
+		catch (EntryPointNotFoundException)
+		{
+			return RefiiHostShutdown(message, (nuint)message.Length);
 		}
 	}
 
@@ -1280,6 +1306,9 @@ public static partial class HostBridge
 
 	[DllImport(Library)]
 	private static extern int RefiiHostShutdown(byte[] message, nuint capacity);
+
+	[DllImport(Library)]
+	private static extern int RefiiHostShutdownWithin(byte[] message, nuint capacity, uint budgetMs);
 
 
 		[DllImport("refii_hostbridge")]

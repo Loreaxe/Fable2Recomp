@@ -553,11 +553,12 @@ REFII_HOST_ABI_EXPORT int RefiiHostHostedStatus(char* out, std::size_t capacity)
     return WriteOut(Hosted().status, out, capacity);
 }
 
-/// Tears the hosted guest down. Safe to call more than once.
-///
-/// Without this the guest's threads are still live when the host process exits, which
-/// is what produced the abort on teardown.
-REFII_HOST_ABI_EXPORT int RefiiHostShutdown(char* out, std::size_t capacity) {
+}  // extern "C"
+
+namespace {
+
+/// Tears the hosted guest down, pumping the UI thread for at most `budget` while it stops.
+int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds budget) {
     HostedGuest& hosted = Hosted();
 
     if (refii::hostcore::Title().on_shutdown != nullptr) {
@@ -586,8 +587,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostShutdown(char* out, std::size_t capacity) {
 
         bool stopped = app == nullptr;
         if (app != nullptr && hosted.context) {
-            const auto deadline =
-                std::chrono::steady_clock::now() + kShutdownPumpBudget;
+            const auto deadline = std::chrono::steady_clock::now() + budget;
             while (std::chrono::steady_clock::now() < deadline) {
                 hosted.context->ExecutePendingFunctionsFromUIThread();
 
@@ -662,6 +662,35 @@ REFII_HOST_ABI_EXPORT int RefiiHostShutdown(char* out, std::size_t capacity) {
         WriteOut("shutdown threw an unknown exception", out, capacity);
         return 0;
     }
+}
+
+}  // namespace
+
+extern "C" {
+
+/// Tears the hosted guest down. Safe to call more than once.
+///
+/// Without this the guest's threads are still live when the host process exits, which
+/// is what produced the abort on teardown.
+REFII_HOST_ABI_EXPORT int RefiiHostShutdown(char* out, std::size_t capacity) {
+    return ShutdownHosted(out, capacity, kShutdownPumpBudget);
+}
+
+/// RefiiHostShutdown for a host whose process ends right after it: the wait for the guest's
+/// threads is the caller's, `budget_ms` at most.
+///
+/// The full budget is there so that the runtime need not be abandoned for the rest of the
+/// process. A process that is about to end has no rest: a guest thread that never reaches a
+/// kernel wait (the game thread spinning for a tick the host no longer grants) is not stopped
+/// by any wait, and the player sat through all of it on every quit from the title screen.
+REFII_HOST_ABI_EXPORT int RefiiHostShutdownWithin(char* out, std::size_t capacity,
+                                                  uint32_t budget_ms) {
+    const auto asked = std::chrono::milliseconds(budget_ms);
+    return ShutdownHosted(out, capacity,
+                          asked < kShutdownPumpBudget
+                              ? asked
+                              : std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    kShutdownPumpBudget));
 }
 
 REFII_HOST_ABI_EXPORT int RefiiHostJoin(char* out, std::size_t capacity) {

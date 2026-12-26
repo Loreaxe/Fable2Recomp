@@ -40,6 +40,11 @@ public partial class Fable3Splash : Control
 	private const string Frontend = "art/gui/hudassests/version4/middleelements/frontend/";
 	private const string StartIcon = "art/gui/hudassests/version4/buttons/start/24x24/start_complete.tex";
 
+	/// <summary>The host's quit prompt: its top in the guest's 720 space, its size against the START line and its strength.</summary>
+	private const float QuitPromptY = 552f;
+	private const float QuitPromptScale = 0.8f;
+	private const float QuitPromptAlpha = 0.85f;
+
 	private int _state = -1;
 
 	/// <summary>Whether the "press START" splash is up: the keyboard's Enter, Space and Esc press START on it (<see cref="Fable3Input"/>).</summary>
@@ -125,6 +130,23 @@ public partial class Fable3Splash : Control
 
 	public override void _Process(double delta)
 	{
+		// The host's quit to the desktop: B on this screen, or the latch a quitting save menu row armed
+		// finding the prompt up, the guest's confirmation, save and teardown all behind it
+		// (Fable3QuitToDesktop).
+		bool armed = Fable3QuitToDesktop.Armed;
+		if (Fable3QuitToDesktop.Step(delta, Showing && StatedState >= Fable3QuitToDesktop.SplashPrompt))
+		{
+			GD.Print("[fable3-splash] the quit to the desktop: ending the app");
+			Refii.Game.GameExit.ToDesktop(GetTree());
+			return;
+		}
+
+		if (armed && !Fable3QuitToDesktop.Armed)
+		{
+			GD.Print("[fable3-splash] the pending quit to the desktop was dropped; " +
+				(Showing ? "the game reported no written save" : "the title screen did not come up in time"));
+		}
+
 		if (Visible)
 		{
 			QueueRedraw();
@@ -236,6 +258,21 @@ public partial class Fable3Splash : Control
 			float y = (32f - _normal.Font.LineHeight) * 0.5f + 512f;
 			Engine_UiCanvasText.DrawLine(this, _normal, _start, At(tx, y), scale,
 				new Color(1, 1, 1, TextAlpha(now)));
+		}
+
+		// The host's line, between the guest's prompt (512..544) and its legal text (592): B quits to the
+		// desktop while START is taken (Fable3QuitToDesktop). A click on it is that B (Fable3Prompts).
+		Fable3Prompts.Begin(this);
+		if (_normal is not null && _state == Fable3QuitToDesktop.SplashPrompt)
+		{
+			using (Engine_UiKeyGlyphs.Surface(Fable3ActingPlayer.One))
+			{
+				string quit = Fable3QuitToDesktop.Caption(Fable3QuitToDesktop.QuitWord);
+				float quitScale = scale * QuitPromptScale;
+				float width = Fable3Prompts.Measure(_normal, quit, quitScale);
+				Fable3Prompts.Draw(this, _normal, "B", quit, new Vector2((size.X - width) * 0.5f, At(0f, QuitPromptY).Y), quitScale,
+					new Color(1, 1, 1, QuitPromptAlpha));
+			}
 		}
 
 		if (_small is not null && _legal.Length > 0)

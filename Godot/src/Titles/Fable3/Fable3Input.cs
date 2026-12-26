@@ -34,6 +34,8 @@ public sealed class Fable3Input : GameTitleInput
 		// The splash's START is Godot's lever, on its release as the guest accepts it (Fable3SplashInput).
 		Fable3SplashInput.Drive(pad, published.Packet.Buttons, Fable3Splash.Showing,
 			lever => Refii.Host.HostBridge.PostFrontEndAction(lever));
+		// The splash's B is the host's quit to the desktop (Fable3QuitToDesktop).
+		Fable3QuitToDesktop.DriveSplash(pad, published.Packet.Buttons, Fable3Splash.Showing, Fable3Splash.StatedState);
 		if (Refii.Host.HostBridge.IsGuestUp)
 		{
 			Fable3UiStatements.TopBoxMessage? top = Fable3UiStatements.TopBox.Current;

@@ -1406,6 +1406,8 @@ public partial class GameDebugServer
 						["trackedTerrain"] = staticHiZ.TrackedTerrain,
 						["hiddenCount"] = staticHiZ.HiddenCount,
 						["shadowOnlyCount"] = Refii.Level.Engine_StaticHiZCuller.ShadowOnlyCount,
+						["hidden"] = Refii.Level.Engine_StaticHiZCuller.DescribeHidden(200),
+						["staleHandleUses"] = Refii.Core.Engine_VisibilityOracle.StaleHandleUses,
 					},
 					["indirectFoliage"] = new Dictionary<string, object?>
 					{

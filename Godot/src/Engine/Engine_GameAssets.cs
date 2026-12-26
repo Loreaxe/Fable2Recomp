@@ -71,6 +71,10 @@ public partial class Engine_GameAssets : Node
 
 	public override void _ExitTree()
 	{
+		// This autoload leaves the tree only when the program closes. A bake that is still running would
+		// keep its own rendering device (and these archives) in use while the engine shuts down.
+		Refii.Lighting.Engine_LevelShadowPrebuild.StopForExit();
+
 		if (Instance == this)
 		{
 			Instance = null;

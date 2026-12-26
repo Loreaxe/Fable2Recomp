@@ -1155,9 +1155,19 @@ public partial class GameSession : Node
 		// OSes where remote-thread termination is unsupported).
 		if (!Engine_Platform.IsMobileOs && HostBridge.TryGetRawAbiVersion() == HostBridge.ExpectedAbiVersion)
 		{
-			GD.Print($"[game] shutdown: {HostBridge.Shutdown().Message}");
+			var took = System.Diagnostics.Stopwatch.StartNew();
+			string message = HostBridge.Shutdown(ShutdownWithinMs(GameChildProcess.IsChild)).Message;
+			GD.Print($"[game] shutdown: {message} ({took.ElapsedMilliseconds} ms)");
 		}
 	}
+
+	/// <summary>
+	/// How long the guest's teardown may wait for its threads: <see cref="HostBridge.ProcessEndShutdownMs"/>
+	/// in the game child, whose process ends as soon as its scene root is deleted
+	/// (<see cref="GameExit.EndChildProcess"/>) with whatever is still running, exactly as the runtime's own
+	/// app ends; the native side's full budget (negative) anywhere the process carries on.
+	/// </summary>
+	internal static int ShutdownWithinMs(bool gameChild) => gameChild ? HostBridge.ProcessEndShutdownMs : -1;
 
 	/// <summary>The export wins; otherwise the one shared convention.</summary>
 	private static string Directory(string configured) =>

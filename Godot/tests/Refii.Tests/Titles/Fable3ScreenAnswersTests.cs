@@ -230,6 +230,12 @@ public class Fable3ScreenAnswersTests
 		AssertThat(Fable3WorldMapMode.Owner).IsEqual(0);
 		AssertThat(Fable3WorldMapMode.Stranded(presented: false)).IsFalse();
 
+		// The same map opened again presents its scene before its mode enters: that scene is not the
+		// one a leave after the close could have stranded.
+		Fable3WorldMapMode.ScenePresented(true);
+		AssertThat(Fable3WorldMapMode.Stranded(presented: true)).IsFalse();
+		Fable3WorldMapMode.ScenePresented(false);
+
 		// The bare pop: the mode leaves and the scene stays presented.
 		Fable3WorldMapMode.Entered(1);
 		Fable3WorldMapMode.ScenePresented(true);
@@ -244,6 +250,88 @@ public class Fable3ScreenAnswersTests
 		Fable3WorldMapMode.Reset();
 		Fable3WorldMapMode.Left();
 		AssertThat(Fable3WorldMapMode.Stranded(presented: true)).IsFalse();
+	}
+
+	[TestCase]
+	public void AClosedMapTableStaysDownBetweenGuestFrames()
+	{
+		var presence = new Fable3MapPresence();
+		AssertThat(presence.Up).IsFalse();
+
+		// Opened: a new holder, its pieces start empty; the frames between guest frames keep it up.
+		AssertThat(presence.Read(0x42CAF630u)).IsTrue();
+		AssertThat(presence.Up).IsTrue();
+		AssertThat(presence.Read(0x42CAF630u)).IsFalse();
+		AssertThat(presence.Up).IsTrue();
+
+		// Closed: the guest presents no holder. The table is down and stays down on every frame that
+		// repeats this read, while the holder still names whose pieces are kept.
+		AssertThat(presence.Read(0u)).IsFalse();
+		AssertThat(presence.Up).IsFalse();
+		AssertThat(presence.Holder).IsEqual(0x42CAF630u);
+
+		// The same map again keeps its pieces; another map's holder drops them.
+		AssertThat(presence.Read(0x42CAF630u)).IsFalse();
+		AssertThat(presence.Up).IsTrue();
+		AssertThat(presence.Read(0x42CB7010u)).IsTrue();
+		AssertThat(presence.Holder).IsEqual(0x42CB7010u);
+	}
+
+	[TestCase]
+	public void AMapPieceTakesItsEntitysTintOnItsOwnColour()
+	{
+		var stated = new Godot.Color(0.5f, 0.4f, 0.2f, 1f);
+
+		// The tint the guest starts every piece with (white) leaves the colour as stated.
+		AssertThat(Fable3MapTable.Tinted(stated, new Godot.Vector4(1f, 1f, 1f, 1f))).IsEqual(stated);
+
+		// r, g and b multiply the colour; the tint's a is the alpha, drawn as the piece's transparency.
+		Godot.Color tinted = Fable3MapTable.Tinted(stated, new Godot.Vector4(2f, 0.5f, 0f, 0.25f));
+		AssertThat(tinted.R).IsEqual(1f);
+		AssertThat(tinted.G).IsEqual(0.2f);
+		AssertThat(tinted.B).IsEqual(0f);
+		AssertThat(tinted.A).IsEqual(1f);
+
+		// A tint that is no number (a row read mid-write) changes nothing; a negative one is black.
+		AssertThat(Fable3MapTable.Tinted(stated, new Godot.Vector4(float.NaN, float.PositiveInfinity, 1f, 1f))).IsEqual(stated);
+		AssertThat(Fable3MapTable.Tinted(stated, new Godot.Vector4(-1f, 1f, 1f, 1f)).R).IsEqual(0f);
+	}
+
+	/// <summary>
+	/// The guest fades the map's land in by patching the alpha of a row it has already stated, and
+	/// a patch leaves the table's serial alone. The rows themselves have to say there is something
+	/// to place, or the land stays as faint as it was when the set of objects last changed.
+	/// </summary>
+	[TestCase]
+	public void AMapRowThatOnlyFadesIsPlacedAgain()
+	{
+		const int rows = 2;
+		var words = new uint[Fable3MapTable.HeaderWords + rows * Fable3MapTable.RowWords];
+		var placed = new uint[rows * Fable3MapTable.RowWords];
+		int placedRows = -1;
+		words[12] = 7u; // the serial: it does not move below
+		int land = Fable3MapTable.HeaderWords + Fable3MapTable.RowWords;
+		words[land] = 0xB31u;
+		words[land + 17] = System.BitConverter.SingleToUInt32Bits(0.25f);
+
+		// The first read places; the same words again do not.
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows)).IsTrue();
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows)).IsFalse();
+
+		// The fade moves on: alpha only, same serial.
+		words[land + 17] = System.BitConverter.SingleToUInt32Bits(1f);
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows)).IsTrue();
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows)).IsFalse();
+
+		// So does a move of the magnifier (position, words 9 to 11), and a row leaving.
+		words[Fable3MapTable.HeaderWords + 9] = System.BitConverter.SingleToUInt32Bits(3f);
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows)).IsTrue();
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows - 1)).IsTrue();
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows - 1)).IsFalse();
+
+		// The header is not a row: the serial alone moving is the caller's to see.
+		words[12] = 8u;
+		AssertThat(Fable3MapTable.RowsMoved(words, placed, ref placedRows, rows - 1)).IsFalse();
 	}
 
 	[TestCase]

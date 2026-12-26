@@ -17,7 +17,10 @@ namespace Refii.Core;
 public static partial class Engine_VisibilityOracle
 {
 
-    public const int MaxSlots = 8192;
+    /// <summary>Bits of a handle that name the slot; the rest name the clearing it was given in.</summary>
+    private const int SlotBits = 13;
+
+    public const int MaxSlots = 1 << SlotBits; // 8192
 
     public const int MaxAuditSlots = 1024;
 
@@ -202,6 +205,73 @@ public static partial class Engine_VisibilityOracle
     private static ulong _cameraViewGeneration = 1;
 
     private static int _freeTop = InitFreeStack();
+
+    private const int EpochMask = (1 << 18) - 1;
+
+    /// <summary>
+    /// Counts <see cref="Clear"/>. Clear hands every slot out again from zero, but not every holder
+    /// is torn down with it: a parked region keeps its lights, and they keep the numbers they were
+    /// given. A bare slot number from before would then name whatever was registered there since —
+    /// moving its bounds, or freeing it under its owner so two objects share one answer. So a handle
+    /// carries the clearing it belongs to, and one from an earlier clearing names nothing.
+    /// </summary>
+    private static int _epoch;
+
+    private static long _staleHandleUses;
+
+    /// <summary>Calls that named a slot from before the last <see cref="Clear"/> and were ignored.</summary>
+    public static long StaleHandleUses => System.Threading.Interlocked.Read(ref _staleHandleUses);
+
+    /// <summary>True while <paramref name="handle"/> is one <see cref="Register"/> gave since the last
+    /// <see cref="Clear"/>. A holder that outlives a clearing asks this, not <c>handle &gt;= 0</c>, before
+    /// deciding it is registered.</summary>
+    public static bool IsLive(int handle) =>
+        handle >= 0 && handle >> SlotBits == System.Threading.Volatile.Read(ref _epoch);
+
+    /// <summary>The slot a handle names: its index in the query buffer and its bit in the readback.</summary>
+    public static int SlotOf(int handle) => handle & (MaxSlots - 1);
+
+    /// <summary>The slot <paramref name="slot"/> names, in place; false for none and for a stale handle.</summary>
+    private static bool Live(ref int slot)
+    {
+        if (slot < 0)
+        {
+            return false;
+        }
+
+        if (slot >> SlotBits != System.Threading.Volatile.Read(ref _epoch))
+        {
+            System.Threading.Interlocked.Increment(ref _staleHandleUses);
+            return false;
+        }
+
+        slot &= MaxSlots - 1;
+        return true;
+    }
+
+    /// <summary>The bounds the oracle holds for <paramref name="handle"/>; false when it names no active slot.</summary>
+    public static bool TryGetBounds(int handle, out Vector3 center, out Vector3 halfExtents)
+    {
+        center = default;
+        halfExtents = default;
+        if (!Live(ref handle))
+        {
+            return false;
+        }
+
+        lock (Sync)
+        {
+            ref readonly SlotEntry s = ref Slots[handle];
+            if (!s.Active)
+            {
+                return false;
+            }
+
+            center = s.Center;
+            halfExtents = s.HalfExtents;
+            return true;
+        }
+    }
 
     private static int _activeCount;
 
@@ -848,7 +918,7 @@ public static partial class Engine_VisibilityOracle
             }
 
             SlotBoundsGen[slot] = ++_boundsGeneration;
-            return slot;
+            return slot | (_epoch << SlotBits);
         }
     }
 
@@ -859,7 +929,7 @@ public static partial class Engine_VisibilityOracle
         float nearGuardMetres = -1f,
         float farDistanceMetres = -1f)
     {
-        if ((uint)slot >= MaxSlots)
+        if (!Live(ref slot))
         {
             return;
         }
@@ -902,7 +972,7 @@ public static partial class Engine_VisibilityOracle
     /// <summary>Updates GPU swept-shadow reach metadata and interior classification for <paramref name="slot"/>.</summary>
     public static void SetShadowMetadata(int slot, float baseShadowReach, bool isInterior)
     {
-        if ((uint)slot >= MaxSlots)
+        if (!Live(ref slot))
         {
             return;
         }
@@ -931,7 +1001,7 @@ public static partial class Engine_VisibilityOracle
 
     public static void Unregister(int slot)
     {
-        if ((uint)slot >= MaxSlots)
+        if (!Live(ref slot))
         {
             return;
         }
@@ -1262,7 +1332,7 @@ public static partial class Engine_VisibilityOracle
     /// <summary>Returns current visibility tier and signals <paramref name="justWokeUp"/> on 0-frame wake transitions.</summary>
     public static VisibilityTier Query(int slot, out bool justWokeUp)
     {
-        if ((uint)slot >= MaxSlots)
+        if (!Live(ref slot))
         {
             justWokeUp = false;
             return VisibilityTier.VisibleNear;
@@ -1379,7 +1449,7 @@ public static partial class Engine_VisibilityOracle
     /// <summary>Returns true when <paramref name="slot"/> sits within <paramref name="radiusMetres"/> of any active view eye.</summary>
     public static bool IsWithinShadowBleedRadius(int slot, float radiusMetres)
     {
-        if (radiusMetres <= 0f || (uint)slot >= MaxSlots)
+        if (radiusMetres <= 0f || !Live(ref slot))
         {
             return false;
         }
@@ -1500,6 +1570,7 @@ public static partial class Engine_VisibilityOracle
         {
             Array.Clear(Slots, 0, Slots.Length);
             _freeTop = InitFreeStack();
+            System.Threading.Volatile.Write(ref _epoch, (_epoch + 1) & EpochMask);
             _activeCount = 0;
             _highWater = 0;
             Array.Clear(GpuReadbackBits[0], 0, BitWordCount);

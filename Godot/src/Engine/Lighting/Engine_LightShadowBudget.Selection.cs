@@ -241,10 +241,10 @@ public partial class Engine_LightShadowBudget
 				float volFar = fogCap + f.Range;
 				float lightFar = activeLightFarCap + f.Range;
 				bool needBounds = !f.OracleSynced || !wasInTree ||
-					f.VisibilitySlot < 0 ||
+					!Refii.Core.Engine_VisibilityOracle.IsLive(f.VisibilitySlot) ||
 					MathF.Abs(f.LastLightOracleFar - lightFar) > 0.01f ||
 					f.At.DistanceSquaredTo(pos) > 0.0625f ||
-					(wantVol && (f.VolumetricSlot < 0 || MathF.Abs(f.LastFogFar - volFar) > 0.01f)) ||
+					(wantVol && (!Refii.Core.Engine_VisibilityOracle.IsLive(f.VolumetricSlot) || MathF.Abs(f.LastFogFar - volFar) > 0.01f)) ||
 					(!wantVol && f.VolumetricSlot >= 0);
 
 				f.At = pos;
@@ -252,7 +252,7 @@ public partial class Engine_LightShadowBudget
 				{
 					(float probeHalf, float nearGuard) = ComputeLightHiZProbe(f.Range);
 					var halfExt = new Vector3(probeHalf, probeHalf, probeHalf);
-					if (f.VisibilitySlot < 0)
+					if (!Refii.Core.Engine_VisibilityOracle.IsLive(f.VisibilitySlot))
 					{
 						f.VisibilitySlot = Refii.Core.Engine_VisibilityOracle.Register(
 							Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Light,
@@ -272,7 +272,7 @@ public partial class Engine_LightShadowBudget
 					{
 						(float volHalf, float volGuard) = ComputeVolumetricHiZProbe(f.Range);
 						var volExt = new Vector3(volHalf, volHalf, volHalf);
-						if (f.VolumetricSlot < 0)
+						if (!Refii.Core.Engine_VisibilityOracle.IsLive(f.VolumetricSlot))
 						{
 							f.VolumetricSlot = Refii.Core.Engine_VisibilityOracle.Register(
 								Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Volumetric,

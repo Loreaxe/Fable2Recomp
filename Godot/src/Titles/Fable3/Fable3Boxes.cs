@@ -567,6 +567,10 @@ public partial class Fable3Boxes : Control
 		// The press that answered is not a press on whatever the guest shows next.
 		Refii.Core.Engine_TitleGame.Active.Input.HoldUntilReleased();
 		GD.Print($"[fable3-boxes] answered: {action}");
+		if (Fable3QuitToDesktop.BoxAnswered(action))
+		{
+			GD.Print("[fable3-boxes] the pending quit to the desktop was dropped; the box was not answered yes");
+		}
 	}
 
 	public override void _Draw()

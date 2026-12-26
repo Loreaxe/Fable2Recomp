@@ -136,6 +136,33 @@ public partial class Fable3StatedScreen : Fable3ListScreen
 		// click is its B, Engine_UiPointer.HandLeftoversToPad), edge-detected on its own.
 		uint pressedOne = _edges.Pressed(Fable3ActingPlayer.One, PadDown(Fable3ActingPlayer.One));
 		uint pressedTwo = _edges.Pressed(Fable3ActingPlayer.Two, PadDown(Fable3ActingPlayer.Two));
+		if (_page is { } menu && _root == Fable3BoxScreenModel.SaveMenu && Refii.Host.HostBridge.IsGuestUp && !Fable3HostOptions.IsOpen)
+		{
+			// The save menu's pad is the guest's, whose handler takes its accept, its close and its steps
+			// only: X is the host's, on to the desktop from a quitting row (Fable3QuitToDesktop).
+			// A refusal (the box's No, the menu's Back, a menu left standing) drops the latch.
+			bool boxHolds = Fable3PointerStatements.BoxHolds;
+			bool leaving = Fable3QuitToDesktop.Armed && GuestLeaving();
+			if (Fable3QuitToDesktop.WatchSaveMenu(delta, pressedOne | pressedTwo, boxHolds, leaving))
+			{
+				Fable3Elements.Log("[fable3-screens] SaveMenu: the pending quit to the desktop was dropped; the player refused or backed out");
+			}
+
+			foreach ((int player, uint pressed) in new[] { (Fable3ActingPlayer.One, pressedOne), (Fable3ActingPlayer.Two, pressedTwo) })
+			{
+				if (!boxHolds && (pressed & Refii.Game.GameInput.ButtonX) != 0 &&
+					Fable3QuitToDesktop.TakeSaveMenuX(menu.Selected, Fable3UiStatements.SaveMenuAllowed, player) is { } lever)
+				{
+					Fable3Elements.Log($"[fable3-screens] SaveMenu: X on '{menu.Rows[menu.Selected].Name}' posted '{lever}' " +
+						"and armed the quit to the desktop; the app ends when the splash comes up");
+					Refii.Host.HostBridge.PostFrontEndAction(lever);
+					return;
+				}
+			}
+
+			return;
+		}
+
 		if (_page is null || _root is null || !Fable3BoxAnswers.OwnsScreen(_root) || !Refii.Host.HostBridge.IsGuestUp ||
 			Fable3HostOptions.IsOpen)
 		{
@@ -159,6 +186,13 @@ public partial class Fable3StatedScreen : Fable3ListScreen
 			}
 		}
 	}
+
+	/// <summary>
+	/// The guest is saving or leaving: its loading screen stands (the in-world save and the quit both put one up
+	/// before they start, over the still open save menu), or it says it is out of the game.
+	/// </summary>
+	private static bool GuestLeaving() =>
+		Refii.Host.HostBridge.GetLoadingScreen() is { Screen: not 0u } || !Refii.Host.HostBridge.IsInGame;
 
 	/// <summary>The buttons down on local <paramref name="player"/>'s pad (GameInput.Seen: every source folded).</summary>
 	private static uint PadDown(int player) => Refii.Game.GameInput.Seen(Fable3ActingPlayer.PadOf(player)).Buttons;

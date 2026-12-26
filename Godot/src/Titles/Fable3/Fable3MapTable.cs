@@ -39,11 +39,9 @@ using Refii.Models;
 /// </remarks>
 public partial class Fable3MapTable : SubViewportContainer
 {
-	private const int HeaderWords = 14;
-	private const int RowWords = 18;
+	public const int HeaderWords = 14;
+	public const int RowWords = 18;
 	private const int MaxRows = 2048;
-	private static readonly StringName ClassicTint = "ps_g_StandardMaterialTintColour";
-	private static readonly StringName ModernTint = "entity_tint";
 
 	private sealed class Piece
 	{
@@ -55,9 +53,14 @@ public partial class Fable3MapTable : SubViewportContainer
 		public bool LastVisible;
 		public float LastTransparency;
 		public Vector4 LastTint;
+		public StandardMaterial3D[] Dressed = Array.Empty<StandardMaterial3D>();
+		public Color[] Stated = Array.Empty<Color>();
 	}
 
 	private readonly uint[] _words = new uint[HeaderWords + MaxRows * RowWords];
+	private readonly uint[] _placed = new uint[MaxRows * RowWords];
+	private int _placedRows = -1;
+	private bool _meshArrived;
 	private readonly Dictionary<uint, Piece> _pieces = new();
 	private readonly List<uint> _gone = new();
 	private readonly Dictionary<uint, Mesh?> _meshes = new();
@@ -67,7 +70,7 @@ public partial class Fable3MapTable : SubViewportContainer
 	private SubViewport _viewport = null!;
 	private Node3D _root = null!;
 	private Camera3D _camera = null!;
-	private uint _holder;
+	private Fable3MapPresence _presence;
 
 	/// <summary>
 	/// Whether the guest presents a map table now (its scene in place of the world, sub_8292AEA8):
@@ -120,13 +123,14 @@ public partial class Fable3MapTable : SubViewportContainer
 				BackgroundMode = Godot.Environment.BGMode.Color,
 				BackgroundColor = Colors.Black,
 				AmbientLightSource = Godot.Environment.AmbientSource.Color,
-				AmbientLightColor = new Color(0.55f, 0.55f, 0.55f),
+				AmbientLightColor = new Color(1.2f, 1.2f, 1.2f),
 			},
 		});
 		_root.AddChild(new DirectionalLight3D
 		{
 			Name = "Key",
 			RotationDegrees = new Vector3(-55f, 30f, 0f),
+			LightEnergy = 1.6f,
 		});
 	}
 
@@ -141,23 +145,28 @@ public partial class Fable3MapTable : SubViewportContainer
 			Size = cover;
 		}
 
-		bool anyMeshLoaded = !_loaded.IsEmpty;
+		// A model that finishes loading stays owed a placing until one happens: the frame it lands
+		// on may be one this method leaves early.
 		while (_loaded.TryDequeue(out (uint Hash, Mesh? Mesh) done))
 		{
 			_loading.Remove(done.Hash);
 			_meshes[done.Hash] = done.Mesh;
+			_meshArrived = true;
 		}
 
+		// Between two guest frames nothing changed: the table stands as the last read left it, up
+		// or down. (Never by the holder alone: it names whose pieces these are and outlives the close.)
 		if (_frames > 0 &&
 			Refii.Core.Engine_GuestFrame.Frame != 0u &&
 			!Refii.Core.Engine_GuestFrame.Changed)
 		{
-			Present(_holder != 0u);
+			Present(_presence.Up);
 			return;
 		}
 
 		uint words = Read();
 		uint holder = words >= HeaderWords ? _words[0] : 0u;
+		bool holderChanged = _presence.Read(holder);
 		if (holder == 0u)
 		{
 			if (_frames == 0)
@@ -168,11 +177,9 @@ public partial class Fable3MapTable : SubViewportContainer
 			return;
 		}
 
-		bool holderChanged = holder != _holder;
 		if (holderChanged)
 		{
 			Clear();
-			_holder = holder;
 			_serial = uint.MaxValue;
 		}
 		Present(true);
@@ -182,14 +189,21 @@ public partial class Fable3MapTable : SubViewportContainer
 			PlaceCamera();
 		}
 
+		// The serial moves only when the SET of objects does. The guest moves, tints and fades an
+		// object it has already stated by patching its row (refii_bridge_scene_object_patch), and
+		// those leave the serial alone: skipping by it froze every piece as it stood when the set
+		// last changed — the land at whatever its fade-in had reached, or not there at all when its
+		// model was still loading. So the rows themselves say whether there is anything to place.
 		bool serialChanged = _words[12] != _serial;
-		if (!serialChanged && !anyMeshLoaded && !holderChanged && _pieces.Count > 0)
+		int rows = Math.Min(Math.Min((int)_words[13], MaxRows), (int)((words - HeaderWords) / RowWords));
+		if (!RowsMoved(_words, _placed, ref _placedRows, rows) &&
+			!serialChanged && !_meshArrived && !holderChanged && _pieces.Count > 0)
 		{
 			return;
 		}
+		_meshArrived = false;
 
 		++_frames;
-		int rows = Math.Min(Math.Min((int)_words[13], MaxRows), (int)((words - HeaderWords) / RowWords));
 		if (serialChanged)
 		{
 			_serial = _words[12];
@@ -213,6 +227,24 @@ public partial class Fable3MapTable : SubViewportContainer
 		{
 			_pieces.Remove(id);
 		}
+	}
+
+	/// <summary>
+	/// True when the <paramref name="rows"/> rows after the header of <paramref name="words"/> differ
+	/// from the ones kept in <paramref name="placed"/> (<paramref name="placedRows"/> of them), and
+	/// keeps the new ones. Any word counts: a patched transform, tint or alpha as much as a new row.
+	/// </summary>
+	public static bool RowsMoved(uint[] words, uint[] placed, ref int placedRows, int rows)
+	{
+		int count = rows * RowWords;
+		ReadOnlySpan<uint> now = words.AsSpan(HeaderWords, count);
+		if (rows == placedRows && now.SequenceEqual(placed.AsSpan(0, count)))
+		{
+			return false;
+		}
+		now.CopyTo(placed);
+		placedRows = rows;
+		return true;
 	}
 
 	private uint Read()
@@ -242,7 +274,7 @@ public partial class Fable3MapTable : SubViewportContainer
 		Presented = on;
 		Fable3WorldMapMode.ScenePresented(on);
 		_viewport.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
-		GD.Print(on ? $"[map-table] holder {_holder:X8} presented" : $"[map-table] holder {_holder:X8} no longer presented");
+		GD.Print(on ? $"[map-table] holder {_presence.Holder:X8} presented" : $"[map-table] holder {_presence.Holder:X8} no longer presented");
 	}
 
 	private void Clear()
@@ -325,6 +357,7 @@ public partial class Fable3MapTable : SubViewportContainer
 		{
 			piece.Model = model;
 			piece.Node.Mesh = mesh;
+			Dress(piece, mesh);
 		}
 
 		// World = scale * (file x R0 + file y R1 + file z R2) + position; a Godot model point q is
@@ -375,11 +408,52 @@ public partial class Fable3MapTable : SubViewportContainer
 		}
 		if (!piece.HasVisualState || !piece.LastTint.IsEqualApprox(wantTint))
 		{
-			piece.Node.SetInstanceShaderParameter(Engine_ClassicMaterial.Active ? ClassicTint : ModernTint, wantTint);
+			for (int surface = 0; surface < piece.Dressed.Length; ++surface)
+			{
+				StandardMaterial3D material = piece.Dressed[surface];
+				material.AlbedoColor = Tinted(piece.Stated[surface], wantTint);
+				if (material.EmissionEnabled)
+				{
+					material.Emission = Tinted(Colors.White, wantTint);
+				}
+			}
 			piece.LastTint = wantTint;
 		}
 		piece.HasVisualState = true;
 	}
+
+	/// <summary>
+	/// The table stands in a world of its own, and the world's materials are lit by the LEVEL's
+	/// state — its baked light, light table, fog and interior terms, all global — which is the
+	/// hub's or the camp's under the map, never the table's. So each surface takes the lit
+	/// material a GUI stage gives a model (Engine_UiStageMaterial), under this world's own lights.
+	/// </summary>
+	private static void Dress(Piece piece, Mesh mesh)
+	{
+		Refii.Ui.Engine_UiStageMaterial.Dress(piece.Node, mesh);
+		int surfaces = mesh.GetSurfaceCount();
+		piece.Dressed = new StandardMaterial3D[surfaces];
+		piece.Stated = new Color[surfaces];
+		for (int surface = 0; surface < surfaces; ++surface)
+		{
+			var material = (StandardMaterial3D)piece.Node.GetSurfaceOverrideMaterial(surface);
+			piece.Dressed[surface] = material;
+			piece.Stated[surface] = material.AlbedoColor;
+		}
+
+		// The tint is the material's now: state it again on the new ones.
+		piece.LastTint = new Vector4(float.NaN, float.NaN, float.NaN, float.NaN);
+	}
+
+	/// <summary>
+	/// A surface colour under the map entity's tint (command 15): the guest multiplies the colour by
+	/// the tint's r, g and b, as the world material does; its a is the alpha, stated apart
+	/// (command 14) and drawn as the piece's transparency.
+	/// </summary>
+	public static Color Tinted(Color stated, Vector4 tint) =>
+		new(stated.R * Channel(tint.X), stated.G * Channel(tint.Y), stated.B * Channel(tint.Z), stated.A);
+
+	private static float Channel(float value) => float.IsFinite(value) ? Math.Max(value, 0f) : 1f;
 
 	/// <summary>The model a resource id names, through the props index and the shared loader, built
 	/// off the main thread once; null until it stands.</summary>

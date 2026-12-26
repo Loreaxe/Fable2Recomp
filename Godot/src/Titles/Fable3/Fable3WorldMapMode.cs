@@ -19,6 +19,7 @@ using Refii.Ui;
 public static class Fable3WorldMapMode
 {
 	private static bool _leftPresented;
+	private static bool _scenePresented;
 
 	/// <summary>The player (1 or 2) the mode reads while it has the input, 0 otherwise.</summary>
 	public static int Owner { get; private set; }
@@ -39,16 +40,21 @@ public static class Fable3WorldMapMode
 		Log($"[map-table] the world map has the input: player {Owner}'s");
 	}
 
-	/// <summary>The mode gave the input up.</summary>
+	/// <summary>
+	/// The mode gave the input up. Only a scene that is presented at that moment is left standing: the
+	/// close un-presents first and the mode leaves after it, and that leave strands nothing — not the
+	/// same map opened again (its scene is presented before its mode enters), nor a town map.
+	/// </summary>
 	public static void Left()
 	{
-		_leftPresented = Owner != 0;
+		_leftPresented = Owner != 0 && _scenePresented;
 		Owner = 0;
 	}
 
 	/// <summary>The map scene was presented or un-presented (the close un-presents it; so does a later present).</summary>
 	public static void ScenePresented(bool on)
 	{
+		_scenePresented = on;
 		if (!on)
 		{
 			_leftPresented = false;
@@ -82,6 +88,7 @@ public static class Fable3WorldMapMode
 	{
 		Owner = 0;
 		_leftPresented = false;
+		_scenePresented = false;
 		_said = false;
 	}
 }
