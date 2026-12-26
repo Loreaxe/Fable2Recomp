@@ -37,7 +37,31 @@ public static class Engine_Joypads
 	}
 
 	/// <summary>Whether <paramref name="joypad"/> has a gamepad mapping.</summary>
-	public static bool Known(int joypad) => Engine_DummyJoypad.Is(joypad) || Input.IsJoyKnown(joypad);
+	/// <remarks>
+	/// Godot's <c>Input.IsJoyKnown</c> is false for a joypad that got the platform's fallback mapping,
+	/// and Android gives that mapping to every joypad its list does not name (a Bluetooth pad whose
+	/// name is not in the list): such a pad arrives with the standard buttons and axes and plays like
+	/// any other, so it is a gamepad here (<see cref="Mapped"/>).
+	/// </remarks>
+	public static bool Known(int joypad) =>
+		Mapped(Engine_DummyJoypad.Is(joypad), Input.IsJoyKnown(joypad), FallbackMapping);
+
+	/// <summary>Whether <paramref name="joypad"/> plays on Godot's fallback mapping, not one of its own.</summary>
+	public static bool FallbackMapped(int joypad) =>
+		!Engine_DummyJoypad.Is(joypad) && !Input.IsJoyKnown(joypad) && FallbackMapping;
+
+	/// <summary>Whether the platform gives a joypad its list does not name a fallback mapping: Godot sets one on the phone only.</summary>
+	private static bool FallbackMapping => Engine_Platform.IsAndroid;
+
+	/// <summary>
+	/// Whether a connected joypad arrives as a gamepad: the debug channel's dummy, one Godot has a
+	/// mapping for, or any joypad where the platform maps the rest too.
+	/// </summary>
+	/// <param name="dummy">The debug channel's dummy joypad.</param>
+	/// <param name="godotKnown">Godot's <c>Input.IsJoyKnown</c>: false for a fallback-mapped joypad.</param>
+	/// <param name="fallbackMapping">Whether the platform gives every other joypad a fallback mapping (Android).</param>
+	public static bool Mapped(bool dummy, bool godotKnown, bool fallbackMapping) =>
+		dummy || godotKnown || fallbackMapping;
 
 	/// <summary>The joypad's device name.</summary>
 	public static string Name(int joypad) =>

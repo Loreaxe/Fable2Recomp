@@ -233,6 +233,61 @@ public class CoopNoOtherSaveTests
 		AssertThat(hooks.Contains("g_listed_screen", StringComparison.Ordinal)).IsFalse();
 	}
 
+	[TestCase]
+	public void ASaveChosenOnAnEarlierVisitIsNotCarriedIntoTheNext()
+	{
+		// The name at SaveMgr+4 outlives a visit in the original. With no player two on the screen it is cleared
+		// when the screen is entered, before the listing, before an online joiner's played save is waited for
+		// and before the prompts say whether a save is chosen; with player two present it is left alone.
+		string screen = RepoSourceHelper.ReadRepoFile("Fable2/src/vfs/src/hooks/gui_screen_stub_coop.cpp");
+		string enter = Body(screen, "rex_lhGuiCoopScreen_OnEnter");
+		const string cleared = "if (base[h + 297u] == 0u) {\n    ClearChosenSave(ctx, base, s);\n  }";
+		AssertThat(CountOf(enter, "ClearChosenSave(")).IsEqual(1);
+		int at = enter.IndexOf(cleared, StringComparison.Ordinal);
+		AssertThat(at).OverrideFailureMessage("not cleared on player two's absence").IsGreater(0);
+		AssertThat(enter.IndexOf("rex_lhGuiCoopScreen_ListPickerSaves(list, base);", StringComparison.Ordinal)).IsGreater(at);
+		AssertThat(enter.IndexOf("g_played_save_screen = joiner ? h : 0u;", StringComparison.Ordinal)).IsGreater(at);
+		AssertThat(enter.IndexOf("WriteButtons(ctx, base, h);", StringComparison.Ordinal)).IsGreater(at);
+	}
+
+	[TestCase]
+	public void AJoinerWhoseHeroIsAcrossWithNoSaveChosenIsNotJustReady()
+	{
+		// "Hero ready" beside no chosen save hid that the visit is written into no save (#203).
+		const string none = "REFII_F2_COOP_NO_SAVE_CHOSEN";
+		Engine_Title was = Engine_Title.Active;
+		try
+		{
+			Engine_Title.Active = Engine_Title.Fable2;
+			AssertThat(GameUi.JoinerHeroAcross(saveChosen: true)).IsEqual("Hero ready");
+			AssertThat(GameUi.JoinerHeroAcross(saveChosen: false)).IsEqual(Engine_OwnWords.Say(none));
+			AssertThat(GameUi.JoinerHeroAcross(saveChosen: false)).IsNotEqual(none);
+			AssertThat(Engine_OwnWords.Find(none, "en-uk"))
+				.IsEqual("No save: gains are not kept");
+
+			var seen = new HashSet<string>(StringComparer.Ordinal);
+			foreach (string culture in Engine_OwnWords.Cultures)
+			{
+				string? line = Engine_OwnWords.Find(none, culture);
+				AssertThat(line).OverrideFailureMessage($"{culture} has no line for {none}").IsNotNull();
+				// The page draws one line and cuts it at its edge: a longer first wording lost its second half.
+				AssertThat(line!.Length).OverrideFailureMessage($"{culture}'s line does not fit the page").IsLess(30);
+				seen.Add(line);
+			}
+
+			AssertThat(seen.Count).IsEqual(Engine_OwnWords.Cultures.Count - 1);
+		}
+		finally
+		{
+			Engine_Title.Active = was;
+		}
+
+		// The page's line asks the chosen save the screen's prompts state, on the joiner's own page.
+		string ui = RepoSourceHelper.ReadRepoFile("Godot/src/Titles/Fable2/game/GameUi.cs");
+		AssertThat(ui.Contains("playerTwo ? JoinerHeroAcross(Engine_UiCoopStated.Current?.Prompt.SaveChosen ?? false)",
+			StringComparison.Ordinal)).IsTrue();
+	}
+
 	private static string Body(string source, string hook)
 	{
 		int at = source.IndexOf("\nREX_EXTERN(" + hook + ") {", StringComparison.Ordinal);

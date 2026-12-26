@@ -76,4 +76,43 @@ public sealed class GuestStateHookRowsTests
         AssertHooked("rex_CECGraphicAppearanceLight_ApplyDefinition", "0x825C0CC0", "0x8255DD40", source);
         AssertHooked("rex_CECGraphicAppearanceLight_Serialize", "0x825C14B8", "0x8255E538", source);
     }
+
+    /// <summary>
+    /// Light.SetAsActive calls the packet function on its way, and both are hooked: the switch
+    /// holds its scope around the game's function and states the light after it, and the packet
+    /// hook states a light only outside that scope (the end of a fade out). One switch, one event;
+    /// the rule itself is run by tools/tests/light_switch_scope_test.cpp.
+    /// </summary>
+    [TestCase]
+    public void LightSwitch_IsStatedOnceNotByThePacketHookToo()
+    {
+        string source = RepoSourceHelper.ReadRepoFile("Fable2/src/vfs/src/hooks/lighting_world_hooks.cpp");
+        string Body(string hook)
+        {
+            int from = source.IndexOf("\nREX_EXTERN(" + hook + ") {", StringComparison.Ordinal);
+            AssertThat(from).OverrideFailureMessage($"{hook} is not defined").IsGreaterEqual(0);
+            int to = source.IndexOf("\n}\n", from, StringComparison.Ordinal);
+            return source.Substring(from, to - from);
+        }
+
+        string switchHook = Body("rex_CECGraphicAppearanceLight_SetAsActive");
+        int scope = switchHook.IndexOf("const refii::lighting::LightSwitchScope in_switch;", StringComparison.Ordinal);
+        int call = switchHook.IndexOf("__imp__rex_CECGraphicAppearanceLight_SetAsActive(ctx, base);", StringComparison.Ordinal);
+        int closed = switchHook.IndexOf("\n  }\n", StringComparison.Ordinal);
+        int stated = switchHook.IndexOf("EmitF2LightState(base, light, false);", StringComparison.Ordinal);
+        AssertThat(scope).OverrideFailureMessage("the switch hook holds no scope").IsGreaterEqual(0);
+        AssertThat(scope < call && call < closed && closed < stated)
+            .OverrideFailureMessage("the switch hook must hold its scope around the game's function only, and state the light after it")
+            .IsTrue();
+
+        string packetHook = Body("rex_CECGraphicAppearanceLight_SendActivePacket");
+        AssertThat(packetHook.Contains("if (refii::lighting::PacketStatesLight() &&", StringComparison.Ordinal))
+            .OverrideFailureMessage("the packet hook states a light inside a switch too").IsTrue();
+        AssertThat(CountOf(packetHook, "EmitF2LightState(")).IsEqual(1);
+
+        string rule = RepoSourceHelper.ReadRepoFile("Fable2/src/vfs/include/core/light_switch_scope.h");
+        AssertThat(rule.Contains("thread_local int depth = 0;", StringComparison.Ordinal)).IsTrue();
+        AssertThat(rule.Contains("inline bool PacketStatesLight() { return !LightSwitchScope::Inside(); }", StringComparison.Ordinal))
+            .IsTrue();
+    }
 }

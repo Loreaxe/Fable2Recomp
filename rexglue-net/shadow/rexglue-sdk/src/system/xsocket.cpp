@@ -48,6 +48,8 @@
 #include <rex/net/rexnet.h>
 #endif
 
+#include "host_listen_rule.h"
+
 namespace rex::system {
 
 // Registry of bound UDP sockets by guest port, so RexNet can route inbound
@@ -482,7 +484,17 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
   }
 #endif
 
-  int ret = bind(native_handle_, (sockaddr*)name, name_len);
+  // The title's UDP port is open to other machines only while RexNet is on (host_listen_rule.h).
+  bool rexnet_setting = false;
+#if REXGLUE_ENABLE_REXNET
+  rexnet_setting = REXCVAR_GET(rexnet);
+#endif
+  N_XSOCKADDR_IN host_name = *name;
+  if (type_ == Type::X_SOCK_DGRAM) {
+    host_name.sin_addr = HostUdpBindAddress(rexnet_setting, name->sin_addr);
+  }
+
+  int ret = bind(native_handle_, (sockaddr*)&host_name, name_len);
   if (ret < 0) {
     return X_STATUS_UNSUCCESSFUL;
   }
@@ -512,7 +524,10 @@ bool XSocket::HasQueuedPackets() {
 }
 
 X_STATUS XSocket::Listen(int backlog) {
+  // The title's listening port is open on this machine only while RexNet is on (host_listen_rule.h).
+  bool rexnet_setting = false;
 #if REXGLUE_ENABLE_REXNET
+  rexnet_setting = REXCVAR_GET(rexnet);
   // Listen on both planes: a title cannot know whether the peer that answers
   // will arrive over RexNet or the real network, and registering here costs
   // nothing when nobody does.
@@ -520,8 +535,7 @@ X_STATUS XSocket::Listen(int backlog) {
     BecomeStreamListener();
   }
 #endif
-  int ret = listen(native_handle_, backlog);
-  if (ret < 0) {
+  if (!ListenOnHost(rexnet_setting, [&] { return listen(native_handle_, backlog); })) {
     return X_STATUS_UNSUCCESSFUL;
   }
 

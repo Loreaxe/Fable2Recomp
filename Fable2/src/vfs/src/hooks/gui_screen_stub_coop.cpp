@@ -26,6 +26,7 @@
 #include <rex/logging.h>
 
 #include "core/coop_picker_rule.h"
+#include "core/coop_played_save_rule.h"
 #include "core/entity_component.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -461,6 +462,71 @@ uint32_t OwnSaveIndex(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t h
   return own.r3.u32;
 }
 
+/// "No save is chosen", as the game writes it: the empty name in SaveMgr+4 and no user in SaveMgr+0x7E8
+/// (`lhCharString_Assign(SaveMgr+4, dword_834A5E78)` / `stw -1` 0x82439160 / 0x82439168 | 0x8247A35C).
+void ClearChosenSave(PPCContext& ctx, uint8_t* base, const Scratch& s) {
+  const uint32_t saves_manager = LoadU32(base, Game(base) + 0x94u);
+  if (!Plausible(saves_manager)) {
+    return;
+  }
+  Call(ctx, base, s.frame, 0x822651A0u, {saves_manager + 4u, Address(0x834A5E78u)});
+  StoreU32(base, saves_manager + 0x7E8u, 0xFFFFFFFFu);
+}
+
+/// THE SAVE AN ONLINE JOINER WAS PLAYING, COMMITTED AS THEIR HERO SAVE (core/coop_played_save_rule.h; not the
+/// original's). The screen whose OnEnter listed a joiner's saves waits here until its figures stand — the
+/// commit's appearance setter `sub_82436F38` restates player two's figure — or until the right page's A, whichever
+/// is first. Guest tick thread only.
+uint32_t g_played_save_screen = 0u;
+
+/// The commit is the picker's own (`sub_8243AEF8`: the name at the cursor +392, `lhSaveManager_LoadCoopHero` as
+/// the listed user +292, the appearance row from the save's gender and morality), on the played save's place in
+/// the list the OnEnter made. The picker's TU1 test of a parsed header is not made: the headers at +452 are read
+/// only when the picker opens (`sub_8243B678`), and the load refuses a save it cannot read, leaving SaveMgr+4 as
+/// it was. `sub_82439630` is not asked for the place: it answers only when player two lists player one's saves
+/// (`+292 == +288`, 0x82439648), which a joiner's page never does.
+void CommitPlayedSave(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h) {
+  if (g_played_save_screen != h) {
+    return;
+  }
+  g_played_save_screen = 0u;
+  const uint32_t game = Game(base);
+  const uint32_t manager = Plausible(game) ? LoadU32(base, game + 0x94u) : 0u;
+  const uint32_t names = LoadU32(base, h + 404u);
+  const uint32_t end = LoadU32(base, h + 408u);
+  const uint32_t count = Plausible(names) && end >= names ? (end - names) / 4u : 0u;
+  if (!Plausible(manager) || LoadU32(base, h + 292u) == 0xFFFFFFFFu || count > 4096u) {
+    return;
+  }
+  std::vector<std::string> listed;
+  listed.reserve(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    listed.push_back(RepChars(base, LoadU32(base, names + (i * 4u))));
+  }
+  const std::string played = RepChars(base, LoadU32(base, manager));
+  const int32_t pick =
+      refii::coopsave::PlayedSavePick(true, RepChars(base, LoadU32(base, manager + 4u)), played, listed);
+  if (pick < 0) {
+    REXLOG_INFO("Refii co-op screen: 0x{:08X} — the joiner's played save '{}' is not committed (a save is chosen, "
+                "none was played, or it is not among the {} listed)", h, played, count);
+    return;
+  }
+  StoreU32(base, h + 392u, static_cast<uint32_t>(pick));
+  PPCContext commit = ctx;
+  commit.r1.u32 = s.frame;
+  commit.r3.u32 = h;
+  rex_lhGuiCoopScreen_CommitPickedSave(commit, base);
+  const bool chosen = (Call(ctx, base, s.frame, 0x8243AE90u, {h}) & 0xFFu) != 0u;
+  WriteButtons(ctx, base, h);
+  if (chosen) {
+    REXLOG_INFO("Refii co-op screen: 0x{:08X} — the joiner's played save '{}' (listed save {}) is their hero save",
+                h, played, pick);
+  } else {
+    REXLOG_WARN("Refii co-op screen: 0x{:08X} — the joiner's played save '{}' (listed save {}) did not load as a "
+                "hero save; none is chosen", h, played, pick);
+  }
+}
+
 }  // namespace
 
 // SetAccepted (TU1 `sub_8243AC48`, disc `sub_8247BF00`): r3 the page's row map, r4 its name prefix, r5 the
@@ -701,12 +767,24 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   // hero, so without this an earlier visit's "no other save" would still be offered to a player two who is
   // already in as a henchman, or on a later host screen (core/coop_picker_rule.h Record).
   refii::vfs::CoopPickerForget();
+  // OURS: with no player two yet no save can be chosen. The original keeps a name chosen on an earlier visit
+  // (player one's B leaves without clearing it, `sub_82439590`; nor does an online visit's end), and the next
+  // player two's hero would be written into that save. A sign-in change that shows this screen again loses no
+  // pick by this: the game clears the name itself before it does (`sub_82311C40` 0x82311E78, `sub_82439F28`
+  // 0x82439F98), on this same condition.
+  if (base[h + 297u] == 0u) {
+    ClearChosenSave(ctx, base, s);
+  }
   if (base[h + 297u] == 0u || (base[h + 298u] != 0u && local)) {
     PPCContext list = ctx;
     list.r1.u32 = s.frame;
     list.r3.u32 = h;
     list.r4.u32 = 0u;
     rex_lhGuiCoopScreen_ListPickerSaves(list, base);
+    // An online joiner's own saves are listed: the one they were playing is committed once the figures stand.
+    g_played_save_screen = joiner ? h : 0u;
+  } else {
+    g_played_save_screen = 0u;
   }
   WriteButtons(ctx, base, h);
   REXLOG_INFO("Refii co-op screen: 0x{:08X} entered ({}, player two {}{}{})", h,
@@ -831,6 +909,11 @@ REX_EXTERN(rex_lhGuiCoopScreen_Update) {
         REXLOG_INFO("Refii co-op screen: 0x{:08X} built its figures after {:.2f} s (hero one's model {:08X})", h,
                     g_figures_clock, model);
       }
+    }
+    // Not the original's: the joiner's played save, once the figures stand and while the right page is neither
+    // accepted nor under its picker (the picker's cursor is the commit's).
+    if (base[h + 492u] == 0u && base[h + 160u] == 0u && base[h + 304u] == 0u) {
+      CommitPlayedSave(ctx, base, s, h);
     }
   }
 
@@ -979,6 +1062,7 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnExit) {
   StoreU32(base, h + 476u, 0xFFFFFFFFu);
   g_figures_screen = 0u;
   refii::vfs::CoopPickerForget();
+  g_played_save_screen = 0u;
   Post("@Coop.Exit", {Hex(h)});
 }
 
@@ -1116,6 +1200,9 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       }
       break;
     case 36u: {
+      // Not the original's: a joiner's played save still waiting (the figures not yet up) is committed before
+      // the test below asks whether a save is chosen.
+      CommitPlayedSave(ctx, base, s, h);
       Call(ctx, base, s.frame, 0x8243C0A0u, {h + 480u});
       const bool saves = base[h + 297u] == 0u || (base[h + 298u] != 0u && local);
       if (saves && (Call(ctx, base, s.frame, 0x8243AE90u, {h}) & 0xFFu) == 0u) {
@@ -1142,9 +1229,7 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
     case 37u:
       if (base[h + 298u] == 0u) {
         if (base[h + 297u] == 0u) {
-          const uint32_t saves_manager = LoadU32(base, game + 0x94u);
-          Call(ctx, base, s.frame, 0x822651A0u, {saves_manager + 4u, Address(0x834A5E78u)});
-          StoreU32(base, saves_manager + 0x7E8u, 0xFFFFFFFFu);
+          ClearChosenSave(ctx, base, s);
         }
         Leave(ctx, base, s, h, false);
       }
@@ -1262,9 +1347,7 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnModalAnswer) {
   if (code == 36u) {
     const uint32_t box = LoadU32(base, qm + 0x2Cu);
     if (box == 39u) {
-      const uint32_t saves_manager = LoadU32(base, Game(base) + 0x94u);
-      Call(ctx, base, s.frame, 0x822651A0u, {saves_manager + 4u, Address(0x834A5E78u)});
-      StoreU32(base, saves_manager + 0x7E8u, 0xFFFFFFFFu);
+      ClearChosenSave(ctx, base, s);
     }
     AnswerBox(ctx, base, s.frame, qm, LoadU32(base, qm + 0x28u));
     if (box != 40u) {

@@ -62,6 +62,20 @@ public partial class GameUi
     private static bool IsNodeVisible(Node3D? node) =>
         node is { Visible: true } && GodotObject.IsInstanceValid(node);
 
+    /// <summary>
+    /// True while a box stands over the play: one of the owned surfaces is on screen, the guest's
+    /// calls or its MessageBox class stated a box open, or a display box is open.
+    /// </summary>
+    /// <remarks>
+    /// A display MessageBox changes neither the screen id nor the modal latch: it opens over
+    /// <c>ScreenId == 31</c> with the latch at 1, so <see cref="IsPauseOrModalOpen"/> answers false for
+    /// it, and no box is part of the bare HUD's dirty key. Left to the bare HUD's rule the viewport is
+    /// not drawn again until the HUD itself changes, and the box is up, holds the pad and cannot be
+    /// seen: an expression book used from the Items page left the game looking frozen (GitHub #180).
+    /// </remarks>
+    internal static bool BoxKeepsUiDrawn(bool surfaceUp, bool statedBoxUp, int displayBoxesOpen) =>
+        surfaceUp || statedBoxUp || displayBoxesOpen > 0;
+
     private bool HasAnyNonHudOverlayVisible(bool inGame, bool pauseOrModalOpen, bool toastVisible) =>
         pauseOrModalOpen ||
         ModalPanelUp ||
@@ -69,12 +83,10 @@ public partial class GameUi
         GameDecorate.Active ||
         toastVisible ||
         _books.HasAnyVisibleBook() ||
-        _surfaces.AnyUp ||
+        BoxKeepsUiDrawn(_surfaces.AnyUp, _boxes.Any, Engine_UiDisplayBoxes.Open.Count) ||
         OpenListBook is not null ||
         _hostPageBook.IsOpen ||
         IsNodeVisible(_hostMenuView) ||
-        _boxes.Any ||
-        Engine_UiDisplayBoxes.Open.Count > 0 ||
         _spells.WheelPlayer != 0 ||
         IsNodeVisible(_previewObject) ||
         IsNodeVisible(_rowActionPrompt) ||

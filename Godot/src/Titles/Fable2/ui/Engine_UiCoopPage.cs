@@ -95,10 +95,19 @@ public static class Engine_UiCoopPage
 		// block show as a signed-in pad's do. With no save source because the only saved hero is the one player
 		// one plays (NoOtherSave), the prompt stays too: Y answers with the box that says why there is nothing
 		// to pick, where a missing prompt and a dead button said nothing.
-		if (!signedIn && (prompt.Source == 1 || (prompt.NoOtherSave && !prompt.SaveChosen && !acceptedRight)))
+		//
+		// THE PROMPT IS SWITCHED ON HERE FOR A SIGNED-IN PLAYER TWO TOO. This page's book is filled without its
+		// slides (GameUi.DriveOwnedScreenProvider), so `buttons` stands on its first one, where the prompt is dark:
+		// an online joiner from the title was told to choose a save and never shown that Y does it (#203).
+		bool borrows = !signedIn && (prompt.Source == 1 || savePrompt);
+		if (savePrompt || borrows)
 		{
 			said.Active[Right + "buttons.LoadGroup.LoadText"] = true;
 			said.Active[Right + "buttons.LoadGroup.LoadButton"] = true;
+		}
+
+		if (borrows)
+		{
 			said.Active[Right + "ProfileSelector.gamertag"] = true;
 			said.Active[Right + "ProfileSelector.gamertag.gamertag"] = true;
 		}

@@ -6149,6 +6149,10 @@ public partial class GameUi : Node, IGameTitleUi
 	/// so the sending side reports the acknowledgement and the receiving side the fragments
 	/// landed. Empty once the record is across, and always on one machine: local co-op reads player
 	/// two's save in place.
+	///
+	/// ON THE JOINER "READY" IS NOT THE WHOLE ANSWER: the hero that crossed is the one they were playing, but
+	/// the visit is saved into the save CHOSEN on this screen, and with none the game writes it nowhere. So a
+	/// hero that is across with no save chosen says that instead (<see cref="JoinerHeroAcross"/>).
 	/// </summary>
 	private static string CoopHeroStatus(bool playerTwo)
 	{
@@ -6163,7 +6167,8 @@ public partial class GameUi : Node, IGameTitleUi
 		{
 			return !CoopHeroKit.Local.Known
 				? (playerTwo ? "Select a save to bring your hero" : string.Empty)
-				: CoopHeroState.Delivered ? "Hero ready"
+				: CoopHeroState.Delivered
+					? (playerTwo ? JoinerHeroAcross(Engine_UiCoopStated.Current?.Prompt.SaveChosen ?? false) : "Hero ready")
 				: $"Sending hero to {(playerTwo ? "player one" : "player two")}…";
 		}
 
@@ -6172,6 +6177,14 @@ public partial class GameUi : Node, IGameTitleUi
 			: CoopHeroKit.Remote.Known ? "Hero ready"
 			: "Waiting for hero…";
 	}
+
+	/// <summary>
+	/// What the joiner's own page says once their hero is across: ready with a save chosen
+	/// (<paramref name="saveChosen"/>, the game's own `sub_8243AE90` as `@Coop.Prompts` states it), else that
+	/// there is none and what the visit earns will not be kept.
+	/// </summary>
+	internal static string JoinerHeroAcross(bool saveChosen) =>
+		saveChosen ? "Hero ready" : Refii.Text.Engine_OwnWords.Say("REFII_F2_COOP_NO_SAVE_CHOSEN");
 
 	/// <summary>The session's role as the pump's numbers: 0 solo, 1 host, 2 client.</summary>
 	private static uint SessionRole => CoopSession.Side switch

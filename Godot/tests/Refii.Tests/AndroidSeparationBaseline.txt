@@ -4,6 +4,7 @@
 1	Fable2/src/vfs/src/hooks/babel_text_hooks.cpp
 2	Godot/src/Engine/audio/Engine_AudioOutput.cs
 1	Godot/src/Engine/core/Engine_AppRoot.cs
+1	Godot/src/Engine/core/Engine_Joypads.cs
 1	Godot/src/Engine/core/Engine_MemoryTier.cs
 1	Godot/src/Engine/core/Engine_OsThreads.cs
 1	Godot/src/Titles/Fable2/game/GameUi.cs

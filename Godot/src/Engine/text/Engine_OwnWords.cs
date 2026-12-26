@@ -3416,6 +3416,20 @@ public static class Engine_OwnWords
 		.Add("REFII_F2_COOP_SELECT_SAVE", "Select Save", "Choisir une sauvegarde", "Spielstand wählen",
 			"Seleziona salvataggio", "Seleccionar partida", "Выбрать сохранение", "Wybierz zapis", "Vybrat uloženou pozici",
 			"Mentés kiválasztása", "セーブデータを選択", "저장 파일 선택", "選擇存檔")
+		// Under an online joiner's name when their hero is across and no save is chosen for it (GameUi.JoinerHeroAcross).
+		// One line that does not wrap: about 29 letters fit before the page's edge cuts it.
+		.Add("REFII_F2_COOP_NO_SAVE_CHOSEN", "No save: gains are not kept",
+			"Sans partie : gains perdus",
+			"Ohne Spielstand kein Gewinn",
+			"Nessun file: guadagni persi",
+			"Sin partida: nada se guarda",
+			"Без сейва добыча пропадёт",
+			"Brak zapisu: zyski przepadną",
+			"Bez pozice zisky propadnou",
+			"Nincs mentés: haszon elvész",
+			"セーブなし: 成果は残りません",
+			"저장 없음: 얻은 것은 사라짐",
+			"未選存檔：收穫不會保留")
 		// The co-op screen's box when player two has no save to pick: the only saved hero is the one player
 		// one plays, which player two cannot bring (Fable2/src/vfs/include/core/coop_picker_rule.h; the box is
 		// the game's own, gui_screen_stub_coop.cpp NoOtherSaveBox).

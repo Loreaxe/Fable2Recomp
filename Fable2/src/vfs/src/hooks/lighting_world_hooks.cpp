@@ -5,6 +5,7 @@
 
 #include "core/guest_build.h"
 #include "core/guest_memory.h"
+#include "core/light_switch_scope.h"
 #include "core/payload_bridge.h"
 
 REX_EXTERN(__imp__rex_CECGraphicAppearanceLight_SetAsActive);
@@ -77,7 +78,11 @@ void EmitIfActiveChanged(const uint8_t* base, uint32_t light, bool valid, uint8_
 REX_EXTERN(rex_CECGraphicAppearanceLight_SetAsActive) {
   refii_bridge_ensure_alternate_signal_stack();
   const uint32_t light = ctx.r3.u32;
-  __imp__rex_CECGraphicAppearanceLight_SetAsActive(ctx, base);
+  {
+    // The packet function it calls is hooked too; this call's one statement is the one below.
+    const refii::lighting::LightSwitchScope in_switch;
+    __imp__rex_CECGraphicAppearanceLight_SetAsActive(ctx, base);
+  }
   if (refii_bridge_is_classic_renderer() == 0 && base != nullptr && PlausibleGuest(light)) {
     EmitF2LightState(base, light, false);
   }
@@ -98,12 +103,15 @@ REX_EXTERN(rex_CECGraphicAppearanceLight_MarkDirty) {
 // of a fade out in the per-tick update, slot 14 (`stb r11,136(r31) ; stb r11,137(r31) ; bl`
 // 0x825C19F8..0x825C1A00 / disc 0x8255EBD0..0x8255EBD8), which no other hooked call follows: a
 // light that faded out was left on. Its fourth caller (0x8233A3A4 / disc 0x8231CD7C) restates a
-// light to a partner, which says nothing new here.
+// light to a partner, which says nothing new here. Inside Light.SetAsActive the switch's own hook
+// states the light when it returns, so this one keeps quiet there: one change, one event
+// (core/light_switch_scope.h).
 REX_EXTERN(rex_CECGraphicAppearanceLight_SendActivePacket) {
   refii_bridge_ensure_alternate_signal_stack();
   const uint32_t light = ctx.r3.u32;
   __imp__rex_CECGraphicAppearanceLight_SendActivePacket(ctx, base);
-  if (refii_bridge_is_classic_renderer() == 0 && base != nullptr && PlausibleGuest(light)) {
+  if (refii::lighting::PacketStatesLight() && refii_bridge_is_classic_renderer() == 0 && base != nullptr &&
+      PlausibleGuest(light)) {
     EmitF2LightState(base, light, false);
   }
 }

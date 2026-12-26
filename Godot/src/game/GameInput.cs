@@ -709,7 +709,7 @@ public partial class GameInput : Node
 
 		if (list.Length != _connectedJoypads.Length)
 		{
-			GD.Print($"[input] {list.Length} joypad(s) connected: {string.Join(", ", System.Array.ConvertAll(list, j => $"{j.Id}{(j.Known ? "" : " (unmapped)")}"))}");
+			GD.Print($"[input] {list.Length} joypad(s) connected: {string.Join(", ", System.Array.ConvertAll(list, j => $"{j.Id}{(j.Known ? Engine_Joypads.FallbackMapped(j.Id) ? " (fallback mapping)" : "" : " (unmapped)")}"))}");
 		}
 
 		_connectedJoypads = list;

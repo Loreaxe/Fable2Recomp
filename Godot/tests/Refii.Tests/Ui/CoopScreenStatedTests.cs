@@ -67,6 +67,12 @@ public class CoopScreenStatedTests
 		AssertThat(page.Slides["Foreground.RightPage.buttons"]).IsEqual(2);
 		AssertThat(page.Slides["Foreground.RightPage.ProfileSelector"]).IsEqual(2);
 		AssertThat(page.Values["Foreground.RightPage.buttons.LoadGroup.LoadText"]).IsEqual("GUI_BUTTONS_SELECT_SAVE");
+		// Switched on by name: the page's slides do not reach its book, and Y was offered nowhere (#203).
+		AssertThat(page.Active["Foreground.RightPage.buttons.LoadGroup.LoadText"]).IsTrue();
+		AssertThat(page.Active["Foreground.RightPage.buttons.LoadGroup.LoadButton"]).IsTrue();
+		Engine_UiCoopStated.Prompt(Call("@Coop.Prompts", "40001000", "2", "1", "1", "0"));
+		AssertThat(Page().Active.ContainsKey("Foreground.RightPage.buttons.LoadGroup.LoadButton")).IsFalse();
+		Engine_UiCoopStated.Prompt(Call("@Coop.Prompts", "40001000", "2", "0", "1", "0"));
 
 		Engine_UiCoopStated.Accepted(Call("@Coop.Accepted", "40001090", "Foreground.RightPage.", "1"));
 		AssertThat(Page().Slides["Foreground.RightPage.buttons"]).IsEqual(3);

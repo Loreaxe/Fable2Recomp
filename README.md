@@ -146,7 +146,7 @@ The game code is compiled on your own machine from your own game files on every 
 ### Windows and Linux
 
 1. Download the latest release archive (`Fable Return to Albion-<platform>-<arch>.zip`) from the [Releases](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases) tab.
-2. Extract the archive into a folder of your choice.
+2. Extract the archive into a folder of your choice. On Windows, if building the game code fails right after a fresh download, Windows may have marked the files as blocked: right-click the downloaded zip, choose **Properties**, tick **Unblock**, and extract it again.
 3. Launch `Fable Return to Albion.exe` (Windows) or `./Fable Return to Albion.x86_64` (Linux).
 4. Select your preferred game (**Fable II** or **Fable III**).
 5. Point the installer wizard to your dumped game disc image (`.iso`) and title update (`default.xexp` or TU package).
