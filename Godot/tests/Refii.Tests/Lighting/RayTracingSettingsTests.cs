@@ -184,6 +184,34 @@ public class RayTracingSettingsTests
     }
 
     [TestCase]
+    public void TestShadeFillIsOnByDefaultAndOnlyWhileTracing()
+    {
+        Engine_RayTracing.Settings byDefault = Engine_RayTracing.Settings.FromValues(Config(("ray_tracing", "path")));
+        AssertThat(byDefault.ShadeFill).IsTrue();
+        AssertThat(Engine_RayTracing.Resolve(byDefault, Supported, lookAllowed: true).ShadeFill).IsTrue();
+        Engine_RayTracing.Settings off = Engine_RayTracing.Settings.FromValues(
+            Config(("ray_tracing", "path"), ("rt_shade_fill", "false")));
+        AssertThat(off.ShadeFill).IsFalse();
+        AssertThat(Engine_RayTracing.Resolve(off, Supported, lookAllowed: true).ShadeFill).IsFalse();
+        AssertThat(Engine_RayTracing.Resolve(off, Supported, lookAllowed: true).PathTracing).IsTrue();
+
+        // Raster never carries it, whatever the key says.
+        AssertThat(Engine_RayTracing.Effective.Raster.ShadeFill).IsFalse();
+        AssertThat(Engine_RayTracing.Resolve(byDefault, NoHardware, lookAllowed: true).ShadeFill).IsFalse();
+
+        // The engine settings: the game's values while tracing with the fill, the engine's defaults otherwise.
+        AssertThat(Engine_RayTracing.ShadeFillValues(traces: true, shadeFill: true))
+            .IsEqual((true, Engine_RayTracing.ShadeFillReachMetres, true));
+        AssertThat(Engine_RayTracing.ShadeFillValues(traces: true, shadeFill: false)).IsEqual((false, 0f, false));
+        AssertThat(Engine_RayTracing.ShadeFillValues(traces: false, shadeFill: true)).IsEqual((false, 0f, false));
+        AssertThat(Engine_RayTracing.ShadeFillReachMetres).IsGreater(0f);
+
+        // The row waits for the switch like the others.
+        AssertThat(Engine_RayTracing.LockReason("rt_shade_fill", Config(), Supported, true)).IsEqual("Turn on ray tracing first.");
+        AssertThat(Engine_RayTracing.LockReason("rt_shade_fill", Config(("ray_tracing", "path")), Supported, true)).IsNull();
+    }
+
+    [TestCase]
     public void TestFsr3CountsAsTemporalForTheMipBias()
     {
         float bias = GameWindowSettings.ResolveTextureMipmapBias(

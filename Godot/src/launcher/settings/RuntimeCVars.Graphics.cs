@@ -156,6 +156,14 @@ public static partial class RuntimeCVarsGodot
             Refii.Lighting.Engine_RayTracing.ScaleChoices,
             Capabilities: SettingCapabilities.ForwardPlus),
 
+        new(Refii.Lighting.Engine_RayTracing.ShadeFillKey, LightingCategory, RuntimeCVarType.Bool, "true",
+            "Lights the shade of the path traced picture with the game's own fill light, as the picture "
+            + "without ray tracing does: under trees, in alleys and on the shaded side of a house. Only "
+            + "nearby surfaces shade it, so corners and contact shadows stay. Off traces the sky alone: "
+            + "open ground is brighter and bluer, and the shade under trees and roofs is far darker than "
+            + "the game was made to look.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("hdr_output", LightingCategory, RuntimeCVarType.Bool, "false",
             "Output HDR to a display that supports it: highlights the SDR picture clips at "
             + "white are shown up to the display's peak brightness, and everything below "

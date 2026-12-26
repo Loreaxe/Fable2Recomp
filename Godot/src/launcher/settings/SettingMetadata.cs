@@ -1204,6 +1204,10 @@ public static class SettingMetadata
                 SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Ray Tracing Resolution",
                 "Share of the window's resolution the world is traced at; the HUD stays at 100%.",
                 Order: 64),
+            [Refii.Lighting.Engine_RayTracing.ShadeFillKey] = new(
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Shade Fill Light",
+                "Lights traced shade with the game's own fill light; nearby surfaces still shade it.",
+                Order: 65),
             ["hdr_output"] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "HDR Display Output",
                 "Outputs unclamped high-dynamic-range highlights on supported HDR monitors.",

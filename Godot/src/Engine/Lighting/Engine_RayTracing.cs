@@ -9,9 +9,10 @@ namespace Refii.Lighting;
 /// THE RAY TRACING SETTINGS: what the config file asks for, what this graphics card can do, and
 /// what the open window therefore draws.
 ///
-/// Four keys, written by the launcher's settings panel like every other setting:
+/// Five keys, written by the launcher's settings panel like every other setting:
 /// <c>ray_tracing</c> (off, path), <c>rt_denoiser</c> (standard, temporal, off),
-/// <c>rt_upscaler</c> (fsr3, off) and <c>rt_render_scale</c> (33..100 percent). They are separate
+/// <c>rt_upscaler</c> (fsr3, off), <c>rt_render_scale</c> (33..100 percent) and
+/// <c>rt_shade_fill</c> (true, false; see <see cref="ShadeFillReachMetres"/>). They are separate
 /// from the raster upscaler keys on purpose: path tracing costs far more per pixel, so a player who
 /// runs raster at 100% wants about 67% traced, and switching one must not undo the other.
 ///
@@ -32,6 +33,37 @@ public static class Engine_RayTracing
 	public const string DenoiserKey = "rt_denoiser";
 	public const string UpscalerKey = "rt_upscaler";
 	public const string ScaleKey = "rt_render_scale";
+	public const string ShadeFillKey = "rt_shade_fill";
+
+	/// <summary>
+	/// THE GAME'S FILL LIGHT WHILE TRACING. The Modern look lights shade with one ambient colour
+	/// (<c>Engine_LevelLighting.ConfigureEnvironment</c>: the original's baked sky fill, handed to
+	/// Godot's ambient light with the source Color). The rasterizer adds it to every surface, under
+	/// trees and in alleys too. The path tracer left to itself traces the sky dome instead, which is
+	/// several times brighter and bluer in the open and does not reach under a canopy at all.
+	///
+	/// With the shade fill on, the engine's bounce rays take the environment's ambient light in place
+	/// of the sky (<c>rendering/pathtracing/use_environment_ambient_light</c>), and only surfaces
+	/// within this many metres shade it (<c>rendering/pathtracing/ambient_light_reach</c>): fully up
+	/// to half the distance, fading out up to the whole. Contact shadows and corners stay; a canopy
+	/// ten metres up no longer turns the ground under it black. Mirrors and water keep the real sky.
+	///
+	/// The third engine setting (<c>rendering/pathtracing/use_material_ambient_occlusion</c>) makes
+	/// the materials' <c>AO</c> and <c>AO_LIGHT_AFFECT</c> count while tracing as they do without:
+	/// the rasterizer multiplies the fill by the material's occlusion (about a quarter of it in
+	/// grass) and the sun by a share of it, and the tracer ignored both, so its fill and its sunlit
+	/// ground came out brighter than the game's.
+	/// </summary>
+	public const float ShadeFillReachMetres = 1.0f;
+
+	/// <summary>The engine's three project settings for the shade fill. Engines without them are left alone.</summary>
+	public const string EngineAmbientSetting = "rendering/pathtracing/use_environment_ambient_light";
+	public const string EngineReachSetting = "rendering/pathtracing/ambient_light_reach";
+	public const string EngineMaterialOcclusionSetting = "rendering/pathtracing/use_material_ambient_occlusion";
+
+	/// <summary>What the three engine settings are set to. Pure. Off and zero are the engine's own defaults.</summary>
+	public static (bool UseAmbient, float Reach, bool MaterialOcclusion) ShadeFillValues(bool traces, bool shadeFill) =>
+		traces && shadeFill ? (true, ShadeFillReachMetres, true) : (false, 0f, false);
 
 	public const string ModeOff = "off";
 	public const string ModePath = "path";
@@ -50,7 +82,7 @@ public static class Engine_RayTracing
 	public const int ScalingFsr3 = 7;
 
 	/// <summary>Every key of the menu, for change filters.</summary>
-	public static readonly string[] Keys = { ModeKey, DenoiserKey, UpscalerKey, ScaleKey };
+	public static readonly string[] Keys = { ModeKey, DenoiserKey, UpscalerKey, ScaleKey, ShadeFillKey };
 
 	public static bool IsKey(string key) =>
 		Array.Exists(Keys, k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
@@ -90,8 +122,8 @@ public static class Engine_RayTracing
 		public bool CanRunNow => State == Support.Supported;
 	}
 
-	/// <summary>The four keys as the config file states them, normalised.</summary>
-	public readonly record struct Settings(bool PathTracing, string Denoiser, string Upscaler, int ScalePercent)
+	/// <summary>The keys as the config file states them, normalised.</summary>
+	public readonly record struct Settings(bool PathTracing, string Denoiser, string Upscaler, int ScalePercent, bool ShadeFill = true)
 	{
 		public static Settings FromValues(IReadOnlyDictionary<string, string> values)
 		{
@@ -103,12 +135,13 @@ public static class Engine_RayTracing
 				mode == ModePath,
 				denoiser is "temporal" or "off" ? denoiser : "standard",
 				upscaler == "off" ? "off" : "fsr3",
-				Math.Clamp(Engine_RefiiConfig.Int(values, ScaleKey, DefaultScalePercent), MinScalePercent, MaxScalePercent));
+				Math.Clamp(Engine_RefiiConfig.Int(values, ScaleKey, DefaultScalePercent), MinScalePercent, MaxScalePercent),
+				Engine_RefiiConfig.Bool(values, ShadeFillKey, true));
 		}
 	}
 
 	/// <summary>What the window draws: the engine values to write, or raster and why.</summary>
-	public readonly record struct Effective(bool PathTracing, int Denoiser, int ScalingMode, float Scale, string WhyNot)
+	public readonly record struct Effective(bool PathTracing, int Denoiser, int ScalingMode, float Scale, string WhyNot, bool ShadeFill = false)
 	{
 		public static readonly Effective Raster = new(false, DenoiserNone, ScalingBilinear, 1f, string.Empty);
 	}
@@ -149,7 +182,8 @@ public static class Engine_RayTracing
 			denoiser,
 			temporalScaler ? ScalingFsr3 : ScalingBilinear,
 			settings.ScalePercent / 100f,
-			string.Empty);
+			string.Empty,
+			settings.ShadeFill);
 	}
 
 	/// <summary>Under the traced picture's upscaler and scale while ray tracing is off: where the ordinary ones are.</summary>
@@ -662,6 +696,34 @@ public static class Engine_RayTracing
 
 		environment.Set("pathtracing_enabled", traces);
 		_tracesNow = traces;
+		ApplyShadeFill(traces, want.ShadeFill);
+	}
+
+	/// <summary>Writes the engine's three shade fill settings; they are read by the renderer every frame.</summary>
+	private static void ApplyShadeFill(bool traces, bool shadeFill)
+	{
+		if (!ProjectSettings.HasSetting(EngineAmbientSetting) || !ProjectSettings.HasSetting(EngineReachSetting) ||
+			!ProjectSettings.HasSetting(EngineMaterialOcclusionSetting))
+		{
+			// An engine build from before the shade fill: the picture is traced as it was.
+			return;
+		}
+
+		(bool useAmbient, float reach, bool materialOcclusion) = ShadeFillValues(traces, shadeFill);
+		if (ProjectSettings.GetSetting(EngineMaterialOcclusionSetting).AsBool() != materialOcclusion)
+		{
+			ProjectSettings.SetSetting(EngineMaterialOcclusionSetting, materialOcclusion);
+		}
+
+		if (ProjectSettings.GetSetting(EngineAmbientSetting).AsBool() != useAmbient)
+		{
+			ProjectSettings.SetSetting(EngineAmbientSetting, useAmbient);
+		}
+
+		if (ProjectSettings.GetSetting(EngineReachSetting).AsSingle() != reach)
+		{
+			ProjectSettings.SetSetting(EngineReachSetting, reach);
+		}
 	}
 
 	private static void UpdatePreparing()
