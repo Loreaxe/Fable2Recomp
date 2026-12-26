@@ -152,6 +152,7 @@ set(REFIII_HOOK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/save_writer_player.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/save_temporary_hero.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/modal_box_rule.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_extras_rule.h
     # The gameplay seams mods hear: deaths, health, gold, renown, guild seals, abilities, the treasury,
     # quests, fast travel, the kingdom's decisions and the level edges, raised from the next tick.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mod_events_hooks.cpp

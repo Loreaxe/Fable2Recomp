@@ -2,7 +2,7 @@
 // the quicksave, the safety toggle and the world map from the world (`pc-extra:quicksave:<p>`,
 // `pc-extra:safety:<p>`, `pc-extra:worldmap:1`).
 //
-// Both run the 360 guest's own functions, through the game VM's natives, on the VM's thread.
+// All three run the 360 guest's own functions, through the game VM's natives, on the VM's thread.
 //
 // QUICKSAVE. The PC's input receiver takes action 92 (`cmp dword ptr [esi],5Ch`, PC 0xB9BFE4) to
 // sub_B9AEB0, which asks IsAbleToSaveGameManually(mgr, the player's hero) and then calls
@@ -40,6 +40,9 @@
 // switch goes to the OTHER component, which from there is the world, and the hub's map table is
 // the game's own way (GameComponentSwitchManager.IsGUIActive, the current component's slot 6).
 // Player one's only: the native opens the map for the local hero.
+// It opens only where the game itself would let the player into the Sanctuary, and not in an
+// online game: the native makes neither test, START does. The guards, their order and the reads
+// behind them are in pc_extras_rule.h, with the levers' Lua.
 //
 // THE LITE PAUSE (the PC's P) has no lever here. The PC function behind the key (PC sub_6AE7D0,
 // a message box named `PauseLite` with `GUI_SCREEN_PAUSE_LITE_GAME_PAUSED`) is in neither 360
@@ -49,67 +52,51 @@
 // names a box.
 
 #include <cstdint>
-#include <cstring>
 #include <string>
+#include <string_view>
 
 #include <rex/logging.h>
 #include <rex/ppc.h>
 
 #include "box_answers.h"
 #include "mod_lua.h"
-
-namespace {
-
-/// The player's hero as the game's own scripts name it: the mod core's handle when it is loaded,
-/// else the local hero for player one.
-constexpr const char kHero[] =
-    "local h = nil "
-    "if Refii and Refii.entity and Refii.player_hero then h = Refii.entity(Refii.player_hero(p)) end "
-    "if h == nil and p == 1 and GetLocalHero then h = GetLocalHero() end "
-    "if h == nil then return end ";
-
-constexpr const char kQuickSave[] =
-    "if IsAbleToSaveGameManually(h) then AutoSaveGame(false, true) end";
-
-constexpr const char kWorldMap[] =
-    "if not GameComponentSwitchManager.IsGUIActive() then GUI.ToggleWorldMap(true, true) end";
-
-constexpr const char kSafety[] =
-    "if Player.IsAvailable(h) then Player.SetSafetyMode(h, not Player.IsSafetyModeEnabled(h)) end";
-
-}  // namespace
+#include "pc_extras_rule.h"
 
 namespace refii::fable3 {
 
 bool AnswerPcExtra(PPCContext& ctx, uint8_t* base, const char* action) {
-  const char* rest = action + sizeof(kPcExtraAction) - 1u;
-  const char* colon = std::strchr(rest, ':');
-  if (colon == nullptr || (colon[1] != '1' && colon[1] != '2') || colon[2] != '\0') {
+  const PcExtraAsk ask = ParsePcExtra(action + sizeof(kPcExtraAction) - 1u);
+  if (ask.player == 0) {
     REXLOG_WARN("[fable3-pc-extras] '{}' names no player; dropped", action);
     return false;
   }
-  const std::string verb(rest, static_cast<size_t>(colon - rest));
-  const bool world_map = verb == "worldmap";
-  const char* body = verb == "quicksave" ? kQuickSave : verb == "safety" ? kSafety : world_map ? kWorldMap : nullptr;
-  if (body == nullptr) {
+  if (ask.extra == PcExtra::kNone) {
     REXLOG_WARN("[fable3-pc-extras] '{}' is no extra; dropped", action);
     return false;
   }
-  if (world_map && colon[1] != '1') {
-    REXLOG_INFO("[fable3-pc-extras] worldmap asked by player {}: refused, the map opens for player one's hero", colon[1]);
-    return false;
+  const bool world_map = ask.extra == PcExtra::kWorldMap;
+  if (world_map) {
+    switch (WorldMapLeverFor(ask.player, EnteredWorldMap() != 0u)) {
+      case WorldMapLever::kNotPlayerOne:
+        REXLOG_INFO("[fable3-pc-extras] worldmap asked by player {}: refused, the map opens for player one's hero",
+                    ask.player);
+        return false;
+      case WorldMapLever::kMapEntered:
+        REXLOG_INFO("[fable3-pc-extras] worldmap asked with a world map entered: refused, the toggle would only pop its mode");
+        return false;
+      case WorldMapLever::kRuns:
+        break;
+    }
   }
-  if (world_map && EnteredWorldMap() != 0u) {
-    REXLOG_INFO("[fable3-pc-extras] worldmap asked with a world map entered: refused, the toggle would only pop its mode");
-    return false;
-  }
-  const std::string chunk = std::string("local p = ") + colon[1] + " " + kHero + body;
   std::string error;
-  const bool ran = modlua::Run(ctx, base, chunk, "=refii/pc_extras", &error);
+  const bool ran = modlua::Run(ctx, base, PcExtraChunk(ask.extra, ask.player), "=refii/pc_extras", &error);
   if (ran) {
-    REXLOG_INFO("[fable3-pc-extras] {} ran for player {}", verb, colon[1]);
+    REXLOG_INFO("[fable3-pc-extras] {} ran for player {}{}", ask.verb, ask.player,
+                world_map ? ": the game's own open was called" : "");
+  } else if (world_map && !WorldMapRefusalIn(error).empty()) {
+    REXLOG_INFO("[fable3-pc-extras] worldmap for player {} refused: {}", ask.player, WorldMapRefusalIn(error));
   } else {
-    REXLOG_WARN("[fable3-pc-extras] {} for player {} did not run: {}", verb, colon[1], error);
+    REXLOG_WARN("[fable3-pc-extras] {} for player {} did not run: {}", ask.verb, ask.player, error);
   }
   return ran;
 }
