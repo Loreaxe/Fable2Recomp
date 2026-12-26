@@ -101,7 +101,8 @@ inline constexpr char kWorldMapCloseAction[] = "world-map:close:";
 bool AnswerWorldMapClose(PPCContext& ctx, uint8_t* base, const char* action);
 
 /// `pc-extra:quicksave:<p>` / `pc-extra:safety:<p>` — the PC build's quicksave and safety toggle
-/// for local player p, run on the guest's own functions (pc_extras.cpp).
+/// for local player p, run on the guest's own functions (pc_extras.cpp). `pc-extra:worldmap:1` — the
+/// world map opened from the world for player one, refused while a map is entered.
 inline constexpr char kPcExtraAction[] = "pc-extra:";
 bool AnswerPcExtra(PPCContext& ctx, uint8_t* base, const char* action);
 

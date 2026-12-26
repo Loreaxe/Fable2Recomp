@@ -80,4 +80,60 @@ public class Fable3PcExtrasTests
 
 		AssertThat(bindable.ToArray()).IsEqual(new[] { "quick_save", "safety_mode", Fable3LitePause.Action });
 	}
+
+	/// <summary>
+	/// The PC's M opens the world map from the world: one key, in play only (so never with a map up),
+	/// posting player one's action; it takes no pad chord, and no other key of the table defaults to M.
+	/// </summary>
+	[TestCase]
+	public void TheWorldMapKeyIsMInPlayOnly()
+	{
+		AssertThat(Fable3PcExtras.WorldMap).IsEqual("pc-extra:worldmap:1");
+		GameInput.KeyAction? map = null;
+		foreach (GameInput.KeyAction action in new Fable3Input().KeyActions)
+		{
+			if (action.Name == "world_map")
+			{
+				map = action;
+				continue;
+			}
+
+			foreach (string key in action.Defaults.Split(','))
+			{
+				AssertThat(key).IsNotEqual("M");
+			}
+		}
+
+		AssertThat(map.HasValue).IsTrue();
+		AssertThat(map!.Value.Defaults).IsEqual("M");
+		AssertThat(map.Value.Press).IsEqual(GameInput.KeyPress.HostAction);
+		AssertThat(map.Value.When).IsEqual(GameInput.KeyContext.Play);
+		AssertThat(map.Value.HostAction).IsEqual(Fable3PcExtras.WorldMap);
+		AssertThat(map.Value.PadBindable).IsFalse();
+		AssertThat(Refii.Text.Engine_OwnWords.Find("REFII_CONTROLS_KEY_WORLD_MAP")).IsNotNull();
+	}
+
+	/// <summary>
+	/// The guest side of the world map key (pc_extras.cpp): the guest's own open, made only in the
+	/// world, for player one, and never with a map entered — on an open map the native only pops
+	/// the map's mode and strands its scene.
+	/// </summary>
+	[TestCase]
+	public void TheWorldMapLeverOnlyOpensAndNeverTogglesAnOpenMap()
+	{
+		string source = System.IO.File.ReadAllText(System.IO.Path.Combine(
+			RepoSourceHelper.RepoRoot, "Fable3", "src", "hooks", "src", "pc_extras.cpp"));
+		AssertThat(source).Contains(
+			"\"if not GameComponentSwitchManager.IsGUIActive() then GUI.ToggleWorldMap(true, true) end\"");
+		AssertThat(source).Contains("verb == \"worldmap\"");
+		int refusedPlayer = source.IndexOf("world_map && colon[1] != '1'", System.StringComparison.Ordinal);
+		int refusedOpen = source.IndexOf("world_map && EnteredWorldMap() != 0u", System.StringComparison.Ordinal);
+		int run = source.IndexOf("modlua::Run(", System.StringComparison.Ordinal);
+		AssertThat(refusedPlayer).IsGreater(0);
+		AssertThat(refusedOpen).IsGreater(refusedPlayer);
+		AssertThat(run).IsGreater(refusedOpen);
+		// The toggle is called from one place only, and never with any other arguments.
+		AssertThat(source.Split("GUI.ToggleWorldMap(").Length - 1).IsEqual(
+			source.Split("GUI.ToggleWorldMap(true, true)").Length - 1);
+	}
 }

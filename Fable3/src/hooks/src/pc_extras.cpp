@@ -1,5 +1,6 @@
-// refii - two functions the Fable III PC build puts on keys and the 360 scheme does not bind:
-// the quicksave and the safety toggle (`pc-extra:quicksave:<p>`, `pc-extra:safety:<p>`).
+// refii - three functions the Fable III PC build puts on keys and the 360 scheme does not bind:
+// the quicksave, the safety toggle and the world map from the world (`pc-extra:quicksave:<p>`,
+// `pc-extra:safety:<p>`, `pc-extra:worldmap:1`).
 //
 // Both run the 360 guest's own functions, through the game VM's natives, on the VM's thread.
 //
@@ -23,6 +24,22 @@
 // no change when equal, `stb r4,0x19(r3)`), IsSafetyModeEnabled TU3 0x823CBB28 / disc 0x823A9720
 // (`lbz r3,0x19(r3)`), P the hero's player component. Lua: `Player.SetSafetyMode(entity, on)`
 // (registered TU3 0x824365EC / disc 0x82418634) and `Player.IsSafetyModeEnabled(entity)`.
+//
+// WORLD MAP. The PC's M (`OpenWorldMap`) opens the map from the world. The 360 guests hold that
+// path and their own scripts take it: `GUI.ToggleWorldMap(true, true)`, made by the map's pickers
+// when no map is active (worldmap/worldmap.lua, OpenBuildingSelector and the wedding picker). The
+// native (TU3 0x8254D088 / disc 0x8251D298; r3 the first argument, r4 the second) with the second
+// argument set switches to the Sanctuary's component with reason 10 for the local hero (`li r4,10`
+// / `bl SwitchToNextComponent` 0x8254D140..0x8254D144 / 0x8251D350..0x8251D354), where the map is
+// opened on arrival, and stores the first as the map's exit-directly byte (`stb r28,0x81(r11)`
+// 0x8254D1D0 / `stb r28,0x7D(r11)` 0x8251D3E0), so its close comes back to the world.
+// It is an OPEN only. The native is a toggle whose other half, with the map's mode (id 12) on top,
+// is a bare pop that leaves the map's scene presented with nothing able to reach it (0x8254D0F0..
+// 0x8254D100 / 0x8251D300..0x8251D310; world_map_close.cpp): so with a map entered the lever
+// refuses, and the close stays `world-map:close:<p>`. In the Sanctuary it does nothing either: the
+// switch goes to the OTHER component, which from there is the world, and the hub's map table is
+// the game's own way (GameComponentSwitchManager.IsGUIActive, the current component's slot 6).
+// Player one's only: the native opens the map for the local hero.
 //
 // THE LITE PAUSE (the PC's P) has no lever here. The PC function behind the key (PC sub_6AE7D0,
 // a message box named `PauseLite` with `GUI_SCREEN_PAUSE_LITE_GAME_PAUSED`) is in neither 360
@@ -54,6 +71,9 @@ constexpr const char kHero[] =
 constexpr const char kQuickSave[] =
     "if IsAbleToSaveGameManually(h) then AutoSaveGame(false, true) end";
 
+constexpr const char kWorldMap[] =
+    "if not GameComponentSwitchManager.IsGUIActive() then GUI.ToggleWorldMap(true, true) end";
+
 constexpr const char kSafety[] =
     "if Player.IsAvailable(h) then Player.SetSafetyMode(h, not Player.IsSafetyModeEnabled(h)) end";
 
@@ -69,9 +89,18 @@ bool AnswerPcExtra(PPCContext& ctx, uint8_t* base, const char* action) {
     return false;
   }
   const std::string verb(rest, static_cast<size_t>(colon - rest));
-  const char* body = verb == "quicksave" ? kQuickSave : verb == "safety" ? kSafety : nullptr;
+  const bool world_map = verb == "worldmap";
+  const char* body = verb == "quicksave" ? kQuickSave : verb == "safety" ? kSafety : world_map ? kWorldMap : nullptr;
   if (body == nullptr) {
     REXLOG_WARN("[fable3-pc-extras] '{}' is no extra; dropped", action);
+    return false;
+  }
+  if (world_map && colon[1] != '1') {
+    REXLOG_INFO("[fable3-pc-extras] worldmap asked by player {}: refused, the map opens for player one's hero", colon[1]);
+    return false;
+  }
+  if (world_map && EnteredWorldMap() != 0u) {
+    REXLOG_INFO("[fable3-pc-extras] worldmap asked with a world map entered: refused, the toggle would only pop its mode");
     return false;
   }
   const std::string chunk = std::string("local p = ") + colon[1] + " " + kHero + body;

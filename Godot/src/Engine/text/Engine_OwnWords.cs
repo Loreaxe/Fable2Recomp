@@ -1573,6 +1573,8 @@ public static class Engine_OwnWords
 		.Add("REFII_CONTROLS_KEY_SAFETY_MODE", "Safety mode", "Mode sécurité", "Sicherheitsmodus", "Modalità sicura",
 			"Modo seguro", "Безопасный режим", "Tryb bezpieczny", "Bezpečný režim", "Biztonsági mód", "セーフティモード",
 			"안전 모드", "安全模式")
+		.Add("REFII_CONTROLS_KEY_WORLD_MAP", "World map", "Carte du monde", "Weltkarte", "Mappa del mondo", "Mapa del mundo",
+			"Карта мира", "Mapa świata", "Mapa světa", "Világtérkép", "ワールドマップ", "세계 지도", "世界地圖")
 		.Add("REFII_CONTROLS_KEY_LITE_PAUSE", "Lite pause", "Pause légère", "Leichte Pause", "Pausa leggera", "Pausa ligera",
 			"Лёгкая пауза", "Lekka pauza", "Lehká pauza", "Könnyű szünet", "簡易ポーズ", "간이 일시 정지", "簡易暫停")
 		.Add("REFII_CONTROLS_KEY_SHORTCUT_UP", "Shortcut up", "Raccourci haut", "Schnellzugriff oben", "Scorciatoia su",

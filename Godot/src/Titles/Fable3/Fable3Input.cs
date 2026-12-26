@@ -267,6 +267,10 @@ public sealed class Fable3Input : GameTitleInput
 		new("safety_mode", "G", "Turn the safety on or off: with it on, your attacks cannot hurt the innocent.")
 			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.Safety(Fable3ActingPlayer.One), When = KeyContext.Play,
 				PadBindable = true, HostActionFor = Fable3PcExtras.Safety },
+		// The PC's `OpenWorldMap` (M): the map from the world, by the guest's own GUI.ToggleWorldMap(true, true)
+		// (pc_extras.cpp). In play only, so never with a map up: on an open map the native is a bare pop.
+		new("world_map", "M", "Open the world map from the world. Close it with Escape.")
+			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.WorldMap, When = KeyContext.Play },
 		// The PC's `LiteMenuPause` (P): the host stops stepping the simulation (Fable3LitePause reads it).
 		new(Fable3LitePause.Action, "P", "Pause the game where it stands (not online). Press again to go on.")
 			{ Press = KeyPress.None, PadBindable = true },
