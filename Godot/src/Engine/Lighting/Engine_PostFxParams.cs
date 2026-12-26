@@ -450,6 +450,57 @@ public static class Engine_PostFxParams
     public static bool IsBinaryPatchedForScRgbWcg => DetectedPatchedScRgbBlit.Value;
 
     /// <summary>
+    /// Our own engine's switch for the same thing (its commit of patch <c>0018</c>): with it on, the last
+    /// copy to an HDR screen keeps negative linear scRGB channels instead of clipping them at 0. The
+    /// engine reads it each frame. An official Godot has no such setting.
+    /// </summary>
+    public const string EngineWideGamutSetting = "rendering/viewport/hdr_output_wide_gamut";
+
+    private static readonly Lazy<bool> DetectedEngineWideGamutSwitch = new(() =>
+    {
+        if (Refii.Core.Engine_AppRoot.IsTestHost)
+        {
+            return false;
+        }
+
+        // Not in the editor: a value set there could be saved into project.godot.
+        try { return !Engine.IsEditorHint() && ProjectSettings.HasSetting(EngineWideGamutSetting); } catch { return false; }
+    });
+
+    /// <summary>True when the running engine has <see cref="EngineWideGamutSetting"/>.</summary>
+    public static bool EngineHasWideGamutSwitch => DetectedEngineWideGamutSwitch.Value;
+
+    /// <summary>
+    /// What <c>hdr_wcg_scrgb</c> comes to. <c>auto</c> is on where the screen copy can keep negative channels:
+    /// an engine with the switch, or an executable whose <c>blit.glsl</c> was patched. Pure.
+    /// </summary>
+    public static bool ResolveWcgScRgb(string mode, bool engineSwitch, bool binaryPatched) => mode switch
+    {
+        "true" => true,
+        "false" => false,
+        _ => engineSwitch || binaryPatched,
+    };
+
+    private static bool? _engineWideGamutApplied;
+
+    /// <summary>
+    /// Sets the engine's switch to what <c>hdr_wcg_scrgb</c> came to, only when it changed and only on an
+    /// engine that has it. Without this our own engine clips at 0 like an official one, while the
+    /// composite still sends negative channels.
+    /// </summary>
+    private static void ApplyEngineWideGamut(bool wanted)
+    {
+        if (!EngineHasWideGamutSwitch || _engineWideGamutApplied == wanted)
+        {
+            return;
+        }
+
+        _engineWideGamutApplied = wanted;
+        ProjectSettings.SetSetting(EngineWideGamutSetting, wanted);
+        GD.Print($"[game] hdr: engine wide gamut output {(wanted ? "on" : "off")}");
+    }
+
+    /// <summary>
     /// Normalized configured mode for <c>hdr_wcg_scrgb</c>: <c>"auto"</c>, <c>"true"</c>, or <c>"false"</c>.
     /// </summary>
     public static string HdrWcgScRgbMode
@@ -464,20 +515,24 @@ public static class Engine_PostFxParams
 
     /// <summary>
     /// Whether linear scRGB output may emit negative channel values for Display-P3 / Rec.2020 wide gamut
-    /// (<c>hdr_wcg_scrgb</c>, default <c>"auto"</c>: automatically enabled on patched exported builds and
-    /// <c>0018</c>-patched builds, and safely disabled on unpatched stock Godot binaries).
+    /// (<c>hdr_wcg_scrgb</c>, default <c>"auto"</c>: automatically enabled on our own engine from the release
+    /// with <see cref="EngineWideGamutSetting"/> on, on patched exported builds and <c>0018</c>-patched
+    /// builds, and safely disabled on unpatched stock Godot binaries). Resolving it also sets our engine's switch.
     /// </summary>
     public static bool HdrWcgScRgb
     {
         get
         {
             CheckGeneration();
-            _hdrWcgScRgb ??= HdrWcgScRgbMode switch
+            if (_hdrWcgScRgb is null)
             {
-                "true" => true,
-                "false" => false,
-                _ => IsBinaryPatchedForScRgbWcg,
-            };
+                string mode = HdrWcgScRgbMode;
+                bool resolved = ResolveWcgScRgb(mode, EngineHasWideGamutSwitch,
+                    mode == "auto" && !EngineHasWideGamutSwitch && IsBinaryPatchedForScRgbWcg);
+                ApplyEngineWideGamut(resolved);
+                _hdrWcgScRgb = resolved;
+            }
+
             return _hdrWcgScRgb.Value;
         }
         set

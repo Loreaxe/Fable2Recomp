@@ -67,6 +67,30 @@ public sealed class PostFxParamsScRgbTests
         }
     }
 
+    /// <summary>
+    /// <c>auto</c> is on where the screen copy keeps negative channels: our own engine's switch, or a patched
+    /// executable. <c>true</c> and <c>false</c> are the player's word either way.
+    /// </summary>
+    [TestCase]
+    public void ResolveWcgScRgb_AutoFollowsTheEngineSwitchOrThePatchedBinary()
+    {
+        AssertThat(Engine_PostFxParams.ResolveWcgScRgb("auto", engineSwitch: false, binaryPatched: false)).IsFalse();
+        AssertThat(Engine_PostFxParams.ResolveWcgScRgb("auto", engineSwitch: true, binaryPatched: false)).IsTrue();
+        AssertThat(Engine_PostFxParams.ResolveWcgScRgb("auto", engineSwitch: false, binaryPatched: true)).IsTrue();
+        foreach (bool engineSwitch in new[] { false, true })
+        {
+            foreach (bool binaryPatched in new[] { false, true })
+            {
+                AssertThat(Engine_PostFxParams.ResolveWcgScRgb("true", engineSwitch, binaryPatched)).IsTrue();
+                AssertThat(Engine_PostFxParams.ResolveWcgScRgb("false", engineSwitch, binaryPatched)).IsFalse();
+            }
+        }
+
+        // The engine's name for it (servers/rendering/rendering_server.cpp in our Godot), and no engine in a plain test.
+        AssertThat(Engine_PostFxParams.EngineWideGamutSetting).IsEqual("rendering/viewport/hdr_output_wide_gamut");
+        AssertThat(Engine_PostFxParams.EngineHasWideGamutSwitch).IsFalse();
+    }
+
     [TestCase]
     public void HdrWcgScRgb_ResolvesAutoTrueAndFalseModesCleanly()
     {

@@ -209,7 +209,8 @@ public static class GodotExportCommand
             case ScRgbBlitPatchStatus.TargetNotFound:
                 Console.WriteLine(
                     $"[export-cache] WARNING: blit.glsl scRGB clamp signature not found in '{exportedExeName}'; " +
-                    "continuing unpatched (hdr_wcg_scrgb=auto will remain off).");
+                    "continuing unpatched. Our own engine with the rendering/viewport/hdr_output_wide_gamut " +
+                    "setting needs no patch; on any other engine hdr_wcg_scrgb=auto will remain off.");
                 break;
         }
 
