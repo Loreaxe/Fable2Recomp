@@ -1,4 +1,5 @@
 #include "shader/shader_sbk_pipeline.h"
+#include "shader/refii_shader_build.h"
 #include "shader/refii_shader_xenos_translator.h"
 
 #include "shader/sha256.h"
@@ -1534,6 +1535,7 @@ bool TranslateShaderBlobWithXenos(const TranslateBlobRecord& blob,
                                  bool* timed_out,
                                  std::string* note,
                                  std::string* memexport,
+                                 refii::shader::XenosTranslationNotes* notes,
                                  std::string* error) {
     if (timed_out != nullptr) {
         *timed_out = false;
@@ -1571,7 +1573,8 @@ bool TranslateShaderBlobWithXenos(const TranslateBlobRecord& blob,
         &translate_error,
         &memexport_stats,
         tess_output_path,
-        title);
+        title,
+        notes);
     if (memexport != nullptr) {
         *memexport = refii::shader::DescribeXenosMemoryExportStats(memexport_stats);
     }
@@ -1743,7 +1746,7 @@ bool ContainsLowered(std::string_view lowered_text, std::string_view lowered_pat
 std::string DeriveFailureClass(std::string_view status,
                                std::string_view note,
                                const std::filesystem::path& stderr_path) {
-    if (status == "ok") {
+    if (status == "ok" || status == "stub") {
         return "none";
     }
     if (status == "backend_missing") {
@@ -2274,7 +2277,10 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
     for (const TranslateBlobRecord& blob : blobs) {
         bank_output_stems.insert(BuildBankOutputStem(blob.bank_name));
     }
+    const std::filesystem::path revision_path =
+        active_summary->translate_out_dir / REFII_SHADER_TRANSLATOR_REVISION_FILE;
     try {
+        std::filesystem::remove(revision_path);
         for (const std::string& target : targets) {
             const std::string target_stem = BuildCompileTargetOutputStem(target);
             for (const std::string& bank_stem : bank_output_stems) {
@@ -2298,6 +2304,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
         std::string status;
         std::string note;
         std::string memexport;
+        std::string dropped;
         int exit_code = 0;
         bool timed_out = false;
         std::filesystem::path output_path;
@@ -2310,14 +2317,16 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
     std::unordered_map<std::string, CachedTranslateResult> dedupe_cache;
 
     std::ostringstream report;
-    // memexport is appended last so existing positional readers keep working.
+    // memexport and dropped are appended last so existing positional readers keep working.
     // "none" = the translator did not report; "streams=0" = no Xenos memory
     // export in this blob; "streams=N,eM=0xNN[,...]" = this shader writes to
     // memory, not just to the render target.
+    // status "stub" = an empty stage stands in for a shader the target cannot carry; the note
+    // says why. dropped = the instructions the output leaves out, "none" when it has them all.
     report << "bank\tblob_index\ttarget\tstage\tname\tinput_path\toutput_path\tstatus\texit_code\t"
               "note\thlsl_path\tfailure_class\tstderr_path\t"
               "dedupe_key\tdedupe_origin_bank\tdedupe_origin_blob_index\tdedupe_mode\t"
-              "memexport\n";
+              "memexport\tdropped\n";
 
     for (const TranslateBlobRecord& blob : blobs) {
         for (const std::string& target : targets) {
@@ -2360,6 +2369,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
             std::string status;
             std::string note;
             std::string memexport = "none";
+            std::string dropped = "none";
             int exit_code = 0;
             bool timed_out = false;
             std::string dedupe_origin_bank = blob.bank_name;
@@ -2382,6 +2392,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                         status = cached->second.status;
                         note = cached->second.note;
                         memexport = cached->second.memexport;
+                        dropped = cached->second.dropped;
                         exit_code = cached->second.exit_code;
                         timed_out = cached->second.timed_out;
                         dedupe_origin_bank = cached->second.origin_bank;
@@ -2421,6 +2432,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                         (void)WriteTextFile(
                             crash_breadcrumb_path, breadcrumb.str(), &breadcrumb_error);
                     }
+                    XenosTranslationNotes notes;
                     const bool translated = TranslateShaderBlobWithXenos(
                         blob,
                         title_folder,
@@ -2433,13 +2445,20 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                         &timed_out,
                         &note,
                         &memexport,
+                        &notes,
                         &run_error);
                     if (!translated) {
                         status = "failed";
                         note = run_error.empty() ? "translator_launch_failed" : run_error;
+                    } else if (notes.stub) {
+                        status = "stub";
+                        note = "writes to memory, which a Godot shader cannot do";
                     } else {
                         status = "ok";
                         note = "ok";
+                    }
+                    if (notes.dropped_instructions != 0) {
+                        dropped = notes.dropped_names;
                     }
                     {
                         std::ostringstream breadcrumb;
@@ -2467,7 +2486,8 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                         status = "timeout";
                         note = "translator_timeout";
                     }
-                    if (status == "ok" && !std::filesystem::exists(output_path)) {
+                    if ((status == "ok" || status == "stub") &&
+                        !std::filesystem::exists(output_path)) {
                         status = "failed";
                         note = "translator_did_not_write_output";
                     }
@@ -2482,6 +2502,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                         cache_entry.status = status;
                         cache_entry.note = note;
                         cache_entry.memexport = memexport;
+                        cache_entry.dropped = dropped;
                         cache_entry.exit_code = exit_code;
                         cache_entry.timed_out = timed_out;
                         cache_entry.output_path = output_path;
@@ -2497,12 +2518,20 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
 
             if (status == "ok") {
                 ++active_summary->succeeded;
+            } else if (status == "stub") {
+                ++active_summary->stubs;
             } else if (status == "timeout") {
                 ++active_summary->timed_out;
             } else if (status == "backend_missing") {
                 ++active_summary->backend_missing;
             } else {
                 ++active_summary->failed;
+            }
+
+            if (dropped != "none") {
+                active_summary->warnings.push_back(
+                    blob.input_path.stem().string() + " (" + target +
+                    "): not translated: " + dropped);
             }
 
             ++completed_items;
@@ -2527,6 +2556,7 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
                    << '\t' << dedupe_origin_blob_index
                    << '\t' << EscapeTsv(dedupe_mode)
                    << '\t' << EscapeTsv(memexport)
+                   << '\t' << EscapeTsv(dropped)
                    << '\n';
         }
     }
@@ -2542,11 +2572,19 @@ bool TranslateExtractedShaderSbk(const ShaderSbkTranslateOptions& options,
         breadcrumb << "phase\tcompile_complete\n"
                    << "total_items\t" << total_items << '\n'
                    << "succeeded\t" << active_summary->succeeded << '\n'
+                   << "stubs\t" << active_summary->stubs << '\n'
                    << "failed\t" << active_summary->failed << '\n'
                    << "timed_out\t" << active_summary->timed_out << '\n'
                    << "report_path\t" << active_summary->report_path.generic_string() << '\n';
         std::string breadcrumb_error;
         (void)WriteTextFile(crash_breadcrumb_path, breadcrumb.str(), &breadcrumb_error);
+    }
+
+    if (active_summary->failed == 0 && active_summary->timed_out == 0 &&
+        active_summary->backend_missing == 0 &&
+        !WriteTextFile(revision_path, std::to_string(REFII_SHADER_TRANSLATOR_REVISION) + "\n",
+                       error)) {
+        return false;
     }
 
     if (progress_callback) {
@@ -2690,6 +2728,25 @@ std::string DescribeShaderCoverageSummary(const ShaderSbkCoverageSummary& summar
         }
         stream << summary.per_target[index].target << '='
                << summary.per_target[index].covered << '/' << summary.blob_count;
+        if (summary.per_target[index].stubs != 0) {
+            stream << " (" << summary.per_target[index].stubs << " empty)";
+        }
+    }
+    return stream.str();
+}
+
+std::string DescribeShaderTranslateSummary(const ShaderSbkTranslateSummary& summary) {
+    std::ostringstream stream;
+    stream << summary.succeeded << " of " << summary.attempted << " translated";
+    if (summary.stubs != 0) {
+        stream << ", " << summary.stubs
+               << " left empty (they write to memory, which a Godot shader cannot do)";
+    }
+    if (!summary.warnings.empty()) {
+        stream << ", " << summary.warnings.size() << " with instructions missing";
+    }
+    if (summary.dedupe_aliased != 0) {
+        stream << "; " << summary.dedupe_aliased << " shared with an identical blob";
     }
     return stream.str();
 }
@@ -2828,6 +2885,11 @@ bool VerifyTranslatedShaderCoverage(const ShaderSbkCoverageOptions& options,
             if (entry == report_status.end()) {
                 active_summary->failures.push_back(
                     label + ": no compile-report row for this blob/target pair");
+            } else if (entry->second.status == "stub") {
+                // Accepted, and counted apart: the file is there, the shader is not.
+                if (binary_ok) {
+                    ++target_summary.stubs;
+                }
             } else if (entry->second.status != "ok") {
                 active_summary->failures.push_back(label + ": compile report status=" +
                                                    entry->second.status + " note=" +

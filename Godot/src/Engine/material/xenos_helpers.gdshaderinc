@@ -132,6 +132,36 @@ vec4 xr_tfetchTexcoord(uint swapped, vec4 value, uint index) {
 #define xr_tfetch3D(t, uvw) texture(t, (uvw))
 #define xr_tfetchCube(t, uvw, d) texture(t, (d).dirs[int((uvw).z)])
 
+// The same fetches of a stated mip level (UseComputedLOD=false): `lod` is the level read, `texels`
+// the whole level whose texels the offset counts, the finer of the two a fraction lies between.
+#define xr_tfetch1D_offset_lod(t, coord, offset, lod, texels) textureLod(t, vec2((coord) + (offset) / float(textureSize(t, texels).x), 0.5), lod)
+#define xr_tfetch2D_denorm_lod(t, uv, offset, lod, texels) textureLod(t, ((uv) + (offset)) / vec2(textureSize(t, texels)), lod)
+#define xr_tfetch2D_lod(t, uv, offset, lod, texels) textureLod(t, (uv) + (offset) / vec2(textureSize(t, texels)), lod)
+#define xr_tfetch2D_depth_lod(t, uv, offset, lod, texels) textureLod(t, (uv) + (offset) / vec2(textureSize(t, texels)), lod)
+#define xr_tfetch2D_layer_lod(t, uv, offset, layer, lod, texels) textureLod(t, vec3((uv) + (offset) / vec2(textureSize(t, texels).xy), layer), lod)
+#define xr_tfetch2D_screen_lod(t, uv, offset, lod, texels) (textureLod(t, (uv) + (offset) / vec2(textureSize(t, texels)), lod) * XR_SCREEN_SCALE)
+#define xr_tfetch2D_mirror_lod(t, uv, offset, lod, texels) textureLod(t, xr_mirror_u((uv) + (offset) / vec2(textureSize(t, texels))), lod)
+#define xr_tfetch3D_lod(t, uvw, lod) textureLod(t, (uvw), lod)
+#define xr_tfetchCube_lod(t, uvw, d, lod) textureLod(t, (d).dirs[int((uvw).z)], lod)
+
+// The same fetches with the coordinate's screen gradients taken ahead, for one under a predicate:
+// `texture` has none where the pixels of a quad disagree on the `if` around it.
+#define xr_tfetch1D_offset_grad(t, coord, offset, dx, dy) textureGrad(t, vec2((coord) + (offset) / float(textureSize(t, 0).x), 0.5), vec2(dx, 0.0), vec2(dy, 0.0))
+#define xr_tfetch2D_denorm_grad(t, uv, offset, dx, dy) textureGrad(t, ((uv) + (offset)) / vec2(textureSize(t, 0)), (dx) / vec2(textureSize(t, 0)), (dy) / vec2(textureSize(t, 0)))
+#define xr_tfetch2D_grad(t, uv, offset, dx, dy) textureGrad(t, (uv) + (offset) / vec2(textureSize(t, 0)), dx, dy)
+#define xr_tfetch2D_depth_grad(t, uv, offset, dx, dy) textureGrad(t, (uv) + (offset) / vec2(textureSize(t, 0)), dx, dy)
+#define xr_tfetch3D_grad(t, uvw, dx, dy) textureGrad(t, (uvw), dx, dy)
+#define xr_tfetchCube_grad(t, uvw, d, dx, dy) textureGrad(t, (d).dirs[int((uvw).z)], dx, dy)
+
+int xr_level(int levels, float lod) {
+	return clamp(int(lod), 0, max(levels - 1, 0));
+}
+
+// getGradients: the screen gradients of a coordinate pair, as the instruction lays them out.
+vec4 xr_getGradients(vec2 dx, vec2 dy) {
+	return vec4(dx.x, dy.x, dx.y, dy.y);
+}
+
 vec2 xr_mirror_u(vec2 at) {
 	return vec2(1.0 - at.x, at.y);
 }

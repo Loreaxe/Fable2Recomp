@@ -179,6 +179,10 @@ int FinishTranslateCommand(const refii::shader::ShaderSbkTranslateSummary& summa
                            bool verify_coverage) {
     int exit_code = 0;
 
+    for (const std::string& warning : summary.warnings) {
+        std::cerr << "warning: " << warning << "\n";
+    }
+
     if (summary.failed != 0 || summary.timed_out != 0 || summary.backend_missing != 0) {
         std::cerr << "shader_translation=REJECTED failed=" << summary.failed
                   << " timed_out=" << summary.timed_out
@@ -269,6 +273,7 @@ int main(int argc, char** argv) {
         std::cout << "Blobs:    " << summary.blob_count << "\n";
         std::cout << "Attempted:" << summary.attempted << "\n";
         std::cout << "Success:  " << summary.succeeded << "\n";
+        std::cout << "Empty:    " << summary.stubs << "\n";
         std::cout << "Failed:   " << summary.failed << "\n";
         std::cout << "Timeout:  " << summary.timed_out << "\n";
         std::cout << "Missing:  " << summary.backend_missing << "\n";
@@ -329,6 +334,7 @@ int main(int argc, char** argv) {
     std::cout << "Targets:  " << summary.translate.resolved_targets << "\n";
     std::cout << "Attempted:" << summary.translate.attempted << "\n";
     std::cout << "Success:  " << summary.translate.succeeded << "\n";
+    std::cout << "Empty:    " << summary.translate.stubs << "\n";
     std::cout << "Failed:   " << summary.translate.failed << "\n";
     std::cout << "Timeout:  " << summary.translate.timed_out << "\n";
     std::cout << "Missing:  " << summary.translate.backend_missing << "\n";

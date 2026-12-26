@@ -32,6 +32,15 @@ extern "C" {
 // wrong argument.
 #define REFII_SHADER_BUILD_ABI_VERSION 2
 
+// Bumped when the translator writes a different Godot shader for the same blob: the launcher
+// builds a set stamped with another number, or with none, once more. The launcher's own copy is
+// ShaderBuild.TranslatorRevision.
+#define REFII_SHADER_TRANSLATOR_REVISION 3
+
+// The file beside compile_report.tsv that holds the number, in decimal. Written last and only by
+// a run in which every shader was translated.
+#define REFII_SHADER_TRANSLATOR_REVISION_FILE "translator_revision.txt"
+
 // What the pipeline reports while it runs. `detail` is UTF-8 and valid only for the duration
 // of the callback.
 enum refii_shader_build_event {

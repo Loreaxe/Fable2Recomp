@@ -2437,6 +2437,14 @@ public partial class LauncherApp : Control
 			return;
 		}
 
+		if (!_pipeline.Running && !_shaderRebuildTried.Contains(title.Key) &&
+			Shaders.ShaderBuild.RebuildBeforePlay(title, LightingModelOf(title),
+				Path.Combine(Installer.GetLuaWorkspacePath(title), "shaders")))
+		{
+			_ = RebuildShadersThenPlay(title, forceElevated);
+			return;
+		}
+
 		if (forceElevated)
 		{
 			StartGame(title, elevated: true);
@@ -2464,6 +2472,36 @@ public partial class LauncherApp : Control
 		}
 
 		StartGame(title, elevated: false);
+	}
+
+	/// <summary>Titles whose outdated shaders this run of the launcher has tried to build again.</summary>
+	private readonly HashSet<string> _shaderRebuildTried = new(StringComparer.Ordinal);
+
+	/// <summary>The look the game will start with, as the game process reads it.</summary>
+	private static string LightingModelOf(Refii.Core.Engine_Title title)
+	{
+		string forced = OS.GetEnvironment("REFII_LIGHTING_MODEL");
+		return forced.Length != 0
+			? forced
+			: Refii.Core.Engine_RefiiConfig.String(
+				Refii.Core.Engine_RefiiConfig.ReadFor(title, out _), "lighting_model", "modern");
+	}
+
+	/// <summary>
+	/// Builds a Classic shader set that an earlier version translated once more, then plays. Once
+	/// a run of the launcher: where it fails the game starts as it did before.
+	/// </summary>
+	private async System.Threading.Tasks.Task RebuildShadersThenPlay(
+		Refii.Core.Engine_Title title, bool forceElevated)
+	{
+		_shaderRebuildTried.Add(title.Key);
+		Log($"{title.Name}: the Classic shaders were built by an earlier version. Building them again, then starting the game.");
+		Install.InstallPipeline.Outcome outcome = await RunPipelineAsync(title,
+			new[] { new Install.InstallPipeline.Step(Install.InstallPipeline.StepKind.ClassicShaders) });
+		if (!outcome.Stopped)
+		{
+			ExecutePrimaryForTitle(title, forceElevated);
+		}
 	}
 
 	private void StartGame(Refii.Core.Engine_Title title, bool elevated)
@@ -2698,7 +2736,7 @@ public partial class LauncherApp : Control
 	/// Runs the steps for <paramref name="title"/> and settles the launcher afterwards: the step ticks,
 	/// the mounted assets after a fresh install, and the unattended run's halt on a failed game code build.
 	/// </summary>
-	private async System.Threading.Tasks.Task RunPipelineAsync(
+	private async System.Threading.Tasks.Task<Install.InstallPipeline.Outcome> RunPipelineAsync(
 		Refii.Core.Engine_Title title,
 		IReadOnlyList<Install.InstallPipeline.Step> steps)
 	{
@@ -2748,6 +2786,7 @@ public partial class LauncherApp : Control
 		}
 
 		RefreshState();
+		return outcome;
 	}
 
 	private void StartInstallFlow(Refii.Core.Engine_Title title)

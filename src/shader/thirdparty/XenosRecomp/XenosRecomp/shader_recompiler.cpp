@@ -185,6 +185,12 @@ std::string ShaderRecompiler::godotVaryingName(uint32_t usage, uint32_t usageInd
 // put it back (xenos_common.gdshaderinc, xr_file_*).
 std::string ShaderRecompiler::godotVertexInput(uint32_t usage, uint32_t usageIndex)
 {
+    // The tangent's w is the stream's handedness (+-1, the shaders take the bitangent as
+    // cross(N, T) * w); Godot folds it into BINORMAL = cross(NORMAL, TANGENT) * w, and the
+    // file-axis map is a rotation, so its sign is read back from there. A standard mesh reads it
+    // as TEXCOORD1, a repeated mesh as TANGENT0.
+    const char* const godotTangent =
+        "vec4(xr_file_dir(TANGENT), dot(cross(NORMAL, TANGENT), BINORMAL) < 0.0 ? -1.0 : 1.0)";
     switch (DeclUsage(usage))
     {
     case DeclUsage::Position:
@@ -224,7 +230,7 @@ std::string ShaderRecompiler::godotVertexInput(uint32_t usage, uint32_t usageInd
         if (usageIndex == 0) return "vec4(xr_file_dir(NORMAL), 0.0)";
         break;
     case DeclUsage::Tangent:
-        if (usageIndex == 0) return "vec4(xr_file_dir(TANGENT), 0.0)";
+        if (usageIndex == 0) return godotTangent;
         break;
     case DeclUsage::Binormal:
         if (usageIndex == 0) return "vec4(xr_file_dir(BINORMAL), 0.0)";
@@ -233,10 +239,7 @@ std::string ShaderRecompiler::godotVertexInput(uint32_t usage, uint32_t usageInd
         // Fable's streams, as its standard vertex shaders read them: TEXCOORD0 the texture
         // coordinate, TEXCOORD1 the tangent (`_nrm1` takes it whole as xyzw), TEXCOORD2 the
         // lightmap coordinate (`_amb3`, xy, Godot's UV2) or the radiance-transfer weights
-        // (`_amb2`, xyzw, which the mesh builder keeps in CUSTOM0). The tangent's w is the
-        // stream's handedness (+-1, the shaders take the bitangent as cross(N, T) * w); Godot
-        // folds it into BINORMAL = cross(NORMAL, TANGENT) * w, and the file-axis map is a
-        // rotation, so its sign is read back from there.
+        // (`_amb2`, xyzw, which the mesh builder keeps in CUSTOM0).
         // A particle record's TEXCOORD0 (sizes, rotation, keyframe time) and TEXCOORD1 (the
         // animation lanes) are float4s the mesh builder keeps whole in CUSTOM0 and CUSTOM1.
         if (godotParticleShader() && usageIndex <= 1)
@@ -244,7 +247,7 @@ std::string ShaderRecompiler::godotVertexInput(uint32_t usage, uint32_t usageInd
         switch (usageIndex)
         {
         case 0: return "vec4(UV, 0.0, 0.0)";
-        case 1: return "vec4(xr_file_dir(TANGENT), dot(cross(NORMAL, TANGENT), BINORMAL) < 0.0 ? -1.0 : 1.0)";
+        case 1: return godotTangent;
         case 2: return godotTransferShader() || godotFurShellShader() ? "CUSTOM0" : "vec4(UV2, 0.0, 0.0)";
         case 3: return "CUSTOM0";
         case 4: return "CUSTOM1";
@@ -535,6 +538,52 @@ std::string ShaderRecompiler::godotFrameConstant(const std::string& registerExpr
 // Everything the body referred to, declared: assembled after the body so a shader declares only
 // what it touches. Stage-owned uniforms carry the stage prefix because the other stage's include
 // sits in the same Godot shader; varyings are shared and guarded.
+std::string ShaderRecompiler::godotSamplerHints(const std::string& name) const
+{
+    // The frame's lookup tables and shadow maps are read at the edge of their range —
+    // u = 1 is the far end of the extinction table, the last cascade texel — so they
+    // clamp; Godot's default would wrap them to texel 0. Every other sampler keeps the
+    // default (repeat), which the tiling textures need.
+    const bool clamped = name.find("InScattering") != std::string::npos ||
+        name.find("Extinction") != std::string::npos ||
+        name.find("ShadowMap") != std::string::npos ||
+        name.find("Lightmap") != std::string::npos;
+    if (name.find("g_RefractionSampler") != std::string::npos)
+        // The title's refraction tile is the scene below the water plane; the scene behind
+        // the surface as Godot has drawn it stands in.
+        return "hint_screen_texture, filter_linear, repeat_disable";
+    // AN UNBOUND SAMPLER READS BLACK, as the 360's does: the shaders fetch their optional
+    // maps unconditionally (the self-illumination map scaled by its constant, the specular
+    // map) and Godot's default for an unset sampler is white.
+    else if (name.find("g_ReflectionSampler") != std::string::npos)
+        return "hint_default_black, filter_linear, repeat_disable";
+    else if ((name.find("g_DepthSampler") != std::string::npos ||
+             name.find("g_RainDepthTexture") != std::string::npos ||
+             name.find("g_DepthTextureSampler") != std::string::npos) &&
+             godotMippedSamplers.count(name) == 0)
+        // The scene depth the title resolved before its translucent passes: Godot's own
+        // depth buffer, which a transparent material reads as it draws.
+        return "hint_depth_texture, filter_nearest, repeat_disable";
+    else if (name.find("ShadowMap") != std::string::npos && godotMippedSamplers.count(name) == 0)
+        return "hint_default_black, filter_nearest, repeat_disable";
+    else
+    {
+        // The filter the fetches state wins over the name's default.
+        auto stated = godotSamplerFilters.find(name);
+        const bool hasStated = stated != godotSamplerFilters.end() && stated->second != "mixed";
+        const bool mipped = godotMippedSamplers.count(name) != 0;
+        // A depth buffer's lower levels are a texture of the host's own.
+        const bool depth = name.find("Depth") != std::string::npos;
+        if (clamped || (mipped && depth))
+            return fmt::format("hint_default_black, filter_{}, repeat_disable",
+                hasStated ? stated->second : std::string(mipped ? "linear_mipmap" : "linear"));
+        else if (hasStated)
+            return fmt::format("hint_default_black, filter_{}", stated->second);
+        else
+            return "hint_default_black";
+    }
+}
+
 std::string ShaderRecompiler::godotHeader() const
 {
     StringBuffer h;
@@ -616,44 +665,7 @@ std::string ShaderRecompiler::godotHeader() const
 
     for (auto& [name, type] : godotSamplers)
     {
-        // The frame's lookup tables and shadow maps are read at the edge of their range —
-        // u = 1 is the far end of the extinction table, the last cascade texel — so they
-        // clamp; Godot's default would wrap them to texel 0. Every other sampler keeps the
-        // default (repeat), which the tiling textures need.
-        const bool clamped = name.find("InScattering") != std::string::npos ||
-            name.find("Extinction") != std::string::npos ||
-            name.find("ShadowMap") != std::string::npos ||
-            name.find("Lightmap") != std::string::npos;
-        if (name.find("g_RefractionSampler") != std::string::npos)
-            // The title's refraction tile is the scene below the water plane; the scene behind
-            // the surface as Godot has drawn it stands in.
-            h.println("uniform {} {} : hint_screen_texture, filter_linear, repeat_disable;", type, name);
-        // AN UNBOUND SAMPLER READS BLACK, as the 360's does: the shaders fetch their optional
-        // maps unconditionally (the self-illumination map scaled by its constant, the specular
-        // map) and Godot's default for an unset sampler is white.
-        else if (name.find("g_ReflectionSampler") != std::string::npos)
-            h.println("uniform {} {} : hint_default_black, filter_linear, repeat_disable;", type, name);
-        else if (name.find("g_DepthSampler") != std::string::npos ||
-                 name.find("g_RainDepthTexture") != std::string::npos ||
-                 name.find("g_DepthTextureSampler") != std::string::npos)
-            // The scene depth the title resolved before its translucent passes: Godot's own
-            // depth buffer, which a transparent material reads as it draws.
-            h.println("uniform {} {} : hint_depth_texture, filter_nearest, repeat_disable;", type, name);
-        else if (name.find("ShadowMap") != std::string::npos)
-            h.println("uniform {} {} : hint_default_black, filter_nearest, repeat_disable;", type, name);
-        else
-        {
-            // The filter the fetches state wins over the name's default.
-            auto stated = godotSamplerFilters.find(name);
-            const bool hasStated = stated != godotSamplerFilters.end() && stated->second != "mixed";
-            if (clamped)
-                h.println("uniform {} {} : hint_default_black, filter_{}, repeat_disable;", type, name,
-                    hasStated ? stated->second : std::string("linear"));
-            else if (hasStated)
-                h.println("uniform {} {} : hint_default_black, filter_{};", type, name, stated->second);
-            else
-                h.println("uniform {} {} : hint_default_black;", type, name);
-        }
+        h.println("uniform {} {} : {};", type, name, godotSamplerHints(name));
     }
 
     // The same, for a host that binds its own samplers (the classic post chain's compute passes).
@@ -668,6 +680,7 @@ std::string ShaderRecompiler::godotHeader() const
 // artifact exists and the report says why.
 void ShaderRecompiler::recompileGodotUnsupported(const char* reason)
 {
+    stub = true;
     out.clear();
     println("// {} shader not recompiled for Godot: {}.", isPixelShader ? "Pixel" : "Vertex", reason);
     println("#include \"res://src/Engine/material/xenos_common.gdshaderinc\"");
@@ -675,6 +688,23 @@ void ShaderRecompiler::recompileGodotUnsupported(const char* reason)
         out += "void fragment()\n{\n\tALBEDO = vec3(1.0, 0.0, 1.0);\n}\n";
     else
         out += "void vertex()\n{\n}\n";
+}
+
+// A texture instruction as the Xbox 360 shader assembler writes it.
+static const char* textureInstructionName(FetchOpcode opcode)
+{
+    switch (opcode)
+    {
+    case FetchOpcode::TextureFetch: return "tfetch";
+    case FetchOpcode::GetTextureBorderColorFrac: return "getBCF";
+    case FetchOpcode::GetTextureComputedLod: return "getCompTexLOD";
+    case FetchOpcode::GetTextureGradients: return "getGradients";
+    case FetchOpcode::GetTextureWeights: return "getWeights";
+    case FetchOpcode::SetTextureLod: return "setTexLOD";
+    case FetchOpcode::SetTextureGradientsHorz: return "setGradientH";
+    case FetchOpcode::SetTextureGradientsVert: return "setGradientV";
+    default: return "unknown fetch";
+    }
 }
 
 static FetchDestinationSwizzle getDestSwizzle(uint32_t dstSwizzle, uint32_t index)
@@ -797,10 +827,140 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
     }
 }
 
+std::string ShaderRecompiler::godotStatedLevel(const TextureFetchInstruction& instr) const
+{
+    if (instr.opcode != FetchOpcode::TextureFetch)
+        return {};
+    // Only a pixel stage has gradients. The classic post chain runs its pixel stages as compute
+    // shaders, which have none either: there `texture` is level 0 (Engine_ClassicPostPass).
+    const bool computed = instr.useCompLod && isPixelShader && !godotPostShader();
+    if (computed)
+        return {};
+    // A mip filter of 2 is the base map, whatever level the fetch names.
+    if (instr.mipFilter == 2 && (instr.useRegLod || instr.lodBias != 0))
+        return "0.0";
+    const float bias = float(instr.lodBias) / 16.0f;
+    if (instr.useRegLod)
+        return bias == 0.0f ? std::string("xr_tex_lod") : fmt::format("xr_tex_lod + {}", formatFloat(bias));
+    // `texture` in these stages is level 0 already.
+    if (bias == 0.0f && (instr.useCompLod || !isPixelShader))
+        return {};
+    return formatFloat(bias);
+}
+
+std::string ShaderRecompiler::godotSamplerName(const TextureFetchInstruction& instr) const
+{
+    auto found = samplers.find(instr.constIndex);
+    return found != samplers.end() ? std::string(found->second) : fmt::format("s{}", uint32_t(instr.constIndex));
+}
+
+// THE SPOT MAPS ARE ONE ARRAY (Engine_ClassicSpotShadows): a light group binds one spot's
+// map to s9 on the console, and Godot has no sampler per instance, so the group's row
+// names a layer in c48.z (g_SpotShadowMapResolution, of which every stage reads .xy).
+bool ShaderRecompiler::godotSpotMap(const TextureFetchInstruction& instr) const
+{
+    return instr.dimension == TextureDimension::Texture2D && instr.opcode != FetchOpcode::GetTextureWeights &&
+        godotSamplerName(instr) == "g_SpotLightShadowMapSampler";
+}
+
+std::string ShaderRecompiler::godotSampler(const TextureFetchInstruction& instr)
+{
+    // One sampler uniform per (register, dimension): the 2D one carries the bare name, which
+    // is what a material binds its texture to; 3D and cube fetches get a suffix.
+    const char* samplerType = "sampler2D";
+    const char* suffix = "";
+    if (godotSpotMap(instr))
+        samplerType = "sampler2DArray";
+    if (instr.dimension == TextureDimension::Texture3D)
+    {
+        samplerType = "sampler3D";
+        suffix = "_3d";
+    }
+    else if (instr.dimension == TextureDimension::TextureCube)
+    {
+        samplerType = "samplerCube";
+        suffix = "_cube";
+    }
+    const std::string uniformName = fmt::format("{}{}{}", stagePrefix(), godotSamplerName(instr), suffix);
+    godotSamplers.emplace(uniformName, samplerType);
+
+    const std::string level = godotStatedLevel(instr);
+    const bool readsMips = !level.empty() && level != "0.0";
+    if (readsMips)
+        godotMippedSamplers.insert(uniformName);
+
+    // THE FETCH STATES ITS OWN FILTER (Xenia: one sampler binding per mag/min/mip override).
+    // 0 point, 1 linear, 3 the fetch constant's; a mip filter of 2 is the base map. Godot
+    // has one filter per uniform and none per axis, so min and mag must agree.
+    if (instr.opcode != FetchOpcode::GetTextureWeights && instr.magFilter != 3 && instr.minFilter != 3)
+    {
+        std::string filter = instr.magFilter != instr.minFilter ? "mixed"
+            : instr.magFilter == 0 ? "nearest" : "linear";
+        if (filter != "mixed" && (instr.mipFilter == 1 || instr.mipFilter == 3 || readsMips))
+            filter += "_mipmap";
+        auto [held, added] = godotSamplerFilters.emplace(uniformName, filter);
+        if (!added && held->second != filter)
+            held->second = "mixed";
+    }
+
+    return uniformName;
+}
+
+bool ShaderRecompiler::godotNeedsGradients(const TextureFetchInstruction& instr)
+{
+    if (!isPixelShader || godotPostShader())
+        return false;
+    if (instr.opcode == FetchOpcode::GetTextureGradients)
+        return true;
+    // Godot's own default filter reads the mipmaps too.
+    if (instr.opcode != FetchOpcode::TextureFetch || !instr.useCompLod)
+        return false;
+    const std::string hints = godotSamplerHints(godotSampler(instr));
+    return hints.find("filter_") == std::string::npos || hints.find("_mipmap") != std::string::npos;
+}
+
+uint32_t ShaderRecompiler::godotTakeGradients(const TextureFetchInstruction& instr, uint32_t componentCount)
+{
+    std::string coordinates = fmt::format("r{}.", uint32_t(instr.srcRegister));
+    for (uint32_t i = 0; i < componentCount; i++)
+        coordinates += SWIZZLES[(instr.srcSwizzle >> (i * 2)) & 0x3];
+    // A cube fetch names its direction by index, which a pixel that skipped it may not have set.
+    if (instr.dimension == TextureDimension::TextureCube && instr.opcode == FetchOpcode::TextureFetch)
+        coordinates = fmt::format("cubeMapData.dirs[clamp(int(r{}.{}), 0, 1)]", uint32_t(instr.srcRegister),
+            SWIZZLES[(instr.srcSwizzle >> 4) & 0x3]);
+    const char* const type = componentCount == 1 ? "float" : componentCount == 2 ? "vec2" : "vec3";
+    const uint32_t index = godotGradients++;
+    indent();
+    println("{0} xr_dx{1} = dFdx({2}), xr_dy{1} = dFdy({2});", type, index, coordinates);
+    return index;
+}
+
 void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicubic)
 {
-    if (instr.opcode != FetchOpcode::TextureFetch && instr.opcode != FetchOpcode::GetTextureWeights)
+    // Only a pixel stage run as one has gradients (godotStatedLevel).
+    const bool getGradients = godot() && instr.opcode == FetchOpcode::GetTextureGradients &&
+        isPixelShader && !godotPostShader();
+    const bool setTexLod = godot() && instr.opcode == FetchOpcode::SetTextureLod;
+    if (instr.opcode != FetchOpcode::TextureFetch && instr.opcode != FetchOpcode::GetTextureWeights &&
+        !getGradients && !setTexLod)
+    {
+        ++droppedInstructions[textureInstructionName(instr.opcode)];
         return;
+    }
+    // The fetch itself is written, with the gradients the hardware would have computed.
+    if (instr.useRegGradients)
+        ++droppedInstructions["tfetch UseRegisterGradients"];
+
+    // A FETCH UNDER A PREDICATE PICKS ITS MIP LEVEL BEFORE THE TEST. The console computes a
+    // quad's gradients from all four pixels' registers whatever their predicates; `texture`
+    // inside an `if` has no gradients where the four disagree, and may read any level there. The
+    // gradients are taken ahead of the test and handed to the fetch. One without a predicate
+    // needs them only to carry a bias on the level they pick.
+    const bool ownGradients = godot() && instr.opcode == FetchOpcode::TextureFetch &&
+        (instr.isPredicated || instr.lodBias != 0 || instr.useRegLod) && godotNeedsGradients(instr);
+    const uint32_t gradient = getGradients ? godotTakeGradients(instr, 2)
+        : ownGradients ? godotTakeGradients(instr, instr.dimension == TextureDimension::Texture1D ? 1
+            : instr.dimension == TextureDimension::Texture2D ? 2 : 3) : 0;
 
     if (instr.isPredicated)
     {
@@ -819,6 +979,34 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
             for (size_t i = 0; i < componentCount; i++)
                 out += SWIZZLES[((instr.srcSwizzle >> (i * 2))) & 0x3];
         };
+
+    if (getGradients || setTexLod)
+    {
+        indent();
+        if (setTexLod)
+        {
+            godotUsesTextureLod = true;
+            out += "xr_tex_lod = ";
+            printSrcRegister(1);
+            out += ";\n";
+        }
+        else
+        {
+            print("r{}.", uint32_t(instr.dstRegister));
+            printDstSwizzle(instr.dstSwizzle, false);
+            print(" = xr_getGradients(xr_dx{0}, xr_dy{0}).", gradient);
+            printDstSwizzle(instr.dstSwizzle, true);
+            out += ";\n";
+            printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
+        }
+        if (instr.isPredicated)
+        {
+            --indentation;
+            indent();
+            out += "}\n";
+        }
+        return;
+    }
 
     std::string constName;
     const char* constNamePtr = nullptr;
@@ -900,48 +1088,15 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
 
     if (godot())
     {
-        // One sampler uniform per (register, dimension): the 2D one carries the bare name, which
-        // is what a material binds its texture to; 3D and cube fetches get a suffix.
-        const char* samplerType = "sampler2D";
-        const char* suffix = "";
-        // THE SPOT MAPS ARE ONE ARRAY (Engine_ClassicSpotShadows): a light group binds one spot's
-        // map to s9 on the console, and Godot has no sampler per instance, so the group's row
-        // names a layer in c48.z (g_SpotShadowMapResolution, of which every stage reads .xy).
-        const bool spotMap = instr.dimension == TextureDimension::Texture2D &&
-            instr.opcode != FetchOpcode::GetTextureWeights &&
-            std::string_view(constNamePtr) == "g_SpotLightShadowMapSampler";
-        if (spotMap)
-            samplerType = "sampler2DArray";
-        if (instr.dimension == TextureDimension::Texture3D)
-        {
-            samplerType = "sampler3D";
-            suffix = "_3d";
-        }
-        else if (instr.dimension == TextureDimension::TextureCube)
-        {
-            samplerType = "samplerCube";
-            suffix = "_cube";
-        }
-        const std::string uniformName = fmt::format("{}{}{}", stagePrefix(), constNamePtr, suffix);
-        godotSamplers.emplace(uniformName, samplerType);
-
-        // THE FETCH STATES ITS OWN FILTER (Xenia: one sampler binding per mag/min/mip override).
-        // 0 point, 1 linear, 3 the fetch constant's; a mip filter of 2 is the base map. Godot
-        // has one filter per uniform and none per axis, so min and mag must agree.
-        if (instr.opcode != FetchOpcode::GetTextureWeights && instr.magFilter != 3 && instr.minFilter != 3)
-        {
-            std::string filter = instr.magFilter != instr.minFilter ? "mixed"
-                : instr.magFilter == 0 ? "nearest" : "linear";
-            if (filter != "mixed" && (instr.mipFilter == 1 || instr.mipFilter == 3))
-                filter += "_mipmap";
-            auto [held, added] = godotSamplerFilters.emplace(uniformName, filter);
-            if (!added && held->second != filter)
-                held->second = "mixed";
-        }
+        const bool spotMap = godotSpotMap(instr);
+        const std::string uniformName = godotSampler(instr);
+        const std::string level = godotStatedLevel(instr);
+        if (level.starts_with("xr_tex_lod"))
+            godotUsesTextureLod = true;
 
         // The "tfetch"/"getWeights" already written is the HLSL name; the Godot helper is prefixed.
         out.erase(out.size() - (instr.opcode == FetchOpcode::GetTextureWeights ? 10 : 6));
-        print("{}{}({}, ", instr.opcode == FetchOpcode::GetTextureWeights ? "xr_getWeights" : "xr_tfetch",
+        print("{}{}{}({}, ", instr.opcode == FetchOpcode::GetTextureWeights ? "xr_getWeights" : "xr_tfetch",
             // The scene depth is a hinted sampler, and Godot refuses one helper for samplers
             // whose hints differ, so it fetches through its own.
             instr.opcode != FetchOpcode::GetTextureWeights &&
@@ -961,7 +1116,7 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
                 instr.texCoordDenorm ? "2D_denorm" :
             instr.opcode != FetchOpcode::GetTextureWeights && instr.dimension == TextureDimension::Texture1D ? "1D_offset" :
             spotMap ? "2D_layer" :
-            dimension, uniformName);
+            dimension, ownGradients ? "_grad" : level.empty() ? "" : "_lod", uniformName);
         printSrcRegister(componentCount);
 
         // Xenia's rounding epsilon on every fetch offset (1.5/1024 texel): a point fetch whose
@@ -983,6 +1138,33 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         case TextureDimension::TextureCube:
             out += ", cubeMapData";
             break;
+        }
+
+        if (ownGradients)
+        {
+            // A bias of one level is gradients twice as long.
+            std::string bias = instr.useRegLod ? "xr_tex_lod" : "";
+            if (instr.lodBias != 0)
+                bias += (bias.empty() ? "" : " + ") + formatFloat(float(instr.lodBias) / 16.0f);
+            if (instr.useRegLod)
+                godotUsesTextureLod = true;
+            if (bias.empty())
+                print(", xr_dx{0}, xr_dy{0}", gradient);
+            else
+                print(", xr_dx{0} * exp2({1}), xr_dy{0} * exp2({1})", gradient, bias);
+        }
+
+        // The level, and for a helper with a texel offset the level whose texels it counts.
+        if (!level.empty())
+        {
+            print(", {}", level);
+            if (instr.dimension == TextureDimension::Texture1D || instr.dimension == TextureDimension::Texture2D)
+            {
+                if (level == "0.0")
+                    out += ", 0";
+                else
+                    print(", xr_level(textureQueryLevels({}), {})", uniformName, level);
+            }
         }
 
         out += ").";
@@ -1268,6 +1450,11 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
 
                 case AluVectorOpcode::Dp4:
                 case AluVectorOpcode::Max4:
+                // A kill compares all four components whatever it writes, mostly nothing.
+                case AluVectorOpcode::KillEq:
+                case AluVectorOpcode::KillGt:
+                case AluVectorOpcode::KillGe:
+                case AluVectorOpcode::KillNe:
                     mask = 0b1111;
                     break;
 
@@ -3018,6 +3205,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     out += "\tint aL = 0;\n";
     out += "\tbool p0 = false;\n";
     out += "\tfloat ps = 0.0;\n";
+    const size_t declarationsEnd = out.size();
 
     if (memexportEnabled)
     {
@@ -3112,6 +3300,97 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         instrAddress += 12;
     }
 
+    // The body of an exec: its first instruction, how many, and two bits an instruction (a fetch,
+    // and a serialize).
+    struct ExecBody
+    {
+        uint32_t address = 0;
+        uint32_t count = 0;
+        uint32_t sequence = 0;
+    };
+    const auto execBody = [](const ControlFlowInstruction& cf) -> ExecBody
+        {
+            switch (cf.opcode)
+            {
+            case ControlFlowOpcode::Exec:
+            case ControlFlowOpcode::ExecEnd:
+                return { uint32_t(cf.exec.address), uint32_t(cf.exec.count), uint32_t(cf.exec.sequence) };
+            case ControlFlowOpcode::CondExec:
+            case ControlFlowOpcode::CondExecEnd:
+            case ControlFlowOpcode::CondExecPredClean:
+            case ControlFlowOpcode::CondExecPredCleanEnd:
+                return { uint32_t(cf.condExec.address), uint32_t(cf.condExec.count), uint32_t(cf.condExec.sequence) };
+            case ControlFlowOpcode::CondExecPred:
+            case ControlFlowOpcode::CondExecPredEnd:
+                return { uint32_t(cf.condExecPred.address), uint32_t(cf.condExecPred.count), uint32_t(cf.condExecPred.sequence) };
+            default:
+                return {};
+            }
+        };
+    union InstructionWords
+    {
+        uint32_t words[3];
+        VertexFetchInstruction vertexFetch;
+        TextureFetchInstruction textureFetch;
+        AluInstruction alu;
+    };
+    const auto instructionAt = [&](const ExecBody& body, uint32_t i)
+        {
+            InstructionWords instruction;
+            for (uint32_t k = 0; k < 3; k++)
+                instruction.words[k] = code[(body.address + i) * 3 + k];
+            return instruction;
+        };
+    const auto isFetch = [](const ExecBody& body, uint32_t i) { return ((body.sequence >> (i * 2)) & 0x1) != 0; };
+    const auto isTextureFetch = [&](const ExecBody& body, uint32_t i, const InstructionWords& instruction)
+        {
+            return isFetch(body, i) && instruction.vertexFetch.opcode != FetchOpcode::VertexFetch;
+        };
+
+    // What each sampler's fetches state, ahead of the body: whether one needs gradients depends
+    // on the filter all of them agree on.
+    if (godot())
+    {
+        for (const ControlFlowInstruction& cf : cfList)
+        {
+            const ExecBody body = execBody(cf);
+            for (uint32_t i = 0; i < body.count; i++)
+            {
+                const InstructionWords instruction = instructionAt(body, i);
+                if (isTextureFetch(body, i, instruction) && (instruction.textureFetch.opcode == FetchOpcode::TextureFetch ||
+                    instruction.textureFetch.opcode == FetchOpcode::GetTextureWeights))
+                    godotSampler(instruction.textureFetch);
+            }
+        }
+    }
+    const auto takesGradients = [&](const ControlFlowInstruction& cf)
+        {
+            const ExecBody body = execBody(cf);
+            for (uint32_t i = 0; i < body.count && godot(); i++)
+            {
+                const InstructionWords instruction = instructionAt(body, i);
+                if (isTextureFetch(body, i, instruction) && godotNeedsGradients(instruction.textureFetch))
+                    return true;
+            }
+            return false;
+        };
+    // Every instruction of the exec carries the predicate `condition` itself.
+    const auto allPredicated = [&](const ControlFlowInstruction& cf, bool condition)
+        {
+            const ExecBody body = execBody(cf);
+            for (uint32_t i = 0; i < body.count; i++)
+            {
+                const InstructionWords instruction = instructionAt(body, i);
+                const bool predicated = !isFetch(body, i) ? instruction.alu.isPredicated
+                    : isTextureFetch(body, i, instruction) ? instruction.textureFetch.isPredicated : instruction.vertexFetch.isPredicated;
+                const bool on = !isFetch(body, i) ? instruction.alu.predicateCondition
+                    : isTextureFetch(body, i, instruction) ? instruction.textureFetch.predCondition : instruction.vertexFetch.predicateCondition;
+                if (!predicated || on != condition)
+                    return false;
+            }
+            return true;
+        };
+
     // A PREDICATED FORWARD JUMP OVER CODE THAT IS PREDICATED OFF ANYWAY is only a shortcut, and
     // as structured code it is wrong: the compiler writes an if/else as two such jumps whose
     // ranges overlap ("jmp L1 if !p0; (p0) kill; jmp L2 if p0; L1: (!p0) work; L2:"), and two
@@ -3125,6 +3404,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         if (cfList[i].opcode != ControlFlowOpcode::CondJmp || !jmp.isPredicated ||
             jmp.isUnconditional || jmp.direction || jmp.address <= i || jmp.address > cfList.size())
             continue;
+        // One over a fetch that needs gradients goes too where the instructions it skips carry the
+        // predicate themselves, which leaves the fetch where all four pixels of a quad pass.
+        bool overGradients = false;
+        for (uint32_t k = i + 1; k < jmp.address; ++k)
+            overGradients = overGradients || takesGradients(cfList[k]);
         bool skippable = true;
         for (uint32_t k = i + 1; k < jmp.address && skippable; ++k)
         {
@@ -3140,6 +3424,14 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             case ControlFlowOpcode::CondJmp:
                 skippable = other.condJmp.isPredicated && !other.condJmp.isUnconditional &&
                     other.condJmp.condition != jmp.condition;
+                break;
+            case ControlFlowOpcode::Alloc:
+                skippable = overGradients;
+                break;
+            case ControlFlowOpcode::Exec:
+            case ControlFlowOpcode::CondExec:
+            case ControlFlowOpcode::CondExecPredClean:
+                skippable = overGradients && allPredicated(other, !jmp.condition);
                 break;
             default:
                 skippable = false;
@@ -3295,7 +3587,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 count = cfInstr.condExecPred.count;
                 sequence = cfInstr.condExecPred.sequence;
                 shouldReturn = (cfInstr.opcode == ControlFlowOpcode::CondExecPredEnd);
-                if (godot() && count != 0)
+                // One whose instructions all carry the predicate needs no test around them, and a
+                // fetch that needs gradients must not have it.
+                if (godot() && count != 0 &&
+                    !(takesGradients(cfInstr) && allPredicated(cfInstr, cfInstr.condExecPred.condition)))
                 {
                     // The exec runs only when p0 equals its condition.
                     indent();
@@ -3426,6 +3721,14 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 }
                 break;
             }
+
+            case ControlFlowOpcode::CondCall:
+                ++droppedInstructions["call"];
+                break;
+
+            case ControlFlowOpcode::Return:
+                ++droppedInstructions["ret"];
+                break;
 
             case ControlFlowOpcode::Alloc:
                 // Every `alloc` closes the previous memory export: the eM#
@@ -3604,6 +3907,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
     if (godot())
     {
+        if (godotUsesTextureLod)
+            out.insert(declarationsEnd, "\tfloat xr_tex_lod = 0.0;\n");
+
         if (simpleControlFlow)
         {
             out += "\t}\n\twhile (false);\n";

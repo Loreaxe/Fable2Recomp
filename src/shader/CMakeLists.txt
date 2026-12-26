@@ -270,3 +270,33 @@ if(REFII_BUILD_TOOLS)
     )
     refii_stage_windows_runtime_dlls(refii-shader-xenos-translator-tool)
 endif()
+
+# The translator and its report on hand-written blobs, run where it is built.
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(refii_shader_translator_test
+        ${REFII_SHADER_ROOT}/tests/shader_translator_test.cpp
+    )
+    target_link_libraries(refii_shader_translator_test PRIVATE refii-shader-sbk)
+    set_target_properties(refii_shader_translator_test PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    if(APPLE)
+        # Beside none of its libraries, as refii_p0_runtime_test: the build tree's own rpath.
+        set_target_properties(refii_shader_translator_test PROPERTIES BUILD_WITH_INSTALL_RPATH OFF)
+    endif()
+    if(WIN32)
+        add_custom_command(TARGET refii_shader_translator_test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:refii_shader_translator_test>
+                $<TARGET_FILE_DIR:refii_shader_translator_test>
+            COMMAND refii_shader_translator_test ${CMAKE_CURRENT_BINARY_DIR}/translator_test
+            COMMAND_EXPAND_LISTS
+            COMMENT "Shader translator: report, texture levels and gradients")
+    else()
+        add_custom_command(TARGET refii_shader_translator_test POST_BUILD
+            COMMAND refii_shader_translator_test ${CMAKE_CURRENT_BINARY_DIR}/translator_test
+            COMMENT "Shader translator: report, texture levels and gradients")
+    endif()
+endif()

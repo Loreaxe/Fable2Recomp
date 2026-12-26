@@ -464,7 +464,7 @@ public static class Installer
         GetCompileCacheDirectoryPath(Refii.Core.Engine_Title.Active);
 
     /// <summary>Which derived artefacts the Install tab tracks by a file the pipeline writes.</summary>
-    public readonly record struct ReinstallStepStatus(bool Shaders, bool Assets, string AssetsDetail);
+    public readonly record struct ReinstallStepStatus(bool Shaders, bool Assets, string AssetsDetail, bool ShadersOutdated = false);
 
     private const long StepStatusTtlMs = 1000;
     private static readonly Dictionary<string, (ReinstallStepStatus Status, long Stamp)> _stepStatusCache =
@@ -494,7 +494,8 @@ public static class Installer
         var status = new ReinstallStepStatus(
             File.Exists(Path.Combine(workspace, "shaders", "compile_report.tsv")),
             assets,
-            assetsDetail);
+            assetsDetail,
+            Shaders.ShaderBuild.IsOutdated(Path.Combine(workspace, "shaders")));
         _stepStatusCache[title.Key] = (status, now);
         return status;
     }

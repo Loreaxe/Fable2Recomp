@@ -85,12 +85,17 @@ struct ShaderSbkTranslateSummary {
     std::size_t blob_count = 0;
     std::size_t target_count = 0;
     std::size_t attempted = 0;
+    // Blobs whose output is the shader itself.
     std::size_t succeeded = 0;
+    // Blobs whose output is an empty stage: the target cannot carry the shader.
+    std::size_t stubs = 0;
     std::size_t failed = 0;
     std::size_t timed_out = 0;
     std::size_t backend_missing = 0;
     std::size_t dedupe_executed = 0;
     std::size_t dedupe_aliased = 0;
+    // One line for each output that leaves instructions out, naming the shader and them.
+    std::vector<std::string> warnings;
 };
 
 struct ShaderSbkBuildOptions {
@@ -140,7 +145,9 @@ struct ShaderSbkCoverageOptions {
 
 struct ShaderSbkCoverageTargetSummary {
     std::string target;
+    // Blobs with a translated shader, and blobs with an empty stage in its place.
     std::size_t covered = 0;
+    std::size_t stubs = 0;
 };
 
 struct ShaderSbkCoverageSummary {
@@ -194,15 +201,18 @@ bool ProbeExtractedShaderSbkForXenos(const ShaderSbkXenosProbeOptions& options,
                                      ShaderSbkXenosProbeSummary* summary = nullptr,
                                      std::string* error = nullptr);
 
-// Returns true only when every extracted blob has a usable translated artifact
-// for every requested target.  `error` receives a single-line verdict plus the
+// Returns true only when every extracted blob has a usable translated artifact, or an empty
+// stage the report marks as a stub, for every requested target.  `error` receives a single-line verdict plus the
 // leading failures so callers can surface it verbatim.
 bool VerifyTranslatedShaderCoverage(const ShaderSbkCoverageOptions& options,
                                     ShaderSbkCoverageSummary* summary = nullptr,
                                     std::string* error = nullptr);
 
-// "vulkan=589/589 d3d12=589/589" - shared by the CLI and the launcher so both
+// "vulkan=589/589 godot=584/589 (5 empty)" - shared by the CLI and the launcher so both
 // report coverage the same way.
 std::string DescribeShaderCoverageSummary(const ShaderSbkCoverageSummary& summary);
+
+// "583 of 588 translated, 5 left empty (...)": the counts as the launcher log states them.
+std::string DescribeShaderTranslateSummary(const ShaderSbkTranslateSummary& summary);
 
 }  // namespace refii::shader

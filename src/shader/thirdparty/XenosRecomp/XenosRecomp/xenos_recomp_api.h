@@ -30,6 +30,12 @@ typedef struct XenosRecompTranslationStats {
     // eA writes that did not match the recognised idiom. Non-zero means the
     // destination stream could not be identified statically.
     uint32_t memexportUnresolvedAddressWrites;
+    // 1 when the output is an empty stage standing in for a shader the dialect cannot carry.
+    uint32_t stub;
+    // Instructions of the shader that have no counterpart in the output, and their names with a
+    // count each ("setGradientH x2, getCompTexLOD"), truncated to fit. A stub reports none.
+    uint32_t droppedInstructions;
+    char droppedNames[192];
 } XenosRecompTranslationStats;
 
 XENOSRECOMP_API bool XenosRecompTranslateToHlsl(

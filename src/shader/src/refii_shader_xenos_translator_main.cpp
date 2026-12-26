@@ -145,10 +145,21 @@ void WriteTranslatorLog(const std::filesystem::path& log_path, const std::string
     }
 }
 
+void TakeTranslationNotes(const XenosRecompTranslationStats& stats,
+                          refii::shader::XenosTranslationNotes* notes) {
+    if (notes == nullptr) {
+        return;
+    }
+    notes->stub = stats.stub != 0;
+    notes->dropped_instructions = stats.droppedInstructions;
+    notes->dropped_names = stats.droppedNames;
+}
+
 bool TranslateXenosShaderBlobImpl(const Options& options,
                                  const std::filesystem::path& log_path,
                                  std::string* error,
-                                 refii::shader::XenosMemoryExportStats* memexport_stats) {
+                                 refii::shader::XenosMemoryExportStats* memexport_stats,
+                                 refii::shader::XenosTranslationNotes* notes) {
     const std::filesystem::path input_path = std::filesystem::absolute(options.input);
     const std::filesystem::path output_path = std::filesystem::absolute(options.output);
     const std::filesystem::path hlsl_output_path(output_path.string() + ".hlsl");
@@ -211,6 +222,7 @@ bool TranslateXenosShaderBlobImpl(const Options& options,
             memexport_stats->data_register_mask = xenos_stats.memexportDataRegisterMask;
             memexport_stats->unresolved_address_writes = xenos_stats.memexportUnresolvedAddressWrites;
         }
+        TakeTranslationNotes(xenos_stats, notes);
         WriteTranslatorLog(log_path, "phase: xenos_translate_godot_complete");
         if (!std::filesystem::exists(output_path)) {
             set_error("XenosRecomp did not write the Godot shader: " + output_path.string());
@@ -294,6 +306,7 @@ bool TranslateXenosShaderBlobImpl(const Options& options,
                     " unresolved_eA=" +
                     std::to_string(xenos_stats.memexportUnresolvedAddressWrites));
         }
+        TakeTranslationNotes(xenos_stats, notes);
         WriteTranslatorLog(log_path, "phase: xenos_translate_complete");
     }
     if (!std::filesystem::exists(hlsl_output_path)) {
@@ -394,7 +407,8 @@ bool TranslateXenosShaderBlob(const std::filesystem::path& input,
                              std::string* error,
                              XenosMemoryExportStats* memexport_stats,
                              const std::filesystem::path& tess_output,
-                             const std::string& title) {
+                             const std::string& title,
+                             XenosTranslationNotes* notes) {
     Options options;
     options.title = title;
     options.input = input;
@@ -406,7 +420,10 @@ bool TranslateXenosShaderBlob(const std::filesystem::path& input,
     if (memexport_stats != nullptr) {
         *memexport_stats = XenosMemoryExportStats{};
     }
-    return TranslateXenosShaderBlobImpl(options, log_path, error, memexport_stats);
+    if (notes != nullptr) {
+        *notes = XenosTranslationNotes{};
+    }
+    return TranslateXenosShaderBlobImpl(options, log_path, error, memexport_stats, notes);
 }
 
 std::string DescribeXenosMemoryExportStats(const XenosMemoryExportStats& stats) {

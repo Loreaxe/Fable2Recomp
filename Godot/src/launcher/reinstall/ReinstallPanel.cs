@@ -549,10 +549,14 @@ public partial class ReinstallPanel : VBoxContainer
 			: "Needs the game data.");
 		_gameCode.Action.Disabled = !idle || !assets;
 
-		// Classic shaders: the pipeline's report marks the step done.
+		// Classic shaders: the pipeline's report marks the step done, for the translator that wrote it.
 		Installer.ReinstallStepStatus status = Installer.GetReinstallStepStatus(title);
-		SetState(_shaders, status.Shaders, assets
-			? (status.Shaders
+		SetState(_shaders, status.Shaders && !status.ShadersOutdated, assets
+			? (status.ShadersOutdated
+				? (title.SupportsClassicShaders
+					? "Built by an earlier version. Built again when you next play the Classic look, or now with the button."
+					: "Built by an earlier version. The button builds them again.")
+				: status.Shaders
 				? "Built. Drawn when the Look setting is Classic."
 				: "Not built. Needed for the Classic look only.")
 			: "Needs the game data.");

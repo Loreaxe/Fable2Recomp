@@ -139,9 +139,11 @@ int32_t Run(const std::string& title, const fs::path& bank_dir, const fs::path& 
     }
 
     std::ostringstream text;
-    text << "shaders: " << summary.extract.blob_count << " blob(s) from "
-         << summary.extract.bank_count << " bank(s); " << summary.translate.succeeded
-         << " compiled, " << summary.translate.dedupe_aliased << " shared with an identical blob; targets "
+    for (const std::string& warning : summary.translate.warnings) {
+        reporter.Log("shader warning: " + warning);
+    }
+    text << "shaders: " << DescribeShaderTranslateSummary(summary.translate) << "; from "
+         << summary.extract.bank_count << " bank(s); targets "
          << summary.translate.resolved_targets;
     reporter.Log(text.str());
     return REFII_SHADER_BUILD_OK;

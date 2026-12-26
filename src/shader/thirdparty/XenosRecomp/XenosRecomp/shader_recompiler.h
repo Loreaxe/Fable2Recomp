@@ -107,6 +107,13 @@ struct ShaderRecompiler : StringBuffer
     // The per-material constants the body read; frame constants come by register from the frame
     // texture and aliased matrices from Godot's built-ins, so neither is declared.
     std::set<const ConstantInfo*> godotConstants;
+    // Samplers read at a level other than the first, which a filter without mipmaps, and the
+    // scene depth's hint, would keep from being read.
+    std::set<std::string> godotMippedSamplers;
+    // The body reads or writes xr_tex_lod, the level setTexLOD holds until the next one.
+    bool godotUsesTextureLod = false;
+    // How many pairs of coordinate gradients the body has taken: each has names of its own.
+    uint32_t godotGradients = 0;
     std::set<uint32_t> godotLiteralRegisters;
     std::set<uint32_t> godotLoopIds;
     // The integer constants' defaults from the blob's definition table, for the loop-count
@@ -136,7 +143,22 @@ struct ShaderRecompiler : StringBuffer
     std::string godotAliasedConstant(const char* name, uint32_t index, uint32_t reg) const;
     std::string godotFrameConstant(const std::string& registerExpression) const;
     std::string godotHeader() const;
+    // The hints a sampler uniform is declared with, its filter among them.
+    std::string godotSamplerHints(const std::string& name) const;
+    // The title's name of the sampler a fetch reads, and whether that is the spot maps' array.
+    std::string godotSamplerName(const TextureFetchInstruction& instr) const;
+    bool godotSpotMap(const TextureFetchInstruction& instr) const;
+    // Records the sampler a fetch reads, with the filter it states, and returns its uniform.
+    std::string godotSampler(const TextureFetchInstruction& instr);
+    // The instruction reads the screen gradients of its coordinates: a getGradients, or a fetch
+    // that picks its level by them from a texture whose filter reads more than the first.
+    bool godotNeedsGradients(const TextureFetchInstruction& instr);
     void recompileGodotUnsupported(const char* reason);
+    // Set when recompileGodotUnsupported wrote the output.
+    bool stub = false;
+    // What the translation left out, by instruction name: the report names each, so a shader
+    // that reads a stale register because of it is not counted as a good one.
+    std::map<std::string, uint32_t> droppedInstructions;
     const uint8_t* constantTableData = nullptr;
     std::unordered_map<uint32_t, VertexElement> vertexElements;
     std::unordered_map<uint32_t, std::string> interpolators;
@@ -176,6 +198,14 @@ struct ShaderRecompiler : StringBuffer
 
     void analyzeMemoryExports(const uint8_t* shaderData);
     void emitMemoryExportFlush();
+
+    // The mip level a fetch states itself, as an expression: UseComputedLOD=false reads the level
+    // of its LOD bias, plus the one setTexLOD left where it asks for that (UseRegisterLOD),
+    // instead of the one the coordinates' gradients pick. Empty when the gradients pick it.
+    std::string godotStatedLevel(const TextureFetchInstruction& instr) const;
+
+    // Declares the screen gradients of a fetch's coordinates, xr_dxN and xr_dyN, and returns N.
+    uint32_t godotTakeGradients(const TextureFetchInstruction& instr, uint32_t componentCount);
 
     void recompile(const VertexFetchInstruction& instr, uint32_t address);
     void recompile(const TextureFetchInstruction& instr, bool bicubic);

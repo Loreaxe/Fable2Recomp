@@ -4,6 +4,9 @@
 #include "dxc_compiler.h"
 #endif
 #include "xenos_recomp_api.h"
+
+#include <algorithm>
+#include <cstring>
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -90,6 +93,21 @@ static void translateSingleShaderFile(const char* input,
         stats->memexportStreams = static_cast<uint32_t>(recompiler.memexportStreamConstants.size());
         stats->memexportDataRegisterMask = recompiler.memexportEMWrittenMask;
         stats->memexportUnresolvedAddressWrites = recompiler.memexportUnresolvedAddressWrites;
+        stats->stub = recompiler.stub ? 1u : 0u;
+        std::string names;
+        stats->droppedInstructions = 0;
+        for (const auto& [name, count] : recompiler.droppedInstructions)
+        {
+            stats->droppedInstructions += count;
+            if (!names.empty())
+                names += ", ";
+            names += name;
+            if (count > 1)
+                names += " x" + std::to_string(count);
+        }
+        const size_t take = std::min(names.size(), sizeof(stats->droppedNames) - 1);
+        std::memcpy(stats->droppedNames, names.data(), take);
+        stats->droppedNames[take] = '\0';
     }
 }
 

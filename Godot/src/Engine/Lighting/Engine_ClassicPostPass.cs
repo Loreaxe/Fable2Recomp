@@ -538,6 +538,9 @@ public sealed class Engine_ClassicPostPass
     /// </summary>
     private const string Prelude =
         "#define texture(t, coord) textureLod(t, coord, 0.0)\n" +
+        "#define textureGrad(t, coord, dx, dy) textureLod(t, coord, 0.0)\n" +
+        "#define dFdx(value) ((value) * 0.0)\n" +
+        "#define dFdy(value) ((value) * 0.0)\n" +
         "#define PROJECTION_MATRIX mat4(1.0)\n" +
         "#define MODELVIEW_MATRIX mat4(1.0)\n" +
         "#define MODEL_MATRIX mat4(1.0)\n" +

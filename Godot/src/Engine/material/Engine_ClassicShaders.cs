@@ -524,9 +524,10 @@ public static class Engine_ClassicShaders
 
     /// <summary>
     /// Declares each listed sampler's twin and rewrites its fetches into
-    /// <c>(XR_SECOND_VIEW ? xr_tfetch2D(twin, ...) : xr_tfetch2D(name, ...))</c>.
+    /// <c>(XR_SECOND_VIEW ? xr_tfetch2D(twin, ...) : xr_tfetch2D(name, ...))</c>, the fetches that
+    /// state their mip level (<c>xr_tfetch2D_lod</c>) or gradients (<c>xr_tfetch2D_grad</c>) alike.
     /// </summary>
-    private static void RewriteViewSamplers(string defines, ref string pixel)
+    internal static void RewriteViewSamplers(string defines, ref string pixel)
     {
         foreach (string line in defines.Split('\n'))
         {
@@ -551,17 +552,18 @@ public static class Engine_ClassicShaders
             pixel = pixel.Insert(declaration.Index + declaration.Length,
                 "\nuniform sampler2D " + twin + declaration.Groups[1].Value + ";");
 
-            string call = "xr_tfetch2D(" + name + ",";
+            var call = new System.Text.RegularExpressions.Regex(@"\b(xr_tfetch2D(?:_lod|_grad)?)\(" + escaped + ",");
             var rewritten = new System.Text.StringBuilder(pixel.Length + 256);
             int from = 0;
             while (true)
             {
-                int start = pixel.IndexOf(call, from, StringComparison.Ordinal);
-                if (start < 0)
+                System.Text.RegularExpressions.Match found = call.Match(pixel, from);
+                if (!found.Success)
                 {
                     break;
                 }
-                int open = start + "xr_tfetch2D".Length, depth = 0, end = -1;
+                string fetch = found.Groups[1].Value;
+                int start = found.Index, open = start + fetch.Length, depth = 0, end = -1;
                 for (int i = open; i < pixel.Length; i++)
                 {
                     if (pixel[i] == '(')
@@ -578,10 +580,13 @@ public static class Engine_ClassicShaders
                 {
                     break;
                 }
-                string args = pixel.Substring(start + call.Length, end - (start + call.Length));
+                string args = pixel.Substring(start + found.Length, end - (start + found.Length));
+                // A texel offset counts the texels of a level of the texture that is read.
+                string twinArgs = args.Replace("textureQueryLevels(" + name + ")",
+                    "textureQueryLevels(" + twin + ")", StringComparison.Ordinal);
                 rewritten.Append(pixel, from, start - from)
-                    .Append("(XR_SECOND_VIEW ? xr_tfetch2D(").Append(twin).Append(',').Append(args)
-                    .Append(") : xr_tfetch2D(").Append(name).Append(',').Append(args).Append("))");
+                    .Append("(XR_SECOND_VIEW ? ").Append(fetch).Append('(').Append(twin).Append(',').Append(twinArgs)
+                    .Append(") : ").Append(fetch).Append('(').Append(name).Append(',').Append(args).Append("))");
                 from = end + 1;
             }
             rewritten.Append(pixel, from, pixel.Length - from);
