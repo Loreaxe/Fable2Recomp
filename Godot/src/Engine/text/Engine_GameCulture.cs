@@ -28,9 +28,11 @@ public static class Engine_GameCulture
 	public const string Fallback = "en-uk";
 
 	/// <summary>
-	/// The console's language as the host's kernel reports it (`user_language` 1, English) put
-	/// through XLip's language table: `sub_82BF0610` maps `XGetLanguage` through
-	/// `dword_832D5E90[1]` = "en-us" (disc build), whose <c>cultures.txt</c> fallback is en-uk.
+	/// An English console's language (`user_language` 1) put through XLip's language table:
+	/// `sub_82BF0610` maps `XTLGetLanguage` through `dword_832D5E90[1]` = "en-us" (disc build),
+	/// whose <c>cultures.txt</c> fallback is en-uk. The console a run states is
+	/// <see cref="Engine_ConsoleLanguage.Active"/>, which is this one unless the player's system
+	/// or setting names another language.
 	/// </summary>
 	public const string ConsoleCulture = "en-us";
 
@@ -115,7 +117,9 @@ public static class Engine_GameCulture
 		}
 
 		IReadOnlyList<string> installed = InstalledCultures(folders, cultures);
-		string predicted = Choose(cultures, installed, InstalledCultures(withText, cultures), ConsoleCulture);
+		string predicted = Choose(
+			cultures, installed, InstalledCultures(withText, cultures),
+			Engine_ConsoleLanguage.Cultures(Engine_ConsoleLanguage.Active));
 		lock (Gate)
 		{
 			_codes = new HashSet<string>(cultures.Keys, StringComparer.OrdinalIgnoreCase);
@@ -126,6 +130,55 @@ public static class Engine_GameCulture
 			}
 		}
 	}
+
+	/// <summary>
+	/// The culture the install under <paramref name="gameDirectory"/> starts in on a console of
+	/// <paramref name="consoleCultures"/> with no language stored: <see cref="Choose(IReadOnlyDictionary{string, string?}, IReadOnlyList{string}, IReadOnlyList{string}, IReadOnlyList{string})"/>
+	/// on its <c>cultures.txt</c>, or on Fable 3's <c>cultures.loc</c>, whose fallbacks chain the same
+	/// way. Null when the install has neither or cannot be read.
+	/// </summary>
+	public static string? FirstBootCulture(string? gameDirectory, IReadOnlyList<string> consoleCultures)
+	{
+		foreach (string file in new[] { "cultures.loc", "cultures.txt" })
+		{
+			if (LanguageRoot(gameDirectory, file) is not { } root)
+			{
+				continue;
+			}
+
+			try
+			{
+				string text = DecodeCulturesText(File.ReadAllBytes(Path.Combine(root, file)));
+				Dictionary<string, string?> cultures = file.EndsWith(".loc", StringComparison.Ordinal)
+					? ParseConsoleCultures(text)
+					: ParseCultures(text);
+				IReadOnlyList<string> withText = InstalledCultures(
+					Directory.EnumerateDirectories(root)
+						.Where(directory => Directory.Exists(Path.Combine(directory, "text")))
+						.Select(directory => Path.GetFileName(directory)!),
+					cultures);
+				return withText.Count == 0 ? null : Choose(cultures, withText, withText, consoleCultures);
+			}
+			catch (Exception)
+			{
+				return null;
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// Fable 3's <c>cultures.loc</c>: the console's language id and locale id (or "null") lead each
+	/// row, then <see cref="ParseCultures"/>'s code, display name and fallback.
+	/// </summary>
+	public static Dictionary<string, string?> ParseConsoleCultures(string text) =>
+		ParseCultures(string.Join('\n', text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
+			.Select(line => line.Trim())
+			.Where(line => line.Length != 0 && line[0] != ';')
+			.Select(line => line.Split(new[] { '\t', ',' }, StringSplitOptions.RemoveEmptyEntries))
+			.Where(fields => fields.Length >= 4)
+			.Select(fields => string.Join('\t', fields.Skip(2)))));
 
 	/// <summary>Back to <see cref="Fallback"/> and no install, without raising <see cref="Changed"/>. Tests only.</summary>
 	public static void ResetForTests()
@@ -294,7 +347,8 @@ public static class Engine_GameCulture
 	/// <summary>
 	/// The culture the guest runs in on a first boot (no language saved in the profile).
 	///
-	/// `sub_82BF0610` lists the console's culture and its <c>cultures.txt</c> fallbacks
+	/// `sub_82BF0610` lists the console's cultures — its locale's, then its language's
+	/// (<see cref="Engine_ConsoleLanguage.Cultures"/>) — each with its <c>cultures.txt</c> fallbacks
 	/// (`sub_82BF04F8` follows the third column until "null"); `sub_82BF07C0` keeps those that are
 	/// installed, in that order, then appends every installed language. The text component then
 	/// resolves to the first of them that ships text (`sub_82BED548`), and `sub_823737D0` makes
@@ -307,14 +361,25 @@ public static class Engine_GameCulture
 		IReadOnlyDictionary<string, string?> cultures,
 		IReadOnlyList<string> installed,
 		IReadOnlyList<string> withText,
-		string consoleCulture)
+		string consoleCulture) =>
+		Choose(cultures, installed, withText, new[] { consoleCulture });
+
+	/// <summary><see cref="Choose(IReadOnlyDictionary{string, string?}, IReadOnlyList{string}, IReadOnlyList{string}, string)"/> for a console that names several cultures, in its order.</summary>
+	public static string Choose(
+		IReadOnlyDictionary<string, string?> cultures,
+		IReadOnlyList<string> installed,
+		IReadOnlyList<string> withText,
+		IReadOnlyList<string> consoleCultures)
 	{
 		var preference = new List<string>();
-		string? code = Normalize(consoleCulture);
-		while (code is not null && !preference.Contains(code) && cultures.TryGetValue(code, out string? next))
+		foreach (string consoleCulture in consoleCultures)
 		{
-			preference.Add(code);
-			code = next;
+			string? code = Normalize(consoleCulture);
+			while (code is not null && !preference.Contains(code) && cultures.TryGetValue(code, out string? next))
+			{
+				preference.Add(code);
+				code = next;
+			}
 		}
 
 		foreach (string culture in preference)
@@ -336,7 +401,7 @@ public static class Engine_GameCulture
 		return installed.Count != 0 ? installed[0] : Fallback;
 	}
 
-	private static string? LanguageRoot(string? gameDirectory)
+	private static string? LanguageRoot(string? gameDirectory, string file = "cultures.txt")
 	{
 		if (string.IsNullOrEmpty(gameDirectory))
 		{
@@ -346,7 +411,7 @@ public static class Engine_GameCulture
 		foreach (string root in new[] { gameDirectory, Path.Combine(gameDirectory, "data") })
 		{
 			string language = Path.Combine(root, "language");
-			if (File.Exists(Path.Combine(language, "cultures.txt")))
+			if (File.Exists(Path.Combine(language, file)))
 			{
 				return language;
 			}

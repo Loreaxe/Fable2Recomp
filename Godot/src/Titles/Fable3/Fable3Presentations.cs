@@ -13,5 +13,34 @@ public partial class Fable3Presentations : Engine_UiPresentationHost
 	/// <summary>Raised once the banks are indexed and documents can be read.</summary>
 	public event System.Action? Loaded;
 
-	protected override void OnLoaded() => Loaded?.Invoke();
+	private bool _cultureMissed;
+
+	public override void _EnterTree() => Refii.Text.Engine_GameCulture.Changed += FollowGuestCulture;
+
+	public override void _ExitTree()
+	{
+		Refii.Text.Engine_GameCulture.Changed -= FollowGuestCulture;
+		base._ExitTree();
+	}
+
+	/// <summary>
+	/// The guest names its language only once its culture table is built, after this host has read
+	/// en-uk's fonts: without the other culture's, every HUD message in it draws the missing glyph.
+	/// </summary>
+	private void FollowGuestCulture(string culture)
+	{
+		_cultureMissed = !ReloadForCulture(culture);
+	}
+
+	protected override void OnLoaded()
+	{
+		if (_cultureMissed)
+		{
+			// The banks were still being read, in the culture before.
+			_cultureMissed = false;
+			ReloadForCulture(Refii.Text.Engine_GameCulture.Current);
+		}
+
+		Loaded?.Invoke();
+	}
 }

@@ -638,6 +638,13 @@ public static class RuntimeConfig
             return false;
         }
 
+        // The console's language and country: the host states both on the guest's command line
+        // from console_language (Refii.Text.Engine_ConsoleLanguage), which outranks these.
+        if (definition.Name is "user_language" or "user_country")
+        {
+            return false;
+        }
+
         // Bookkeeping for the presets, not a choice.
         if (definition.Name is GraphicsPresets.RevisionKey or GraphicsPresets.LegacyDesktopKey or GraphicsPresets.LegacyDesktopRevisionKey)
         {

@@ -243,6 +243,8 @@
 0x822E8E88 = { name = "rex_Cultures_Build" }
 0x822E8948 = { name = "rex_Cultures_Refresh" }
 0x822E8C30 = { name = "rex_Culture_Select" }
+# The language stored with the profile, read and switched to by CGUIGameComponent's ctor.
+0x822EA190 = { name = "rex_Cultures_ApplyStored" }
 # The render scene's object add (scene, object): Fable3/src/hooks/src/scene_guard.cpp skips an add to
 # a scene the 3D Engine has already destroyed (a new game destroys the front end's while objects
 # queued for it are still being added).

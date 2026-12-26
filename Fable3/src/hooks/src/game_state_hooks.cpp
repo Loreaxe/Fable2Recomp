@@ -1,7 +1,8 @@
 // refii - Fable 3's game mode stacks, its GUI screen and its installed cultures, stated at their
 // writers into the table both modules link (core/payload_bridge.h, src/runtime/src/core/
 // stated_game_state.cpp); the host bridge (Fable3/src/hostbridge/src/level_feed.cpp,
-// options_feed.cpp) reads only that table. Every hook runs the guest's body unchanged.
+// options_feed.cpp) reads only that table. Every hook runs the guest's body unchanged, but the stored
+// language's (THE STORED LANGUAGE below).
 //
 // Every address is the Fable 3 TU3 IDB ("disc" marks one TU3 lacks); each offset names its base.
 //
@@ -83,11 +84,18 @@
 //   - the switch sub_822E8C30(index): `index < count` (0x822E8C58) makes it the row in use
 //     (0x822E8CA8).
 // The builds are stated as they return, the table they wrote; the switch from its argument.
+//
+// THE STORED LANGUAGE. CGUIGameComponent's ctor refreshes the table to the console's language and then
+// runs sub_822EA190 (0x82319170..0x82319174, disc sub_822E9EE0 at disc 0x823129DC), which reads the
+// title's profile setting 0x63E83FFE and selects its row (0x822EA370); the ctor ignores its answer.
+// When the player picked a language in our own settings the host states `language_over_profile` and
+// the read is passed over, as on a profile with no language stored. Nothing is written.
 
 #include <atomic>
 #include <cstdint>
 #include <string>
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
 
@@ -107,6 +115,10 @@ REX_EXTERN(__imp__rex_GuiManager_DownloadBox);
 REX_EXTERN(__imp__rex_Cultures_Build);
 REX_EXTERN(__imp__rex_Cultures_Refresh);
 REX_EXTERN(__imp__rex_Culture_Select);
+REX_EXTERN(__imp__rex_Cultures_ApplyStored);
+
+REXCVAR_DEFINE_BOOL(language_over_profile, false, "Language",
+                    "Start in the console's language even when the profile stores another. Stated by the host.");
 
 namespace {
 
@@ -332,4 +344,14 @@ REX_EXTERN(rex_Culture_Select) {
     REXLOG_INFO("[fable3-culture] select row {} ('{}')", index,
                 refii_bridge_culture_code_read(code, sizeof(code)) != 0u ? code : "");
   }
+}
+
+// (): the switch to the language stored with the profile.
+REX_EXTERN(rex_Cultures_ApplyStored) {
+  if (REXCVAR_GET(language_over_profile)) {
+    REXLOG_INFO("[fable3-culture] the language stored with the profile is passed over: the player's setting names one");
+    ctx.r3.u64 = 0u;
+    return;
+  }
+  __imp__rex_Cultures_ApplyStored(ctx, base);
 }

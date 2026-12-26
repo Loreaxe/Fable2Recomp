@@ -623,7 +623,9 @@ public static class StagePackageCommand
                 continue;
             }
 
-            if (RunCodesign("--force", "-s", "-", file) != 0)
+            // An ad-hoc signature needs no trusted time stamp. Without this, codesign can ask Apple's
+            // time server and fails when the build machine's clock is a few minutes off.
+            if (RunCodesign("--force", "--timestamp=none", "-s", "-", file) != 0)
             {
                 return 1;
             }
@@ -631,7 +633,7 @@ public static class StagePackageCommand
             signedInner++;
         }
 
-        if (RunCodesign("--force", "--deep", "-s", "-", "--entitlements", entitlements, bundle) != 0 ||
+        if (RunCodesign("--force", "--deep", "--timestamp=none", "-s", "-", "--entitlements", entitlements, bundle) != 0 ||
             RunCodesign("--verify", "--deep", "--strict", bundle) != 0)
         {
             return 1;

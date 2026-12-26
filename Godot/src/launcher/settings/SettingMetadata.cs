@@ -602,6 +602,7 @@ public static class SettingMetadata
         "render_scale_percent",
         Refii.Lighting.Engine_BakePolicy.Key,
         Refii.Game.GameStartup.SkipVideosKey,
+        Refii.Text.Engine_ConsoleLanguage.Key,
         "camera_invert_x",
         "controller_vibration",
         Refii.Game.GameInput.VibrationStrengthKey,
@@ -618,6 +619,7 @@ public static class SettingMetadata
         [Refii.Game.GameFpsCounter.Key] = (SettingsTab.Display, "Frame Rate & Sync", 61),
         [Refii.Lighting.Engine_BakePolicy.Key] = (SettingsTab.Graphics, "Lighting & Shadows", 51),
         [Refii.Game.GameStartup.SkipVideosKey] = (SettingsTab.Gameplay, "Features & Media", 21),
+        [Refii.Text.Engine_ConsoleLanguage.Key] = (SettingsTab.Gameplay, "Features & Media", 5),
         [Refii.Game.GameInput.VibrationStrengthKey] = (SettingsTab.Controls, "Controller & Prompts", 111),
         [Refii.Game.GameSplitView.OrientationKey] = (SettingsTab.Gameplay, "Co-op & Online Multiplayer", 111),
     };
@@ -726,6 +728,10 @@ public static class SettingMetadata
             "Apply the resolution percentage to the screen instead of 720p. Sharper on large displays, but slower."),
         [Refii.Game.GameStartup.SkipVideosKey] = ("Skip intro videos",
             "Goes straight past the logo videos when the game starts."),
+        [Refii.Text.Engine_ConsoleLanguage.Key] = ("Game language",
+            "A language you pick here comes before the one stored with your save, when your copy of the game has it. "
+            + "Same as this device follows your device's language, and the language stored with your save comes first. "
+            + "Applies the next time you start the game."),
         [Refii.Launcher.LauncherApp.SkipLauncherKey] = ("Skip launcher on startup",
             "Skips the launcher window and opens directly into the game when an installation is ready."),
         [Refii.Lighting.Engine_BakePolicy.Key] = ("Baked lamp shadows",
@@ -1412,6 +1418,11 @@ public static class SettingMetadata
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Skip Intro Videos",
                 "Goes straight past the logo videos when the game starts.",
                 Order: 21),
+            [Refii.Text.Engine_ConsoleLanguage.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Game Language",
+                "A language you pick here comes before the one stored with your save, when your copy of the game has it. "
+                + "Same as this device follows your system, and the language stored with your save comes first.",
+                Order: 5),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",

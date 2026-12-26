@@ -11,7 +11,18 @@
 //   rebuild, code match       0x82382C1C `stw r8`  | disc 0x82373D14 `stw r8`
 // Stated-value key 57 (payload_bridge.h): the current index + 1, 0 for none (-1). The codes are kept
 // by index in src/core/culture_state.cpp.
+//
+// THE LANGUAGE STORED WITH THE PROFILE. The boot (sub_82382D10, disc sub_82373E08) reads the title's
+// profile setting 0x63E83FFE through sub_82383D10 (disc sub_82374D58): with one there it hands XLip the
+// stored languages (`bl sub_82BF6E08` 0x82383E00, disc `bl sub_82BF09C0` 0x82374E48) and answers 1, else
+// 0; the boot then builds the table with "take the console's languages" = that answer inverted
+// (0x82382DBC..0x82382DC8, disc 0x82373EB4..0x82373EC0). When the player picked a language in our own
+// settings the host states `language_over_profile`, and the read answers 0: the game starts as on a
+// profile with no language stored. Nothing is written; the setting stays as the game last wrote it.
 #include <cstdint>
+
+#include <rex/cvar.h>
+#include <rex/logging.h>
 
 #include "vfs_hooks_private.h"
 #include "core/payload_bridge.h"
@@ -19,6 +30,10 @@
 #include "hooks/ppc_externs.h"
 
 PPC_EXTERN_FUNC(__imp__rex_XLip_GetLanguageCode);
+PPC_EXTERN_FUNC(__imp__rex_Languages_ApplyStored);
+
+REXCVAR_DEFINE_BOOL(language_over_profile, false, "Language",
+                    "Start in the console's language even when the profile stores another. Stated by the host.");
 
 namespace {
 
@@ -48,4 +63,15 @@ REX_EXTERN(rex_XLip_GetLanguageCode) {
     if (root == 0u && code != 0u && static_cast<int32_t>(ctx.r3.u32) > 0) {
         refii_bridge_culture_code_stated(index, reinterpret_cast<const char*>(base + code));
     }
+}
+
+// (user): 1 when the profile stored a language and XLip took it.
+REX_EXTERN(rex_Languages_ApplyStored) {
+    REX_FUNC_PROLOGUE();
+    if (REXCVAR_GET(language_over_profile)) {
+        REXLOG_INFO("[language] the language stored with the profile is passed over: the player's setting names one");
+        ctx.r3.u64 = 0u;
+        return;
+    }
+    __imp__rex_Languages_ApplyStored(ctx, base);
 }

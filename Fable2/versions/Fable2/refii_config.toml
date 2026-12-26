@@ -11039,6 +11039,8 @@
 0x82B9B970 = { name = "rex_D3DDevice_BlockUntilIdle" }
 # The installed languages' locale codes, by row (language_current_stated.cpp).
 0x82BECC38 = { name = "rex_XLip_GetLanguageCode" }
+# The boot's read of the language stored with the profile (the same file).
+0x82374D58 = { name = "rex_Languages_ApplyStored" }
 # The theme manager's compose, after the two list ticks of the sim tick (environment_stated.cpp).
 0x8218EB30 = { name = "rex_lhEnvironmentThemeManager_Compose" }
 0x82B9C7F8 = { }

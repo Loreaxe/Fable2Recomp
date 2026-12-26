@@ -348,23 +348,7 @@ public static partial class HostBridge
 	{
 		var message = new byte[MessageCapacity];
 
-		// THE SAVES, stated: the active profile's folder is the guest's user_data_root, and the
-		// content manager is told each title's folder in it (Refii.Save.Engine_SaveLayout), so both
-		// titles share one identity and Fable 3 enumerates Fable 2's saves as its alternate title.
-		// The cache is the app's own container, never under the profile. A command-line value
-		// outranks the config, so the guest writes there whatever its file says.
-		var stated = new List<string>(arguments ?? Array.Empty<string>())
-		{
-			"--user_data_root=" + Refii.Core.Engine_AppRoot.SaveDirectory,
-			"--content_title_folders=" + Refii.Save.Engine_SaveLayout.TitleFoldersArgument(),
-			"--cache_root=" + Refii.Core.Engine_AppRoot.CacheDirectory,
-		};
-		string dlcRoot = Refii.Core.Engine_GameData.DlcRootFor(gameDirectory);
-		if (!string.IsNullOrEmpty(dlcRoot))
-		{
-			stated.Add("--dlc_data_root=" + dlcRoot);
-		}
-		string packed = string.Join('\n', stated);
+		string packed = string.Join('\n', StatedArguments(gameDirectory, arguments));
 
 		try
 		{
@@ -407,6 +391,35 @@ public static partial class HostBridge
 		{
 			return new ProbeResult(false, $"stale host bridge: {exception.Message}");
 		}
+	}
+
+	/// <summary>
+	/// The guest's command line: the caller's <paramref name="arguments"/>, then what the host
+	/// states itself. A command-line value outranks the title's config file.
+	/// </summary>
+	internal static List<string> StatedArguments(string gameDirectory, params string[] arguments)
+	{
+		// THE SAVES, stated: the active profile's folder is the guest's user_data_root, and the
+		// content manager is told each title's folder in it (Refii.Save.Engine_SaveLayout), so both
+		// titles share one identity and Fable 3 enumerates Fable 2's saves as its alternate title.
+		// The cache is the app's own container, never under the profile. A command-line value
+		// outranks the config, so the guest writes there whatever its file says.
+		var stated = new List<string>(arguments ?? Array.Empty<string>())
+		{
+			"--user_data_root=" + Refii.Core.Engine_AppRoot.SaveDirectory,
+			"--content_title_folders=" + Refii.Save.Engine_SaveLayout.TitleFoldersArgument(),
+			"--cache_root=" + Refii.Core.Engine_AppRoot.CacheDirectory,
+		};
+		// THE CONSOLE'S LANGUAGE AND COUNTRY, stated from the player's system or setting: the
+		// guest's first-boot language follows them, and a language the player picked comes before the
+		// one stored in the profile (Refii.Text.Engine_ConsoleLanguage).
+		stated.AddRange(Engine_ConsoleLanguage.StatedArguments(gameDirectory));
+		string dlcRoot = Refii.Core.Engine_GameData.DlcRootFor(gameDirectory);
+		if (!string.IsNullOrEmpty(dlcRoot))
+		{
+			stated.Add("--dlc_data_root=" + dlcRoot);
+		}
+		return stated;
 	}
 
 	/// <summary>

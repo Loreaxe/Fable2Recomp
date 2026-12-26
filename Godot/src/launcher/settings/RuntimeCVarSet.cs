@@ -43,6 +43,9 @@ public static partial class RuntimeCVarsGodot
     /// <summary>Discord Rich Presence: the game's name and the player's level, on their profile.</summary>
     public const string PresenceCategory = "Discord";
 
+    /// <summary>The language the game starts in: the console's, which the host states to the guest.</summary>
+    public const string LanguageCategory = "Language";
+
     /// <summary>The camera and the keyboard and mouse: how the player's hands reach the game.</summary>
     public const string ControlsCategory = "Controls";
 
@@ -176,6 +179,16 @@ public static partial class RuntimeCVarsGodot
             new("discord_presence", PresenceCategory, RuntimeCVarType.Bool, "true",
                 "Show the game you are playing and the level you are in on your "
                 + "Discord profile while Discord is running. Takes effect at the next launch.",
+                ApplyTiming: SettingApplyTiming.NextLaunch),
+            new(Refii.Text.Engine_ConsoleLanguage.Key, LanguageCategory, RuntimeCVarType.String,
+                Refii.Text.Engine_ConsoleLanguage.FromSystem,
+                "The language the game starts in, as the console's language was on an Xbox 360. "
+                + "Same as this device follows your system's language, but a language stored with your "
+                + "save comes first, as on the console. A language you pick here comes before the stored "
+                + "one every time you start the game, and your save is not changed. It only works when "
+                + "your copy of the game has that language; without it nothing changes. "
+                + "Takes effect at the next launch.",
+                Refii.Text.Engine_ConsoleLanguage.Choices,
                 ApplyTiming: SettingApplyTiming.NextLaunch),
             ..KeyBindings(),
             new("glyph_style", ControlsCategory, RuntimeCVarType.String, "auto",

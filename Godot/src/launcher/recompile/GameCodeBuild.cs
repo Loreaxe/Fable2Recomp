@@ -3805,7 +3805,7 @@ public static class GameCodeBuild
 		if (verified != 0)
 		{
 			(int signed, string signOutput) = await RunCaptureAsync(
-				title, codesign, new[] { "--force", "--sign", "-", linkOutput }, control, cancellation)
+				title, codesign, new[] { "--force", "--timestamp=none", "--sign", "-", linkOutput }, control, cancellation)
 				.ConfigureAwait(false);
 			if (signed != 0)
 			{

@@ -93,6 +93,7 @@ public sealed class SettingsLayoutAndSharingTests
             AssertThat(essential["fps_counter"]).IsEqual(SettingsTab.Display);
             AssertThat(essential[Refii.Lighting.Engine_BakePolicy.Key]).IsEqual(SettingsTab.Graphics);
             AssertThat(essential[Refii.Game.GameStartup.SkipVideosKey]).IsEqual(SettingsTab.Gameplay);
+            AssertThat(essential[Refii.Text.Engine_ConsoleLanguage.Key]).IsEqual(SettingsTab.Gameplay);
             AssertThat(essential["vibration_strength"]).IsEqual(SettingsTab.Controls);
             AssertThat(essential["coop_split_screen_orientation"]).IsEqual(SettingsTab.Gameplay);
             AssertThat(essential[AndroidQuickSettings.TouchOpacityKey]).IsEqual(SettingsTab.Controls);
