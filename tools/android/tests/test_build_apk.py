@@ -128,6 +128,17 @@ class BuildApkTests(unittest.TestCase):
             record.unlink()
             build_apk.plan(config, Path(temp) / 'out', None)
 
+    def test_our_own_engines_templates_are_not_checked_against_the_patches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = self.config(temp)
+            templates = Path(config['templates'])
+            (templates / 'patches.txt').write_text('a' * 64 + '  0099-other.diff\n', encoding='utf-8')
+            (templates / 'version.txt').write_text('4.7.1.stable.mono\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'other Godot patches'):
+                build_apk.plan(config, Path(temp) / 'out', None)
+            (templates / 'version.txt').write_text('4.8.refii2.mono\n', encoding='utf-8')
+            self.assertNotIn('templates', dict(build_apk.plan(config, Path(temp) / 'out', None)))
+
     def test_signing_passwords_come_from_the_json_and_are_required_with_a_keystore(self):
         with tempfile.TemporaryDirectory() as temp:
             secrets = Path(temp) / 'passwords.json'

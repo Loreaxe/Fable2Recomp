@@ -3,14 +3,23 @@
 #   python tools/android/build-apk.py --config ~/.config/refii-android/build-apk.toml --output ../android-local/release-01
 # Relative paths are read against this file's own folder. See docs/android.md, "Build the APK".
 
-# Godot 4.7.1 .NET editor, and the patched Android templates (tools/android/godot-patches).
+# The engine is the one the templates are from (their version.txt), and the editor has to match.
+#
+# Official Godot 4.7.1: its .NET editor and the patched Android templates (tools/android/godot-patches).
 godot = "/tools/godot/Godot_v4.7.1-stable_mono_linux.x86_64"
 templates = "/tools/godot-templates-patched"
 # Only needed when `templates` does not exist yet: build-apk.py builds it from these.
 # godot_source = "/src/godot-4.7.1-stable"
 # official_templates = "/tools/godot-templates-4.7.1-mono"
+#
+# Our own engine (github.com/Fable2Recomp/godot, from the release with Android templates on): the
+# release's Linux editor, with its GodotSharp folder beside it, and the folder the release's Android
+# template archive unpacks to (android_debug.apk, android_release.apk, android_source.zip, version.txt).
+# godot = "/tools/godot-refii/Godot_v4.8-refii2_mono_linux.x86_64"
+# templates = "/tools/godot-refii-android-templates"
 
-dotnet = "/usr/share/dotnet"                     # .NET 9 SDK with the android workload
+# .NET SDK with the android workload: 9 for the official Godot 4.7.1, 10 for our own engine.
+dotnet = "/usr/share/dotnet"
 jdk = "/usr/lib/jvm/java-17-openjdk-amd64"
 sdk = "/opt/android-sdk"                         # platform 36, build-tools 36.1.0
 ndk = "/opt/android-sdk/ndk/29.0.14206865"       # r29

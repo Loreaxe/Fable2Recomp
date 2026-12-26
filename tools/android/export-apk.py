@@ -21,6 +21,7 @@ import sys
 import time
 import zipfile
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 from android_common import (EXPORT_TEARDOWN_WHITELIST, executable, export_errors, ndk_prebuilt,
                             private_resource, safe_relative, sha256)
@@ -261,24 +262,69 @@ def android_export_settings(text: str, rendering_method: str = "forward_plus") -
 STARTUP_SPLASH = "res://assets/ui/preparation_seal.png"
 
 
-def pin_android_engine(project: Path) -> None:
-    """Take the staged copy back to the Godot the Android templates are built from.
+# The official Godot the patched templates of tools/android/godot-patches are built from.
+OFFICIAL_ENGINE = "4.7.1.stable.mono"
+# Our own Godot (github.com/Fable2Recomp/godot), which carries those patches as engine commits.
+OWN_ENGINE = re.compile(r"4\.[0-9]+\.refii[0-9]+\.mono")
 
-    The desktop runs our own Godot 4.8 on .NET 10. Android keeps the official 4.7.1 with this
-    repository's patches, so the copy asks for its packages, .NET and feature tag. NuGet.config goes:
-    it sends Godot's packages to the desktop editor's folder, which has no 4.7.1.
+
+def android_engine(templates: Path) -> tuple[str, bool]:
+    """The templates' version (their version.txt) and whether they are our own engine's.
+
+    The templates decide which engine the export is for: the editor has to print the same version,
+    and the staged project is set up for that engine (pin_android_engine or use_own_engine).
     """
-    for path, pattern, replacement in (
-        (project / "refii-launcher.csproj", r'Sdk="Godot\.NET\.Sdk/[^"]+"', 'Sdk="Godot.NET.Sdk/4.7.1"'),
-        (project / "refii-launcher.csproj", r"<TargetFramework>net[0-9.]+</TargetFramework>",
-         "<TargetFramework>net8.0</TargetFramework>"),
-        (project / "project.godot", r'config/features=PackedStringArray\("[0-9.]+"', 'config/features=PackedStringArray("4.7"'),
-    ):
-        text, count = re.subn(pattern, replacement, path.read_text(encoding="utf-8"))
-        if count != 1:
-            raise ValueError(f"Expected exactly one {pattern} in {path.name}")
-        path.write_text(text, encoding="utf-8")
+    version = (templates / "version.txt").read_text(encoding="utf-8").strip()
+    if version == OFFICIAL_ENGINE:
+        return version, False
+    if OWN_ENGINE.fullmatch(version):
+        return version, True
+    raise ValueError(f"Expected the official Godot 4.7.1 .NET templates or our own engine's, found {version}")
+
+
+def replace_once(path: Path, pattern: str, replacement: str) -> None:
+    text, count = re.subn(pattern, lambda _: replacement, path.read_text(encoding="utf-8"))
+    if count != 1:
+        raise ValueError(f"Expected exactly one {pattern} in {path.name}")
+    path.write_text(text, encoding="utf-8")
+
+
+def pin_android_engine(project: Path) -> None:
+    """Take the staged copy back to the official Godot the patched Android templates are built from.
+
+    The desktop runs our own Godot 4.8 on .NET 10. The patched templates are the official 4.7.1,
+    so the copy asks for its packages, .NET and feature tag. NuGet.config goes: it sends Godot's
+    packages to the desktop editor's folder, which has no 4.7.1.
+    """
+    replace_once(project / "refii-launcher.csproj", r'Sdk="Godot\.NET\.Sdk/[^"]+"', 'Sdk="Godot.NET.Sdk/4.7.1"')
+    replace_once(project / "refii-launcher.csproj", r"<TargetFramework>net[0-9.]+</TargetFramework>",
+                 "<TargetFramework>net8.0</TargetFramework>")
+    replace_once(project / "project.godot", r'config/features=PackedStringArray\("[0-9.]+"',
+                 'config/features=PackedStringArray("4.7"')
     (project / "NuGet.config").unlink()
+
+
+def use_own_engine(project: Path, packages: Path) -> str:
+    """Set the staged copy up for our own engine's Android templates; returns the project's framework.
+
+    `packages` is the folder of C# packages beside the exporting editor (GodotSharp/Tools/nupkgs).
+    The copy asks for exactly that editor's packages and takes them from that folder, so the
+    Android build does not depend on which engine release the desktop is pinned to. Android's older
+    framework goes: GodotSharp of 4.8 is built for the desktop's, and a project cannot target less.
+    """
+    versions = [path.name[len("Godot.NET.Sdk."):-len(".nupkg")] for path in packages.glob("Godot.NET.Sdk.*.nupkg")]
+    if len(versions) != 1:
+        raise ValueError(f"Expected exactly one Godot.NET.Sdk package in {packages}, found {len(versions)}")
+    project_file = project / "refii-launcher.csproj"
+    replace_once(project_file, r'Sdk="Godot\.NET\.Sdk/[^"]+"', f'Sdk="Godot.NET.Sdk/{versions[0]}"')
+    frameworks = re.findall(r"<TargetFramework>(net[0-9.]+)</TargetFramework>", project_file.read_text(encoding="utf-8"))
+    if len(frameworks) != 1:
+        raise ValueError("Expected exactly one TargetFramework in refii-launcher.csproj")
+    replace_once(project / "src/android/Android.targets", r"<TargetFramework>net[0-9.]+</TargetFramework>",
+                 f"<TargetFramework>{frameworks[0]}</TargetFramework>")
+    replace_once(project / "NuGet.config", r'<add key="refii-godot" value="[^"]*" />',
+                 '<add key="refii-godot" value=' + quoteattr(str(packages)) + " />")
+    return frameworks[0]
 
 
 def startup_splash_settings(project_text: str) -> str:
@@ -526,10 +572,8 @@ def configure_launch_arguments(data: bytes, rendering_method: str, gpu_profile: 
 
 
 def install_template(templates: Path, project: Path, editor: Path) -> str:
-    """Install matching official templates into isolated project/editor roots."""
-    version = (templates / "version.txt").read_text(encoding="utf-8").strip()
-    if version != "4.7.1.stable.mono":
-        raise ValueError("Expected official Godot 4.7.1 .NET templates")
+    """Install the templates into isolated project/editor roots."""
+    version, _ = android_engine(templates)
     template_root = editor.parent / "editor_data/export_templates" / version
     template_root.mkdir(parents=True)
     for name in ("android_debug.apk", "android_release.apk", "android_source.zip", "version.txt"):
@@ -632,7 +676,9 @@ def main() -> int:
         target = project / path.relative_to(source / "Godot")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
-    pin_android_engine(project)
+    engine_version, own_engine = android_engine(args.templates)
+    if not own_engine:
+        pin_android_engine(project)
     entry = project / "src/android/AndroidGame.tscn"
     if not entry.is_file():
         raise ValueError("Android entry scene missing; wait for source completion before export")
@@ -662,10 +708,12 @@ def main() -> int:
     editor = editor_dir / args.godot.name
     shutil.copy2(args.godot, editor)
     if not (args.godot.parent / "GodotSharp").is_dir():
-        raise ValueError("Use the official .NET Godot editor with adjacent GodotSharp directory")
+        raise ValueError("Use the .NET Godot editor with adjacent GodotSharp directory")
     shutil.copytree(args.godot.parent / "GodotSharp", editor_dir / "GodotSharp")
+    # The official engine's project builds for .NET 9 on Android (Android.targets).
+    managed_framework = use_own_engine(project, editor_dir / "GodotSharp/Tools/nupkgs") if own_engine else "net9.0"
     (editor_dir / "_sc_").write_text("", encoding="utf-8")
-    settings = editor_dir / "editor_data/editor_settings-4.7.tres"
+    settings = editor_dir / ("editor_data/editor_settings-" + ".".join(engine_version.split(".")[:2]) + ".tres")
     settings.parent.mkdir()
     settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n' +
         'export/android/java_sdk_path = ' + json.dumps(args.jdk.as_posix()) + '\n' +
@@ -722,8 +770,8 @@ def main() -> int:
         project / "refii-launcher.csproj", "--configuration", "Debug",
         "-p:REFII_NO_TESTS=1", "-p:UseSharedCompilation=false"], project)
     run("godot-version", [editor, "--version"])
-    if "4.7.1.stable.mono" not in (output / "godot-version.log").read_text(encoding="utf-8"):
-        raise ValueError("Require matching Godot 4.7.1 .NET editor")
+    if engine_version not in (output / "godot-version.log").read_text(encoding="utf-8"):
+        raise ValueError(f"The editor is not the templates' Godot {engine_version}")
     base = output / "refii-base.apk"
     try:
         run("godot-export", [editor, "--headless", "--path", project, "--export-debug", "Android ARM64", base], project)
@@ -803,13 +851,14 @@ def main() -> int:
         output=output / "verification", build_tools=args.build_tools, min_sdk=args.min_sdk, target_sdk=args.target_sdk,
         package=args.package, version_code=args.version_code, private_module=args.private_module,
         private_module_manifest=args.private_module_manifest, published_dll=dll, project=project, debug_network=args.debug_network, netplay=args.netplay, phone_installer=bool(args.phone_compiler_bundle),
-        nativeaot=args.nativeaot, published_native=published_native)
+        nativeaot=args.nativeaot, published_native=published_native, managed_framework=managed_framework)
     result = verifier.audit(verify_args)
     result = dict(apk=str(final), apk_sha256=result["apk_sha256"], apk_bytes=final.stat().st_size,
         managed_runtime=result["managed_runtime"], managed_sha256=result["managed_sha256"],
         native_manifest_sha256=sha256(args.native_manifest),
         source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
-        staged_source_count=len(files), source_unchanged_during_export=True, version=version,
+        staged_source_count=len(files), source_unchanged_during_export=True, version=version, own_engine=own_engine,
+        managed_framework=managed_framework,
         package=args.package, version_code=args.version_code, version_name=args.version_name,
         min_sdk=args.min_sdk, target_sdk=args.target_sdk, rendering_method=args.rendering_method, gpu_profile=args.gpu_profile, command_line=launch_report,
         debug_network=args.debug_network, netplay=args.netplay, nativeaot=args.nativeaot,

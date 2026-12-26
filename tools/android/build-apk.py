@@ -9,7 +9,8 @@ checkout. The steps, each a script of its own that can also be run by hand:
 
   1. templates  tools/android/godot-patches/build-templates.py, only when the config's
                 `templates` directory does not exist yet and `godot_source` and
-                `official_templates` say how to make it
+                `official_templates` say how to make it (the official Godot 4.7.1 only; our
+                own engine's templates are downloaded from its release and used as they are)
   2. native     tools/android/build-native.py --rexnet       -> <output>/native
   3. bundle     tools/android/pack-phone-bundle.py           -> <output>/compiler-bundle
   4. export     tools/android/export-apk.py (signs and verifies) -> <output>/apk
@@ -29,6 +30,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +40,8 @@ import tomllib
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'tools/android'
 PASSWORD_ENV = ('REFII_ANDROID_STORE_PASSWORD', 'REFII_ANDROID_KEY_PASSWORD')
+# The template version of our own Godot (export-apk.py has the same pattern).
+OWN_ENGINE = re.compile(r'4\.[0-9]+\.refii[0-9]+\.mono')
 REQUIRED = ('godot', 'templates', 'dotnet', 'jdk', 'sdk', 'ndk', 'phone_tools_from')
 
 
@@ -56,7 +60,11 @@ def load_config(path: Path) -> dict:
 
 def check_templates(templates: Path) -> None:
     """Refuses templates built with other Godot patches than godot-patches/ holds now. Templates from before
-    the record existed are used with a warning: what they carry cannot be read back."""
+    the record existed are used with a warning: what they carry cannot be read back. Our own engine's
+    templates carry the patches as engine commits and are not checked."""
+    version = templates / 'version.txt'
+    if version.is_file() and OWN_ENGINE.fullmatch(version.read_text(encoding='utf-8').strip()):
+        return
     spec = importlib.util.spec_from_file_location('build_templates', TOOLS / 'godot-patches/build-templates.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

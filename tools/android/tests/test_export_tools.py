@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -89,6 +90,55 @@ class PrivacyAndStagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 (project / "refii-launcher.csproj").write_text("<Project />", encoding="utf-8")
                 exporter.pin_android_engine(project)
+
+    def test_the_templates_say_which_engine_the_export_is_for(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            templates = Path(temporary)
+            for text, expected in (("4.7.1.stable.mono\n", ("4.7.1.stable.mono", False)),
+                                   ("4.8.refii2.mono\n", ("4.8.refii2.mono", True)),
+                                   ("4.9.refii12.mono", ("4.9.refii12.mono", True))):
+                (templates / "version.txt").write_text(text, encoding="utf-8")
+                self.assertEqual(exporter.android_engine(templates), expected)
+            for text in ("4.8.stable.mono", "4.7.2.stable.mono", "4.8.refii2", "4.8.refii2.mono.extra", ""):
+                (templates / "version.txt").write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    exporter.android_engine(templates)
+
+    def test_the_staged_copy_takes_our_own_engines_packages_from_the_editor(self):
+        source = Path(__file__).resolve().parents[3] / "Godot"
+        with tempfile.TemporaryDirectory() as temporary:
+            project, packages = Path(temporary) / "project", Path(temporary) / "editor & more/nupkgs"
+            (project / "src/android").mkdir(parents=True)
+            packages.mkdir(parents=True)
+            for name in ("refii-launcher.csproj", "project.godot", "NuGet.config", "src/android/Android.targets"):
+                shutil.copyfile(source / name, project / name)
+            features = (project / "project.godot").read_text(encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exactly one Godot.NET.Sdk package"):
+                exporter.use_own_engine(project, packages)
+            for name in ("Godot.NET.Sdk.4.8.0-refii.7.nupkg", "GodotSharp.4.8.0-refii.7.nupkg",
+                         "Godot.SourceGenerators.4.8.0-refii.7.nupkg"):
+                (packages / name).write_bytes(b"")
+            framework = exporter.use_own_engine(project, packages)
+            staged = (project / "refii-launcher.csproj").read_text(encoding="utf-8")
+            # The editor's own packages, whichever release the desktop is pinned to.
+            self.assertEqual(staged.count('Sdk="Godot.NET.Sdk/4.8.0-refii.7"'), 1)
+            self.assertRegex(framework, r"^net[0-9]+\.0$")
+            self.assertIn(f"<TargetFramework>{framework}</TargetFramework>", staged)
+            # Android builds for the desktop's framework: nothing older can reference GodotSharp 4.8.
+            targets = (project / "src/android/Android.targets").read_text(encoding="utf-8")
+            self.assertEqual(targets.count(f"<TargetFramework>{framework}</TargetFramework>"), 1)
+            self.assertNotIn("net9.0</TargetFramework>", targets)
+            # Godot's packages come from the editor's folder and nowhere else.
+            config = ET.parse(project / "NuGet.config").getroot()
+            sources = {node.get("key"): node.get("value") for node in config.find("packageSources").findall("add")}
+            self.assertEqual(sources["refii-godot"], str(packages))
+            mapped = [node.get("pattern") for node in config.find("packageSourceMapping")
+                      .find("packageSource[@key='refii-godot']").findall("package")]
+            self.assertEqual(sorted(mapped), ["Godot.NET.Sdk", "Godot.SourceGenerators", "GodotSharp", "GodotSharpEditor"])
+            self.assertEqual((project / "project.godot").read_text(encoding="utf-8"), features)
+            (packages / "Godot.NET.Sdk.4.8.0-refii.8.nupkg").write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "exactly one Godot.NET.Sdk package"):
+                exporter.use_own_engine(project, packages)
 
     def test_source_ancestor_links_and_junctions_rejected_before_copy(self):
         with tempfile.TemporaryDirectory() as temporary:

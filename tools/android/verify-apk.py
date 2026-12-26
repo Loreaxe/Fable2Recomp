@@ -262,8 +262,9 @@ def audit(args: argparse.Namespace) -> dict:
         elif MANAGED_ENTRY in names:
             managed_sha = data_sha256(apk.read(MANAGED_ENTRY))
             config = json.loads(apk.read(MANAGED_ENTRY.replace(".dll", ".runtimeconfig.json")))
-            if config.get("runtimeOptions", {}).get("tfm") != "net9.0":
-                failures.append("Embedded managed target must be net9.0")
+            framework = getattr(args, "managed_framework", None) or "net9.0"
+            if config.get("runtimeOptions", {}).get("tfm") != framework:
+                failures.append("Embedded managed target must be " + framework)
             if args.published_dll and managed_sha != sha256(args.published_dll):
                 failures.append("Embedded assembly differs from freshly published assembly")
     for name, path in inputs.items():
@@ -358,6 +359,9 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--private-module", type=Path)
     parser.add_argument("--private-module-manifest", type=Path, help="Optional matching private builder metadata; compares binary hash and runtime header identities")
     parser.add_argument("--published-dll", type=Path)
+    parser.add_argument("--managed-framework", default="net9.0",
+        help="The .NET framework the embedded assembly must target: net9.0 with the official Godot 4.7.1, "
+        "the desktop's (net10.0) with our own engine")
     parser.add_argument("--nativeaot", action="store_true",
         help="Require the NativeAOT layout: librefii-launcher.so with Godot's entry, and no Mono runtime or IL assemblies")
     parser.add_argument("--published-native", type=Path, help="With --nativeaot: the freshly published library to match")
