@@ -212,6 +212,14 @@ public class RayTracingSettingsTests
     }
 
     [TestCase]
+    [RequireGodotRuntime]
+    public void TestTracedPicturesRunTheShadersLightFunctions()
+    {
+        // Without it lamps shine through walls: their static shadows are only looked up in light().
+        AssertThat(Godot.ProjectSettings.GetSetting("rendering/pathtracing/use_light_functions").AsBool()).IsTrue();
+    }
+
+    [TestCase]
     public void TestFsr3CountsAsTemporalForTheMipBias()
     {
         float bias = GameWindowSettings.ResolveTextureMipmapBias(

@@ -93,6 +93,7 @@ rendering_device/d3d12/max_resource_descriptors_per_frame=65536
 rendering_device/d3d12/max_sampler_descriptors_per_frame=2048
 rendering_device/d3d12/max_misc_descriptors_per_frame=4096
 pathtracing/smooth_fade=true
+pathtracing/use_light_functions=true
 
 [shader_globals]
 

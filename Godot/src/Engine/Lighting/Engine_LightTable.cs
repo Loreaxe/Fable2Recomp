@@ -17,6 +17,9 @@ namespace Refii.Lighting;
 /// the shader fetches its texel by that slot, measures the distance itself and recovers the
 /// guest's linear ramp and the shadow separately. Our shaders never use SPECULAR_AMOUNT for
 /// anything else.
+/// The path tracer needs rendering/pathtracing/use_light_functions (project.godot) to run light()
+/// too. Its own model takes that number for a strength and misses the static shadow atlas: the
+/// node's shadow leaves the walls out (ShadowCasterMask), so lamps would shine through them.
 ///
 /// Refreshed once per frame by <see cref="Engine_LightShadowBudget"/>: a flickering torch moves
 /// its range every frame, and the texel has to say what the node says.
