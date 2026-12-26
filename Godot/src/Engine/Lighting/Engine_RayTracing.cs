@@ -46,7 +46,7 @@ public static class Engine_RayTracing
 	/// of the sky (<c>rendering/pathtracing/use_environment_ambient_light</c>), and only surfaces
 	/// within this many metres shade it (<c>rendering/pathtracing/ambient_light_reach</c>): fully up
 	/// to half the distance, fading out up to the whole. Contact shadows and corners stay; a canopy
-	/// ten metres up no longer turns the ground under it black. Mirrors and water keep the real sky.
+	/// ten metres up no longer turns the ground under it black. Mirrors keep the real sky.
 	///
 	/// The third engine setting (<c>rendering/pathtracing/use_material_ambient_occlusion</c>) makes
 	/// the materials' <c>AO</c> and <c>AO_LIGHT_AFFECT</c> count while tracing as they do without:
@@ -54,7 +54,7 @@ public static class Engine_RayTracing
 	/// grass) and the sun by a share of it, and the tracer ignored both, so its fill and its sunlit
 	/// ground came out brighter than the game's.
 	/// </summary>
-	public const float ShadeFillReachMetres = 1.0f;
+	public const float ShadeFillReachMetres = 0.5f;
 
 	/// <summary>The engine's three project settings for the shade fill. Engines without them are left alone.</summary>
 	public const string EngineAmbientSetting = "rendering/pathtracing/use_environment_ambient_light";
