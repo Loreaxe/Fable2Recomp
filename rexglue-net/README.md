@@ -62,6 +62,21 @@ upstream's work plus our delta:
 | `src/rexnet/core/src/ffi.rs` | none | identical to the SDK copy since the friend-path work (2026-10-07) went into the SDK tree itself: we own RexNet, so the overlay is no longer where its fixes live |
 | `src/system/xsocket.cpp`, `src/kernel/xam/xam_net.cpp` | none | upstream absorbed our version verbatim |
 
+### Fixes taken from upstream after 0.10.0
+
+Each file is our SDK copy plus the change named here. When an SDK update brings the change, drop it here.
+
+| Shadow file | Upstream change |
+|---|---|
+| `src/codegen/builders/floating_point.cpp` | pull request 577: `fctid`, `fctidz` at 2^63 |
+| `src/codegen/builders/logical.cpp` | pull request 577: carry of `srad`, `sraw` for large shifts |
+| `src/codegen/builders/vector.cpp` | pull request 577: NaN and CR6 in `vcmpbfp`; `57b701b5`: -32768 in `vupkd3d128`, short pair only |
+| `src/codegen/builders/context.cpp` | `43c2983d`: FP mode after a mid function hook |
+| `src/codegen/builders/system.cpp` | `d8dbcd56`: `dcbz` clears 128 bytes |
+| `src/audio/xma_context.cpp`, `include/rex/audio/xma/context.h` | `f4ed3d73`: loop end in the packet header; `7e3ecfa5`: end of input and output buffer |
+
+A change to the builders makes the launcher build the game code again once on every install.
+
 The rebase was a `git merge-file` 3-way against each file's original base
 (`784d804`, `8fb48f2`, `b1959f5`, `29eaa8a`). Nine merged clean. `xgi_app.cpp`
 conflicted twice, in `XSessionWriteStats` and `XSessionFlushStats`: upstream

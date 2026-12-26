@@ -149,18 +149,22 @@ bool XmaContext::Work() {
     }
   }
 
+  bool wrote_any = false;
   while (remaining_subframe_blocks_in_output_buffer_ >= minimum_subframe_decode_count) {
     Decode(&data);
-    Consume(&output_rb, &data);
+    wrote_any |= Consume(&output_rb, &data) > 0;
 
-    if (!data.IsAnyInputBufferValid() || data.error_status == 4) {
+    // The input may end while the last frame still has subframes to hand out.
+    if ((!data.IsAnyInputBufferValid() && current_frame_remaining_subframes_ == 0) ||
+        data.error_status == 4) {
       break;
     }
   }
 
   data.output_buffer_write_offset = output_rb.write_offset() / kOutputBytesPerBlock;
 
-  if (output_rb.empty()) {
+  // Equal offsets mean a full ring only when something was written.
+  if (wrote_any && output_rb.empty()) {
     data.output_buffer_valid = 0;
   }
 
@@ -263,16 +267,11 @@ void XmaContext::SwapInputBuffer(XMA_CONTEXT_DATA* data) {
 }
 
 void XmaContext::UpdateLoopStatus(XMA_CONTEXT_DATA* data) {
-  if (data->loop_count == 0) {
+  if (!IsAtLoopEnd(*data)) {
     return;
   }
 
   const uint32_t loop_start = std::max(kBitsPerPacketHeader, data->loop_start);
-  const uint32_t loop_end = std::max(kBitsPerPacketHeader, data->loop_end);
-
-  if (data->input_buffer_read_offset != loop_end) {
-    return;
-  }
 
   data->input_buffer_read_offset = loop_start;
   loop_start_skip_pending_ = true;
@@ -443,14 +442,13 @@ void XmaContext::StoreContextMerged(const XMA_CONTEXT_DATA& data,
   fresh.input_buffer_read_offset = data.input_buffer_read_offset;
   fresh.error_status = data.error_status;
   fresh.current_buffer = data.current_buffer;
-  fresh.output_buffer_read_offset = data.output_buffer_read_offset;
 
   fresh.Store(context_ptr);
 }
 
-void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data) {
+uint8_t XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data) {
   if (!current_frame_remaining_subframes_) {
-    return;
+    return 0;
   }
 
   if (loop_frame_output_limit_ > 0) {
@@ -461,7 +459,7 @@ void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* 
       remaining_subframe_blocks_in_output_buffer_ -= data->output_buffer_padding;
       current_frame_remaining_subframes_ = 0;
       loop_frame_output_limit_ = 0;
-      return;
+      return 0;
     }
   }
 
@@ -492,6 +490,7 @@ void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* 
 
   remaining_subframe_blocks_in_output_buffer_ -= subframes_to_write + headroom;
   current_frame_remaining_subframes_ -= subframes_to_write;
+  return static_cast<uint8_t>(subframes_to_write);
 }
 
 int XmaContext::PrepareDecoder(int sample_rate, bool is_two_channel) {
@@ -575,11 +574,7 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
 
   // Loop-end frame: decode it here (output limited to loop_subframe_end),
   // jump to loop_start afterwards in the next-offset step.
-  bool is_loop_end_frame = false;
-  if (data->loop_count > 0) {
-    const uint32_t loop_end = std::max(kBitsPerPacketHeader, data->loop_end);
-    is_loop_end_frame = (data->input_buffer_read_offset == loop_end);
-  }
+  const bool is_loop_end_frame = IsAtLoopEnd(*data);
 
   if (!data->output_buffer_block_count) {
     REXAPU_ERROR("XmaContext {}: Error - Received 0 for output_buffer_block_count!", id());
@@ -592,6 +587,14 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
 
   const uint32_t current_input_size = GetCurrentInputBufferSize(data);
   const uint32_t current_input_packet_count = current_input_size / kBytesPerPacket;
+
+  // Without a swap here Work() would spin on this offset with the context locked.
+  if (data->input_buffer_read_offset >= size_t{current_input_size} * 8) {
+    REXAPU_ERROR("XmaContext {}: Input read offset {} is at or past the end of the input buffer",
+                 id(), static_cast<uint32_t>(data->input_buffer_read_offset));
+    SwapInputBuffer(data);
+    return;
+  }
 
   const int16_t packet_index = GetPacketNumber(current_input_size, data->input_buffer_read_offset);
 
