@@ -867,6 +867,10 @@ float water_directional_ray_vis(
 #endif
 
 void fragment() {
+#ifdef RT
+	// Path traced: the reflections are in EMISSION and the glitter in light(). A traced reflection comes on top of both.
+	SPECULAR = 0.0;
+#endif
 	// Evaluate local & world XZ derivatives unconditionally before any control flow (DXIL rule).
 	vec2 local_xz_dx = dFdx(v_local.xz);
 	vec2 local_xz_dy = dFdy(v_local.xz);
