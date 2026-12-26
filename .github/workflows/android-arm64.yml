@@ -6,6 +6,12 @@
 #   manual run          build, and replace this platform's nightly package unless "publish" is
 #                       unticked. The nightly itself starts every platform this way.
 #
+# THE ENGINE is the default at the end of the build job's `engine` line, for tags, the nightly and a
+# manual run that leaves "engine" at "default". It stays 4.7.1 until a build with our own engine has
+# run on a phone (tools/android/godot-patches/README.md, "The move to our own engine"). A manual run
+# can name the other one: that is how a 4.8 build is made for that test (it is never published, only
+# kept as the run's artifact), and how the official 4.7.1 stays available after the default has moved.
+#
 # Signing needs four repository secrets: ANDROID_KEYSTORE_B64 (the release keystore, base64),
 # ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD and ANDROID_KEY_PASSWORD. Keep the keystore: an APK
 # only updates an install signed with the same key (docs/android.md, "Release builds").
@@ -20,6 +26,11 @@ on:
         description: Publish this build as this platform's nightly dev build
         type: boolean
         default: true
+      engine:
+        description: "Engine: default, 4.8 (our own) or 4.7.1 (official with patches)"
+        type: choice
+        options: [default, '4.8', '4.7.1']
+        default: default
 
 # A newer push to the same pull request or branch replaces the run in progress. Tag builds are
 # never cancelled.
@@ -35,11 +46,15 @@ jobs:
     uses: ./.github/workflows/reusable-build-android.yml
     with:
       artifact: android-arm64
+      # The engine a manual run names, else the default: the last value on this line.
+      engine: ${{ (inputs.engine == '4.8' || inputs.engine == '4.7.1') && inputs.engine || '4.7.1' }}
     secrets: inherit
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    # A manual run that names 4.8 never publishes: our own engine reaches players by becoming the
+    # default, after its test on a phone.
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish && inputs.engine != '4.8')
     permissions:
       contents: write
     uses: ./.github/workflows/reusable-publish.yml

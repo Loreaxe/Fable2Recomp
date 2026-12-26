@@ -2,7 +2,8 @@
 # as docs/android.md describes. Three jobs, because two inputs take hours from nothing and change
 # only with their pins:
 #
-#   templates   Godot's Android templates with tools/android/godot-patches applied
+#   templates   Godot's Android templates: our own engine's from its release, or the official
+#               4.7.1's with tools/android/godot-patches applied (the `engine` input)
 #   llvm        the phone compiler's Clang and LLD, cross-built from llvm-project at the pin
 #   apk         the runtime, the phone generator and bridge, the bundle and the export
 #
@@ -10,6 +11,12 @@
 # miss is saved from main and from pull requests: a pull request's later runs then skip the
 # 35-minute LLVM build, and every run reads main's. Tags skip the save (a tag's cache is visible to
 # that tag only).
+#
+# THE ENGINE. '4.8' is our own Godot (github.com/Fable2Recomp/godot), whose release carries the
+# Android templates with the former patches as engine commits: the templates job only downloads and
+# checks them. '4.7.1' is the official Godot with tools/android/godot-patches, rebuilt here. Both stay
+# until a 4.8 build has been tested on a phone; android-arm64.yml says which one a build takes.
+# tools/android/export-apk.py sets the project up for the engine the templates are from.
 name: Build Android (shared steps)
 
 on:
@@ -17,6 +24,10 @@ on:
     inputs:
       artifact:
         description: The name the package is uploaded under
+        type: string
+        required: true
+      engine:
+        description: "The engine the APK is built with: '4.8' (our own) or '4.7.1' (official, patched)"
         type: string
         required: true
     secrets:
@@ -33,7 +44,18 @@ permissions:
   contents: read
 
 env:
+  # The official Godot of the '4.7.1' engine.
   GODOT_VERSION: 4.7.1
+  # Our own engine's release for the '4.8' engine, and the SHA-256 of the two files taken from it:
+  # the Linux editor (Godot_v<release>_mono_linux_x86_64.zip) and the archive with the Android
+  # templates (Godot_v<release>_mono_<OWN_GODOT_TEMPLATES>, which holds templates/android_debug.apk,
+  # android_release.apk, android_source.zip and version.txt). The release states them in
+  # SHA256-SUMS.txt and SHA256-SUMS-android.txt. UNFILLED stops a '4.8' build at its first step; a
+  # published release never changes its files, so a checksum that is filled in stays.
+  OWN_GODOT_VERSION: 4.8-refii2
+  OWN_GODOT_TEMPLATES: android_export_templates.tpz
+  OWN_GODOT_EDITOR_SHA256: UNFILLED
+  OWN_GODOT_TEMPLATES_SHA256: UNFILLED
   # The runtime's NDK r29 (Clang 21) and the LLVM revision it was built from. They move together with
   # the pins in tools/android (NATIVE.md).
   NDK_RUNTIME: 29.0.14206865
@@ -53,17 +75,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check the engine choice
+        env:
+          ENGINE: ${{ inputs.engine }}
+        run: |
+          case "$ENGINE" in
+            4.7.1) ;;
+            4.8)
+              if [ "$OWN_GODOT_EDITOR_SHA256" = UNFILLED ] || [ "$OWN_GODOT_TEMPLATES_SHA256" = UNFILLED ]; then
+                echo "::error::The checksums of engine release $OWN_GODOT_VERSION are not filled in (OWN_GODOT_*_SHA256 in reusable-build-android.yml)"
+                exit 1
+              fi ;;
+            *) echo "::error::Unknown engine '$ENGINE': use 4.8 or 4.7.1"; exit 1 ;;
+          esac
+
+      # Our own engine: the release's Android templates as they are.
+      - name: Download our engine's Android templates
+        if: inputs.engine == '4.8'
+        run: |
+          set -euo pipefail
+          archive="Godot_v${OWN_GODOT_VERSION}_mono_${OWN_GODOT_TEMPLATES}"
+          curl -fsSLo "$RUNNER_TEMP/templates.tpz" \
+            "https://github.com/Fable2Recomp/godot/releases/download/${OWN_GODOT_VERSION}/${archive}"
+          echo "$OWN_GODOT_TEMPLATES_SHA256  $RUNNER_TEMP/templates.tpz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/templates"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" templates/android_debug.apk templates/android_release.apk \
+            templates/android_source.zip templates/version.txt -d "$RUNNER_TEMP/templates"
+          rm "$RUNNER_TEMP/templates.tpz"
+          cat "$RUNNER_TEMP/templates/version.txt"
+
+      # The official 4.7.1 from here to the upload: built with the patches, or restored from the cache.
       - id: key
+        if: inputs.engine == '4.7.1'
         run: echo "key=godot-android-templates-${GODOT_VERSION}-ndk${NDK_TEMPLATES}-${{ hashFiles('tools/android/godot-patches/*.diff', 'tools/android/godot-patches/build-templates.py') }}" >> "$GITHUB_OUTPUT"
 
       - id: cache
+        if: inputs.engine == '4.7.1'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/templates
           key: ${{ steps.key.outputs.key }}
 
       - name: Build the patched templates
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: inputs.engine == '4.7.1' && steps.cache.outputs.cache-hit != 'true'
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -88,7 +142,7 @@ jobs:
           python3 -B tools/android/godot-patches/build-templates.py --godot-source "$work/godot" \
             --official-templates "$work/official" --out "$RUNNER_TEMP/templates" --jobs "$(nproc)"
 
-      - if: steps.cache.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+      - if: inputs.engine == '4.7.1' && steps.cache.outputs.cache-hit != 'true' && github.ref_type != 'tag'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/templates
@@ -183,8 +237,9 @@ jobs:
           test -f "$ANDROID_HOME/ndk/$NDK_RUNTIME/source.properties"
           test -x "$ANDROID_HOME/platform-tools/adb"
 
-      # The Android launcher targets net9.0 (docs/android.md); global.json below pins it, because
-      # the image's newest SDK would otherwise build it. Installed into a folder the runner's user
+      # The Android launcher targets net9.0 with the official 4.7.1 (docs/android.md) and the
+      # desktop's net10.0 with our own engine, whose GodotSharp is built for it. global.json below
+      # pins the SDK, because the image's newest would otherwise build it. Installed into a folder the runner's user
       # owns: a workload installs into the SDK's own folder, and the image's /usr/share/dotnet
       # belongs to root, where `sudo dotnet` fails its first-run setup on the user's /run/user.
       - uses: actions/setup-dotnet@v4
@@ -194,14 +249,17 @@ jobs:
         with:
           dotnet-version: |
             8.0.x
-            9.0.x
+            ${{ inputs.engine == '4.8' && '10.0.x' || '9.0.x' }}
 
-      - name: Pin the .NET 9 SDK and install the android workload
+      - name: Pin the .NET SDK and install the android workload
+        env:
+          SDK_MAJOR: ${{ inputs.engine == '4.8' && '10' || '9' }}
         run: |
           set -euo pipefail
-          sdk9=$(dotnet --list-sdks | awk '/^9\./ {print $1}' | sort -V | tail -1)
+          sdk=$(dotnet --list-sdks | awk -v major="$SDK_MAJOR" -F. '$1 == major {print}' | awk '{print $1}' | sort -V | tail -1)
+          test -n "$sdk"
           mkdir -p "$RUNNER_TEMP/work"
-          printf '{"sdk":{"version":"%s","rollForward":"latestPatch"}}\n' "$sdk9" > "$RUNNER_TEMP/work/global.json"
+          printf '{"sdk":{"version":"%s","rollForward":"latestPatch"}}\n' "$sdk" > "$RUNNER_TEMP/work/global.json"
           command -v dotnet
           (cd "$RUNNER_TEMP/work" && dotnet --version && dotnet workload install android)
 
@@ -227,10 +285,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/work/cache
-          key: android-export-cache-${{ hashFiles('Godot/refii-launcher.csproj', 'Godot/src/android/Android.targets') }}
-          restore-keys: android-export-cache-
+          key: android-export-cache-${{ inputs.engine }}-${{ hashFiles('Godot/refii-launcher.csproj', 'Godot/src/android/Android.targets') }}
+          restore-keys: android-export-cache-${{ inputs.engine }}-
 
-      - name: Godot editor
+      - name: Godot editor (official 4.7.1)
+        if: inputs.engine == '4.7.1'
         run: |
           set -euo pipefail
           curl -fsSLo "$RUNNER_TEMP/godot.zip" \
@@ -238,6 +297,24 @@ jobs:
           echo "6ca7ff0459f1b806900be683c1b0837c607a9c16834c530dc68c81b9fc3ae1f6  $RUNNER_TEMP/godot.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
           rm "$RUNNER_TEMP/godot.zip"
+          echo "GODOT_EDITOR=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64" >> "$GITHUB_ENV"
+
+      # The editor of the release the templates are from, with its C# packages beside it
+      # (GodotSharp/Tools/nupkgs): the export takes Godot's packages from there.
+      - name: Godot editor (our own engine)
+        if: inputs.engine == '4.8'
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/godot.zip" \
+            "https://github.com/Fable2Recomp/godot/releases/download/${OWN_GODOT_VERSION}/Godot_v${OWN_GODOT_VERSION}_mono_linux_x86_64.zip"
+          echo "$OWN_GODOT_EDITOR_SHA256  $RUNNER_TEMP/godot.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          rm "$RUNNER_TEMP/godot.zip"
+          editor="$(find "$RUNNER_TEMP/godot" -maxdepth 2 -type f -name "Godot_v${OWN_GODOT_VERSION}_mono_linux.x86_64")"
+          test -f "$editor"
+          chmod +x "$editor"
+          ls "$(dirname "$editor")/GodotSharp/Tools/nupkgs"
+          echo "GODOT_EDITOR=$editor" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
         with:
@@ -280,7 +357,7 @@ jobs:
           fi
           config="$RUNNER_TEMP/work/build-apk.toml"
           {
-            echo "godot = \"$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64\""
+            echo "godot = \"$GODOT_EDITOR\""
             echo "templates = \"$RUNNER_TEMP/templates\""
             echo "dotnet = \"$(dirname "$(readlink -f "$(command -v dotnet)")")\""
             echo "jdk = \"$JAVA_HOME_17_X64\""

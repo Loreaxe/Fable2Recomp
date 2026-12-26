@@ -47,6 +47,39 @@ The game reads `android_render_thread = true` from refii.toml and writes the thr
 `user://renderer.cfg` for the next launch (`AndroidRenderThread`). Leave it off with the official
 templates: the resume crash is in the engine.
 
+## The move to our own engine
+
+Our own Godot (github.com/Fable2Recomp/godot, branch RTX-4.8, from release 4.8-refii2) carries
+these patches as engine commits, so its Android templates need no rebuild here. The Android build
+(`.github/workflows/android-arm64.yml`) takes one or the other through its `engine` choice, and
+`export-apk.py` sets the project up for the engine the templates are from. The default stays the
+official 4.7.1 with this folder until a build with our own engine has passed the phone checks
+below; then the default moves, and after a release on it this folder, `build-templates.py` and
+the 4.7.1 path go.
+
+| Patch | In our engine | The game has to |
+|---|---|---|
+| 0001 | "Android: wait for the render thread before a resize rebuilds the surface". Always on. | Nothing. |
+| 0002 | Not needed: upstream 4.8 has the fix (godotengine/godot#120858). | Nothing. |
+| 0003 | "Android: keep the frame rate cap when the Vulkan swap chain is rebuilt". Always on. | Nothing. |
+| 0004 | "C#: destroy StringName, NodePath, Array, Dictionary and Variant values off the managed heap". Always on. | Nothing. |
+| 0005 | "C#: replace a collected wrapper's binding under the binding lock". Always on. | Nothing. |
+| 0006 | "CanvasItem: skip the server's instance parameter list for an item without a material". Always on; an item with `use_parent_material` still lists its parent's parameters. | Nothing. |
+| 0007 | "C#: drop the wrapper's reference last when a RefCounted wrapper is disposed". Always on. | Nothing. |
+| 0008 | "C#: swap a RefCounted wrapper's handle between strong and weak under the release lock". Always on. | Nothing. |
+| 0009 | "Vulkan: optional shader code on demand, to keep parsed shaders out of memory". Setting `rendering/rendering_device/vulkan/shader_code_on_demand`, default off, read at start. | Switch it on for Android: `project.godot`. |
+| 0010 | "Shader cache: optionally save a group as soon as it is compiled". Setting `rendering/shader_compiler/shader_cache/save_when_compiled`, default off, read at start. | Switch it on for Android: `project.godot`. |
+| 0011 | "Mobile: end the omni, spot and area light loops at an empty first slot". Always on. | Nothing. |
+| 0012 | "Mobile: optional front-to-back bands for the opaque pass". Setting `rendering/renderer/opaque_front_to_back_mobile`, as here. | Nothing new: `Engine_MobileOpaqueOrder` sets it. |
+| 0013 | "Mobile: the tone map pass no longer loads the target it overwrites". Always on. | Nothing. |
+| 0014 | "Mobile: optional skips of light and sun shadow work with a known result". The four settings, as here. | Nothing new: `MobileEnginePatchSwitches` sets them. |
+| 0015 | "Mobile: optional reach for the opaque front-to-back bands". Setting as here. | Nothing new: `MobileEnginePatchSwitches`. |
+| 0016 | "Mobile: optionally leave the 3D depth buffer unstored after its pass". Setting as here. | Nothing new: `MobileEnginePatchSwitches`. |
+| 0017 | "Mobile: optional depth pre-pass for opaque cut-outs". Setting as here; its `[cutout-prepass]` line is printed only with `--verbose`. | Nothing new: `Engine_MobileCutoutPrepass`. |
+| 0018 | "HDR output: optional wide gamut through negative scRGB components". Setting `rendering/viewport/hdr_output_wide_gamut`, default off, read each frame. | Switch it on when `hdr_wcg_scrgb` is on: `Engine_PostFxParams`. |
+
+The engine commits are named by their subjects; `git log --grep` on the engine's RTX-4.8 finds them.
+
 ## On a Godot upgrade
 
 1. Check whether upstream fixed each bug, and delete the patches it did.
