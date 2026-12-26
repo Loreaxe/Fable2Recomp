@@ -120,7 +120,7 @@ flowchart LR
 | Title | Supported Version / Media ID | Title Update Requirement | Status |
 | :--- | :--- | :--- | :--- |
 | **Fable II (GOTY / Standard)** | `716F0A0D` (USA / Europe)<br>`05FBECEA` (Russia)<br>`1358B1A4` (France)<br>`772E8EE8` (Spain)<br>`51F48E54` (Italy)<br>`1D1F480C` (Germany, untested) | `TU_16L61VH_0000038000000.000000000008Q`<br>`TU_16L61VH_0000044000000.0000000000091`<br>`TU_16L61VH_000003C000000.000000000008R` (untested)<br>`TU_16L61VH_000003K000000.000000000008T`<br>`TU_16L61VH_000003O000000.000000000008U`<br>`TU_16L61VH_000003G000000.000000000008S` (untested)<br>*(or standalone `default.xexp`)* | **Fully Playable** |
-| **Fable III** | `4D5308D6` / `0299632C` | Title Update 1 / 2 | **In Active Development** |
+| **Fable III** | `D99E18E7` (USA / Europe)<br>`A371069D` (France / Canada)<br>`C22D0F2B` (Germany, untested)<br>`16003BAB` (Italy, untested)<br>`BF2AB004` (Spain, untested)<br>`FCC2EE4D` (other region, Spanish, untested) | `TU_16L626M_000000C000000.00000000000O3`<br>`TU_16L626M_000000O000000.00000000000O6` (untested)<br>`TU_16L626M_0000014000000.00000000000O9`<br>`TU_16L626M_000000S000000.0000000000107` (Title Update 4; Title Update 3 for this disc is not supported)<br>`TU_16L626M_000000G000000.00000000000O4`<br>`TU_16L626M_000000K000000.00000000000O5`<br>*(or standalone `default.xexp`)* | **In Active Development** |
 
 *Support for additional regional pressings and language versions is actively expanding.*
 

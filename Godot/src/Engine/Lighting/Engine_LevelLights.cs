@@ -440,10 +440,42 @@ public static partial class Engine_LevelLights
 	/// <summary>
 	/// Every placed light, for the FX system's lit term. The guest's particle vertex shader
 	/// lights a particle as `ambient + Σ point lights` (blob 0038, slots 1..N of
-	/// `g_GlobalLightParamsVS`) — smoke beside a torch is torch-coloured. Registered at spawn,
-	/// validated at query, because a level change frees the nodes without telling anyone.
+	/// `g_GlobalLightParamsVS`) — smoke beside a torch is torch-coloured. Registered at spawn. A
+	/// light leaves when its region is freed (<see cref="ForgetLightsUnder"/>) or its node is found
+	/// dead, never for standing outside the tree: a parked region's lights are only waiting.
 	/// </summary>
 	private static readonly List<Light3D> FxRegistry = new();
+
+	/// <summary>Adds a placed light to the set the shadow budget and the effects' lit term read.</summary>
+	internal static void RegisterPlacedLight(Light3D node)
+	{
+		lock (FxRegistry)
+		{
+			FxRegistry.Add(node);
+			_fxLightCacheFrame = ulong.MaxValue;
+			LightRegistryGeneration++;
+		}
+	}
+
+	/// <summary>
+	/// Drops the lights of a region that is about to be freed, so no reader that holds the set
+	/// between generations asks a dead node. Returns how many left.
+	/// </summary>
+	public static int ForgetLightsUnder(Node region)
+	{
+		lock (FxRegistry)
+		{
+			int gone = FxRegistry.RemoveAll(
+				node => !GodotObject.IsInstanceValid(node) || region.IsAncestorOf(node));
+			if (gone != 0)
+			{
+				_fxLightCacheFrame = ulong.MaxValue;
+				LightRegistryGeneration++;
+			}
+
+			return gone;
+		}
+	}
 
 	private static readonly HashSet<string> RelevantConfigKeys = new(StringComparer.OrdinalIgnoreCase)
 	{

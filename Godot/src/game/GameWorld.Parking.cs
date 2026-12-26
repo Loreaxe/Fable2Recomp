@@ -279,6 +279,7 @@ public partial class GameWorld
 		Refii.Lighting.Engine_LevelAmbientOcclusion.ReleaseParkedContainer(parked.AmbientOcclusion.Container);
 		if (parked.Region is not null && GodotObject.IsInstanceValid(parked.Region))
 		{
+			Refii.Lighting.Engine_LevelLights.ForgetLightsUnder(parked.Region);
 			parked.Region.QueueFree();
 		}
 	}

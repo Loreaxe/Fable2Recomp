@@ -36,6 +36,21 @@ namespace Refii.Launcher.Core;
 /// to be this program or refused when the player installs them. The German disc's full 16-byte
 /// media id is not known, so it is matched by its short id.
 ///
+/// FABLE 3 is held to the same rule (<see cref="Fable3ImageDigest"/>, <see cref="Fable3FileKey"/>,
+/// <see cref="Fable3DeltaDigest"/>). What is known of its six discs:
+/// - Read from the update files: every title update's media id, versions and first delta block
+///   hash. Applied to the USA / Europe disc's image, the six updates listed here give one
+///   identical program, and they carry the same data files.
+/// - Read from the disc: USA / Europe. Read by a player from their own: France / Canada.
+/// - Not seen, so guessed: that the German, Italian, Spanish and FCC2EE4D discs are the same
+///   program. Their updates patch it, but no such disc has been read; the image digest and the
+///   file key prove it or refuse it when the player installs.
+/// - The regions of the German, Italian and Spanish discs are from public disc lists.
+/// Title update 3 for the Italian disc makes another program, an earlier build; title update 4
+/// makes this one, so that disc takes title update 4 and the first delta block hash tells the
+/// two apart whatever version they state. The Japanese disc (637BECDF) and D782A18E are not
+/// listed: no title update for either has been found, and their base versions are unknown.
+///
 /// All of it is read from the XEX headers: title id and version from the execution info,
 /// the 16-byte media id, the image digest and the file key from the security block, the
 /// versions a patch joins from its delta descriptor, the delta's first block hash from its
@@ -72,6 +87,9 @@ public static class SupportedGame
 
 		public bool HasTitleUpdate => TitleUpdateName.Length > 0;
 
+		/// <summary>"title update 4": the number the update's version carries (0.0.4.7).</summary>
+		public string TitleUpdateText => SupportedGame.TitleUpdateText(UpdatedVersion);
+
 		public string ShortMediaIdText =>
 			(((uint)MediaId[^4] << 24) | ((uint)MediaId[^3] << 16) | ((uint)MediaId[^2] << 8) | MediaId[^1])
 			.ToString("X8");
@@ -92,7 +110,7 @@ public static class SupportedGame
 		public string Summary =>
 			"Media ID " + ShortMediaIdText + ", version " + XexIdentity.FormatVersion(BaseVersion) +
 			(HasTitleUpdate
-				? ", title update " + TitleUpdateName
+				? ", " + TitleUpdateText + ": " + TitleUpdateName
 				: ", no title update");
 	}
 
@@ -198,9 +216,8 @@ public static class SupportedGame
 	/// Fable 3's France / Canada disc (version 0.0.0.6), listed from the header values a player
 	/// read from their own disc (issue #186). It is the USA / Europe disc re-signed: the image
 	/// digest, the file key, the image size and the file size are those of the USA / Europe
-	/// executable, so it runs on the disc config (Fable3/versions/Fable3). Its title update has
-	/// not been found, so it installs without one. Proven to be this program or refused when the
-	/// player installs it (<see cref="Fable3ImageDigest"/>, <see cref="Fable3FileKey"/>).
+	/// executable, so it runs on the disc config (Fable3/versions/Fable3), and with its title
+	/// update 3 (0.0.0.6 to 0.0.3.6) on the patched one.
 	/// </summary>
 	public static readonly Pressing Fable3FranceCanada = new()
 	{
@@ -211,6 +228,78 @@ public static class SupportedGame
 			0xCD, 0x34, 0xCB, 0x01, 0xA3, 0x71, 0x06, 0x9D,
 		},
 		BaseVersion = 0x00000006,
+		TitleUpdateName = "TU_16L626M_000000O000000.00000000000O6",
+		UpdatedVersion = 0x00000306,
+	};
+
+	/// <summary>
+	/// Fable 3's German disc. The disc has not been seen: media id and versions are from its title
+	/// update 3 (0.0.0.9 to 0.0.3.9), the region from public disc lists.
+	/// </summary>
+	public static readonly Pressing Fable3Germany = new()
+	{
+		Name = "Germany",
+		MediaId = new byte[]
+		{
+			0x7B, 0x83, 0x56, 0x64, 0x54, 0xA6, 0xB5, 0x7E,
+			0xC7, 0xC4, 0x78, 0x97, 0xC2, 0x2D, 0x0F, 0x2B,
+		},
+		BaseVersion = 0x00000009,
+		TitleUpdateName = "TU_16L626M_0000014000000.00000000000O9",
+		UpdatedVersion = 0x00000309,
+	};
+
+	/// <summary>
+	/// Fable 3's Italian disc. The disc has not been seen: media id and versions are from its title
+	/// updates, the region from public disc lists. It takes title update 4 (0.0.0.7 to 0.0.4.7);
+	/// its title update 3 (0.0.0.7 to 0.0.3.7) is an earlier build this one was not made from.
+	/// </summary>
+	public static readonly Pressing Fable3Italy = new()
+	{
+		Name = "Italy",
+		MediaId = new byte[]
+		{
+			0x46, 0x30, 0x73, 0xE5, 0x43, 0x4F, 0xC2, 0x1E,
+			0x74, 0x88, 0xD5, 0xF8, 0x16, 0x00, 0x3B, 0xAB,
+		},
+		BaseVersion = 0x00000007,
+		TitleUpdateName = "TU_16L626M_000000S000000.0000000000107",
+		UpdatedVersion = 0x00000407,
+	};
+
+	/// <summary>
+	/// Fable 3's Spanish disc. The disc has not been seen: media id and versions are from its title
+	/// update 3 (0.0.0.4 to 0.0.3.4), the region from public disc lists.
+	/// </summary>
+	public static readonly Pressing Fable3Spain = new()
+	{
+		Name = "Spain",
+		MediaId = new byte[]
+		{
+			0xF7, 0xB5, 0x00, 0xF2, 0xA7, 0xFF, 0xE9, 0xCC,
+			0xFE, 0xE3, 0xEE, 0xA3, 0xBF, 0x2A, 0xB0, 0x04,
+		},
+		BaseVersion = 0x00000004,
+		TitleUpdateName = "TU_16L626M_000000G000000.00000000000O4",
+		UpdatedVersion = 0x00000304,
+	};
+
+	/// <summary>
+	/// A second Spanish-language Fable 3 disc. The disc has not been seen: media id and versions are
+	/// from its title update 3 (0.0.0.5 to 0.0.3.5). One public list gives its language, apart from
+	/// the disc for Spain; none names its region, so the name does not either.
+	/// </summary>
+	public static readonly Pressing Fable3OtherSpanish = new()
+	{
+		Name = "Other region, Spanish",
+		MediaId = new byte[]
+		{
+			0xFD, 0x1F, 0x82, 0xBF, 0x87, 0xDC, 0xB1, 0x5E,
+			0x31, 0xC0, 0x71, 0x83, 0xFC, 0xC2, 0xEE, 0x4D,
+		},
+		BaseVersion = 0x00000005,
+		TitleUpdateName = "TU_16L626M_000000K000000.00000000000O5",
+		UpdatedVersion = 0x00000305,
 	};
 
 	private static readonly Pressing[] Fable2Pressings = { UsaEurope, Russia, France, Spain, Italy, Germany };
@@ -230,13 +319,25 @@ public static class SupportedGame
 	/// <summary>The encrypted file key every supported Fable 3 disc executable carries.</summary>
 	public static readonly byte[] Fable3FileKey = Convert.FromHexString("7653B1E3327698EE9D827C1C862840D0");
 
-	private static readonly Pressing[] Fable3Pressings = { Fable3UsaEurope, Fable3FranceCanada };
+	/// <summary>
+	/// The first delta block hash every supported Fable 3 title update carries. The Italian
+	/// disc's title update 3 carries another: it makes an earlier build of the program.
+	/// </summary>
+	public static readonly byte[] Fable3DeltaDigest = Convert.FromHexString("E0A4B3C7246C81D4253165D3452240A3F96E16A7");
+
+	private static readonly Pressing[] Fable3Pressings =
+	{
+		Fable3UsaEurope, Fable3FranceCanada, Fable3Germany, Fable3Italy, Fable3Spain, Fable3OtherSpanish,
+	};
 
 	/// <summary>The supported disc pressings for <paramref name="title"/>.</summary>
 	public static Pressing[] PressingsFor(Refii.Core.Engine_Title title) =>
 		title == Refii.Core.Engine_Title.Fable3 ? Fable3Pressings : Fable2Pressings;
 
 	public static Pressing[] Pressings => PressingsFor(Title);
+
+	/// <summary>"title update 3" for 0.0.3.x: the version's build field counts the updates.</summary>
+	private static string TitleUpdateText(uint version) => "title update " + ((version >> 8) & 0xFFFF);
 
 	public static string TitleIdText => TitleId.ToString("X8");
 
@@ -384,21 +485,19 @@ public static class SupportedGame
 	/// <summary>Whether a patch is the title update of the pressing of <paramref name="title"/> the player selected.</summary>
 	public static bool IsTitleUpdate(Refii.Core.Engine_Title title, XexIdentity patch, Pressing selected, out string error)
 	{
-		if (!IsTitleUpdate(title, patch, out error))
+		// Another disc's update is named as such first: which of that disc's updates it is would
+		// send the player after the wrong file.
+		if (!selected.Matches(patch.MediaId) && FindPressing(title, patch.MediaId) is { } actual)
 		{
-			return false;
-		}
-
-		if (!selected.Matches(patch.MediaId))
-		{
-			Pressing actual = FindPressing(title, patch.MediaId)!;
 			error = "This title update is for the " + actual.Name + " pressing (media ID " +
 					actual.ShortMediaIdText + "), not " + selected.DisplayName +
-					". The one to fetch is " + selected.TitleUpdateName + ".";
+					"." + (selected.HasTitleUpdate
+						? " The one to fetch is " + selected.TitleUpdateText + ", " + selected.TitleUpdateName + "."
+						: string.Empty);
 			return false;
 		}
 
-		return true;
+		return IsTitleUpdate(title, patch, out error);
 	}
 
 	/// <summary>Whether a patch is the title update of the pressing the player selected.</summary>
@@ -428,19 +527,22 @@ public static class SupportedGame
 
 		if (patch.SourceVersion != pressing.BaseVersion || patch.Version != pressing.UpdatedVersion)
 		{
-			error = "This is not the supported title update: it patches version " +
-					patch.SourceVersionText + " to " + patch.VersionText +
-					", and this build needs " + XexIdentity.FormatVersion(pressing.BaseVersion) + " to " +
-					XexIdentity.FormatVersion(pressing.UpdatedVersion) + ". The one to fetch is " +
+			error = "This is not the supported title update: it is " + TitleUpdateText(patch.Version) +
+					" (version " + patch.SourceVersionText + " to " + patch.VersionText + "), and media ID " +
+					pressing.ShortMediaIdText + " needs " + pressing.TitleUpdateText + " (" +
+					XexIdentity.FormatVersion(pressing.BaseVersion) + " to " +
+					XexIdentity.FormatVersion(pressing.UpdatedVersion) + "). The one to fetch is " +
 					pressing.TitleUpdateName + ".";
 			return false;
 		}
 
-		if (title != Refii.Core.Engine_Title.Fable3 && !patch.DeltaDigest.AsSpan().SequenceEqual(Fable2DeltaDigest))
+		byte[] deltaDigest = title == Refii.Core.Engine_Title.Fable3 ? Fable3DeltaDigest : Fable2DeltaDigest;
+		if (!patch.DeltaDigest.AsSpan().SequenceEqual(deltaDigest))
 		{
 			error = "This title update does not carry the changes this build was made from: its first " +
 					"block hash is " + Convert.ToHexString(patch.DeltaDigest) + ", and every supported " +
-					title.Name + " title update carries " + Convert.ToHexString(Fable2DeltaDigest) + ".";
+					title.Name + " title update carries " + Convert.ToHexString(deltaDigest) +
+					". The one to fetch is " + pressing.TitleUpdateName + ".";
 			return false;
 		}
 

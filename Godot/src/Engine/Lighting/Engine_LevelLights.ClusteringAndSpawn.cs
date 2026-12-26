@@ -968,12 +968,7 @@ public static partial class Engine_LevelLights
 			RegisterRuntimeLightTarget(item, node);
 			Engine_LightZones.AddLight(node, item.Entity, item.Light.IgnoreZoning);
 			flicker.Add(node, item.Light);
-			lock (FxRegistry)
-			{
-				FxRegistry.Add(node);
-				_fxLightCacheFrame = ulong.MaxValue;
-				LightRegistryGeneration++;
-			}
+			RegisterPlacedLight(node);
 
 			spawned++;
 		}

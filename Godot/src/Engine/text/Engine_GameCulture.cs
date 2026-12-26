@@ -41,7 +41,7 @@ public static class Engine_GameCulture
 
 	/// <summary>
 	/// The install's culture folders the guest would enumerate — those whose name is a
-	/// <c>cultures.txt</c> code — in <see cref="Choose"/>'s order. Empty until
+	/// code of its culture table — in <see cref="Choose"/>'s order. Empty until
 	/// <see cref="UseInstall"/> reads one.
 	/// </summary>
 	public static IReadOnlyList<string> Installed { get; private set; } = Array.Empty<string>();
@@ -83,24 +83,22 @@ public static class Engine_GameCulture
 	}
 
 	/// <summary>
-	/// Reads the install's <c>language/cultures.txt</c> and culture folders under
+	/// Reads the install's culture table (<see cref="ReadTable"/>) and culture folders under
 	/// <paramref name="gameDirectory"/> (the game folder or its <c>data</c>), and — while the guest
-	/// has stated nothing — takes the culture its rule picks there. An install without a
-	/// <c>cultures.txt</c> (Fable 3 ships <c>cultures.loc</c>) leaves <see cref="Fallback"/> and no
-	/// installed list, as before.
+	/// has stated nothing — takes the culture its rule picks there. An install without a table
+	/// leaves <see cref="Fallback"/> and no installed list.
 	/// </summary>
 	public static void UseInstall(string? gameDirectory)
 	{
-		string? languageRoot = LanguageRoot(gameDirectory);
 		Dictionary<string, string?> cultures = new(StringComparer.OrdinalIgnoreCase);
 		var folders = new List<string>();
 		var withText = new List<string>();
-		if (languageRoot is not null)
+		try
 		{
-			try
+			if (ReadTable(gameDirectory) is { } table)
 			{
-				cultures = ParseCultures(DecodeCulturesText(File.ReadAllBytes(Path.Combine(languageRoot, "cultures.txt"))));
-				foreach (string directory in Directory.EnumerateDirectories(languageRoot))
+				cultures = table.Cultures;
+				foreach (string directory in Directory.EnumerateDirectories(table.Root))
 				{
 					string name = Path.GetFileName(directory);
 					folders.Add(name);
@@ -110,10 +108,10 @@ public static class Engine_GameCulture
 					}
 				}
 			}
-			catch (Exception)
-			{
-				cultures.Clear();
-			}
+		}
+		catch (Exception)
+		{
+			cultures.Clear();
 		}
 
 		IReadOnlyList<string> installed = InstalledCultures(folders, cultures);
@@ -134,38 +132,46 @@ public static class Engine_GameCulture
 	/// <summary>
 	/// The culture the install under <paramref name="gameDirectory"/> starts in on a console of
 	/// <paramref name="consoleCultures"/> with no language stored: <see cref="Choose(IReadOnlyDictionary{string, string?}, IReadOnlyList{string}, IReadOnlyList{string}, IReadOnlyList{string})"/>
-	/// on its <c>cultures.txt</c>, or on Fable 3's <c>cultures.loc</c>, whose fallbacks chain the same
-	/// way. Null when the install has neither or cannot be read.
+	/// on its culture table (<see cref="ReadTable"/>). Null when the install has none or it cannot
+	/// be read.
 	/// </summary>
 	public static string? FirstBootCulture(string? gameDirectory, IReadOnlyList<string> consoleCultures)
 	{
-		foreach (string file in new[] { "cultures.loc", "cultures.txt" })
+		try
 		{
-			if (LanguageRoot(gameDirectory, file) is not { } root)
-			{
-				continue;
-			}
-
-			try
-			{
-				string text = DecodeCulturesText(File.ReadAllBytes(Path.Combine(root, file)));
-				Dictionary<string, string?> cultures = file.EndsWith(".loc", StringComparison.Ordinal)
-					? ParseConsoleCultures(text)
-					: ParseCultures(text);
-				IReadOnlyList<string> withText = InstalledCultures(
-					Directory.EnumerateDirectories(root)
-						.Where(directory => Directory.Exists(Path.Combine(directory, "text")))
-						.Select(directory => Path.GetFileName(directory)!),
-					cultures);
-				return withText.Count == 0 ? null : Choose(cultures, withText, withText, consoleCultures);
-			}
-			catch (Exception)
+			if (ReadTable(gameDirectory) is not { } table)
 			{
 				return null;
 			}
+
+			IReadOnlyList<string> withText = InstalledCultures(
+				Directory.EnumerateDirectories(table.Root)
+					.Where(directory => Directory.Exists(Path.Combine(directory, "text")))
+					.Select(directory => Path.GetFileName(directory)!),
+				table.Cultures);
+			return withText.Count == 0 ? null : Choose(table.Cultures, withText, withText, consoleCultures);
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// The install's language folder and its culture table: Fable 3's <c>cultures.loc</c>, else
+	/// Fable 2's <c>cultures.txt</c>, whose fallbacks chain the same way. Null when it has neither.
+	/// </summary>
+	private static (string Root, Dictionary<string, string?> Cultures)? ReadTable(string? gameDirectory)
+	{
+		if (LanguageRoot(gameDirectory, "cultures.loc") is { } console)
+		{
+			return (console, ParseConsoleCultures(
+				DecodeCulturesText(File.ReadAllBytes(Path.Combine(console, "cultures.loc")))));
 		}
 
-		return null;
+		return LanguageRoot(gameDirectory, "cultures.txt") is { } root
+			? (root, ParseCultures(DecodeCulturesText(File.ReadAllBytes(Path.Combine(root, "cultures.txt")))))
+			: null;
 	}
 
 	/// <summary>
@@ -192,7 +198,7 @@ public static class Engine_GameCulture
 		}
 	}
 
-	/// <summary>True when <paramref name="folder"/> is a culture of the install's <c>cultures.txt</c>.</summary>
+	/// <summary>True when <paramref name="folder"/> is a culture of the install's culture table.</summary>
 	public static bool IsCultureCode(string folder)
 	{
 		lock (Gate)
@@ -401,7 +407,7 @@ public static class Engine_GameCulture
 		return installed.Count != 0 ? installed[0] : Fallback;
 	}
 
-	private static string? LanguageRoot(string? gameDirectory, string file = "cultures.txt")
+	private static string? LanguageRoot(string? gameDirectory, string file)
 	{
 		if (string.IsNullOrEmpty(gameDirectory))
 		{

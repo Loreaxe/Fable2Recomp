@@ -1293,7 +1293,7 @@ public partial class Engine_ClothBody : MeshInstance3D
         {
             ComputeWorldBounds(parent, out clothCenter, out clothHalf);
         }
-        if (_clothVisibilitySlot < 0)
+        if (!Refii.Core.Engine_VisibilityOracle.Holds(ref _clothVisibilitySlot))
         {
             _clothVisibilitySlot = Refii.Core.Engine_VisibilityOracle.Register(
                 Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Cloth,

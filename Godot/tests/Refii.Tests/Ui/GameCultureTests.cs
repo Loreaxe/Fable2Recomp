@@ -3,6 +3,7 @@ namespace Refii.Tests.Ui;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using GdUnit4;
 using static GdUnit4.Assertions;
@@ -195,6 +196,53 @@ public class GameCultureTests
 			{
 				Directory.Delete(root, true);
 			}
+		}
+	}
+
+	/// <summary>Fable 3 ships cultures.loc: the console's language and locale ids lead each row.</summary>
+	[TestCase("de-de", "de-de", "de-de,en-uk")]
+	[TestCase("es-la", "es-la", "es-la,en-uk")]
+	[TestCase("en-uk,de-de,ru-ru", "en-uk", "en-uk,de-de,ru-ru")]
+	public void AFable3InstallReadsItsOwnCultureTable(string folders, string current, string order)
+	{
+		string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_culture_" + Guid.NewGuid().ToString("N"));
+		string language = Path.Combine(root, "data", "language");
+		const string table =
+			"; lang_code\r\n1\tnull\ten-uk\tEN_UK\tnull\r\nnull\tnull\tde\tDE\ten-uk\r\nnull\tnull\tes\tES\ten-uk\r\n" +
+			"null\tnull\ten-us\tEN_US\ten-uk\r\n3\tnull\tde-de\tDE_DE\tde\r\nnull\t22\tes-la\tES_LA\tes\r\n12\tnull\tru-ru\tRU_RU\ten-uk\r\n";
+		Engine_GameCulture.ResetForTests();
+		try
+		{
+			foreach (string folder in folders.Split(','))
+			{
+				Directory.CreateDirectory(Path.Combine(language, folder, "text"));
+			}
+
+			File.WriteAllBytes(Path.Combine(language, "cultures.loc"),
+				Concat(new byte[] { 0xFE, 0xFF }, Encoding.BigEndianUnicode.GetBytes(table)));
+			Engine_GameCulture.UseInstall(root);
+			AssertThat(Engine_GameCulture.Current).IsEqual(current);
+			AssertThat(string.Join(",", Engine_GameCulture.Installed)).IsEqual(string.Join(",", folders.Split(',').OrderBy(f => f, StringComparer.Ordinal)));
+			AssertThat(string.Join(",", Engine_GameCulture.SearchOrder(Engine_GameCulture.Current))).IsEqual(order);
+			AssertThat(Engine_GameCulture.IsCultureCode("de-de")).IsTrue();
+			AssertThat(Engine_GameCulture.IsCultureCode("text")).IsFalse();
+		}
+		finally
+		{
+			Engine_GameCulture.ResetForTests();
+			if (Directory.Exists(root))
+			{
+				Directory.Delete(root, true);
+			}
+		}
+	}
+
+	[TestCase]
+	public void TheCulturesOfEveryKnownFable3DiscAreKnown()
+	{
+		foreach (string culture in new[] { "ja-jp", "es-la", "ru-ru", "de-de", "fr-fr", "it-it", "es-es" })
+		{
+			AssertThat(TextBank.LanguageOrder.Contains(culture)).OverrideFailureMessage(culture).IsTrue();
 		}
 	}
 

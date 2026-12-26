@@ -228,6 +228,22 @@ public static partial class Engine_VisibilityOracle
     public static bool IsLive(int handle) =>
         handle >= 0 && handle >> SlotBits == System.Threading.Volatile.Read(ref _epoch);
 
+    /// <summary>
+    /// For a holder that lives through a region change: true while <paramref name="handle"/> is live,
+    /// else it is set to -1, so the holder's own "not registered yet" branch registers it again.
+    /// Without this it would keep asking with a handle that reads as visible and never be culled.
+    /// </summary>
+    public static bool Holds(ref int handle)
+    {
+        if (IsLive(handle))
+        {
+            return true;
+        }
+
+        handle = -1;
+        return false;
+    }
+
     /// <summary>The slot a handle names: its index in the query buffer and its bit in the readback.</summary>
     public static int SlotOf(int handle) => handle & (MaxSlots - 1);
 

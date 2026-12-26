@@ -35,6 +35,7 @@ public sealed class TextBank
     {
         "en-uk", "en-us", "en-gb", "en", "fr-fr", "de-de", "es-es", "it-it",
         "cs-cz", "hu-hu", "ko-kr", "pl-pl", "sk-sk", "zh-cht",
+        "ja-jp", "es-la", "ru-ru",
     };
 
     public static TextBank? FromBytes(byte[] bytes)

@@ -827,6 +827,12 @@ public partial class FableFx : Node3D
 		}
 		_system.Clear();
 		FreeLayerInstances();
+
+		// Its instances are gone, so it is not built any more: a node that comes back (a parked
+		// region's effect) builds again on its next step instead of standing empty for good.
+		_built = false;
+		_hasSysState = false;
+		_litSampledAt = new Vector3(float.NaN, float.NaN, float.NaN);
 	}
 
 	private Transform3D _placed = Transform3D.Identity;
@@ -1898,7 +1904,7 @@ public partial class FableFx : Node3D
 		float freezeReach = Engine_FxSystem.EffectiveFreezeDistance(Refii.Lighting.Engine_LightingFrame.ModernModel) +
 			MathF.Max(0f, extents.Length() - 1.0f);
 
-		if (_visibilitySlot < 0)
+		if (!Refii.Core.Engine_VisibilityOracle.Holds(ref _visibilitySlot))
 		{
 			_visibilitySlot = Refii.Core.Engine_VisibilityOracle.Register(
 				Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,

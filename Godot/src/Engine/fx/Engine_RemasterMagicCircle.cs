@@ -1024,6 +1024,10 @@ public static class Engine_RemasterMagicCircle
 
 			float alpha = Math.Clamp(rig.LiveAlpha, 0f, 1.25f);
 			float freezeReach = Engine_FxSystem.EffectiveFreezeDistance(Refii.Lighting.Engine_LightingFrame.ModernModel);
+			if (!Refii.Core.Engine_VisibilityOracle.Holds(ref rig.OracleSlot))
+			{
+				rig.OracleSlot = RegisterSlot(rig.SmoothedCenter);
+			}
 			if (rig.OracleSlot >= 0)
 			{
 				float r = MathF.Max(rig.SmoothedRadius + 1.0f, 1.0f);
@@ -1347,15 +1351,18 @@ public static class Engine_RemasterMagicCircle
 			MoteRenderMaterial = moteRender,
 			PerimeterHeightTex = perimTex,
 			Light = light,
-			OracleSlot = Refii.Core.Engine_VisibilityOracle.Register(
-				Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,
-				Vector3.Zero,
-				new Vector3(2f, 2f, 2f),
-				nearGuardMetres: 1.5f,
-				farDistanceMetres: Engine_FxSystem.EffectiveFreezeDistance(Refii.Lighting.Engine_LightingFrame.ModernModel)),
+			OracleSlot = RegisterSlot(Vector3.Zero),
 		};
 		return rig;
 	}
+
+	private static int RegisterSlot(Vector3 at) =>
+		Refii.Core.Engine_VisibilityOracle.Register(
+			Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,
+			at,
+			new Vector3(2f, 2f, 2f),
+			nearGuardMetres: 1.5f,
+			farDistanceMetres: Engine_FxSystem.EffectiveFreezeDistance(Refii.Lighting.Engine_LightingFrame.ModernModel));
 
 	private static void DestroyRig(CircleRig rig)
 	{

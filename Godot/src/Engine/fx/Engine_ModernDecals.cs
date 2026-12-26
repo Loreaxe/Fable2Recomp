@@ -244,12 +244,7 @@ public partial class Engine_ModernDecals : Node3D
                             Node = made,
                             OwnerNode = ownerNode,
                             Parented = true,
-                            OracleSlot = Refii.Core.Engine_VisibilityOracle.Register(
-                                Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,
-                                world.Origin,
-                                halfExtents,
-                                nearGuardMetres: 1.5f,
-                                farDistanceMetres: fadeTotal),
+                            OracleSlot = RegisterSlot(world.Origin, halfExtents, fadeTotal),
                             HalfExtents = halfExtents,
                         };
                     }
@@ -264,12 +259,7 @@ public partial class Engine_ModernDecals : Node3D
                             Node = made,
                             OwnerNode = null,
                             Parented = false,
-                            OracleSlot = Refii.Core.Engine_VisibilityOracle.Register(
-                                Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,
-                                world.Origin,
-                                halfExtents,
-                                nearGuardMetres: 1.5f,
-                                farDistanceMetres: fadeTotal),
+                            OracleSlot = RegisterSlot(world.Origin, halfExtents, fadeTotal),
                             HalfExtents = halfExtents,
                         };
                         if (decal.Owner != 0u)
@@ -297,13 +287,13 @@ public partial class Engine_ModernDecals : Node3D
                             slot.Parented = false;
                             allOwnedParented = false;
                             Place(slot.Node, decal);
-                            if (slot.OracleSlot >= 0)
+                            if (Refii.Core.Engine_VisibilityOracle.Holds(ref slot.OracleSlot))
                             {
                                 Refii.Core.Engine_VisibilityOracle.UpdateBounds(
                                     slot.OracleSlot, slot.Node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);
                             }
                         }
-                        else if (slot.OracleSlot >= 0)
+                        else if (Refii.Core.Engine_VisibilityOracle.Holds(ref slot.OracleSlot))
                         {
                             Refii.Core.Engine_VisibilityOracle.UpdateBounds(
                                 slot.OracleSlot, slot.Node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);
@@ -313,7 +303,7 @@ public partial class Engine_ModernDecals : Node3D
                     {
                         allOwnedParented = false;
                         Place(slot.Node, decal);
-                        if (slot.OracleSlot >= 0)
+                        if (Refii.Core.Engine_VisibilityOracle.Holds(ref slot.OracleSlot))
                         {
                             Refii.Core.Engine_VisibilityOracle.UpdateBounds(
                                 slot.OracleSlot, slot.Node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);
@@ -329,6 +319,14 @@ public partial class Engine_ModernDecals : Node3D
         ApplyOracleVisibility(fadeTotal);
     }
 
+    private static int RegisterSlot(Vector3 at, Vector3 halfExtents, float fadeTotal) =>
+        Refii.Core.Engine_VisibilityOracle.Register(
+            Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Fx,
+            at,
+            halfExtents,
+            nearGuardMetres: 1.5f,
+            farDistanceMetres: fadeTotal);
+
     private void ApplyOracleVisibility(float fadeTotal)
     {
         bool freezeCam = Refii.Core.Engine_CullingAudit.FreezeFreeCamActive;
@@ -339,7 +337,12 @@ public partial class Engine_ModernDecals : Node3D
             {
                 continue;
             }
-            if (slot.Parented && slot.OracleSlot >= 0)
+            // The ring outlives a region change, and the change takes every slot back.
+            if (!Refii.Core.Engine_VisibilityOracle.Holds(ref slot.OracleSlot))
+            {
+                slot.OracleSlot = RegisterSlot(node.GlobalPosition, slot.HalfExtents, fadeTotal);
+            }
+            else if (slot.Parented)
             {
                 Refii.Core.Engine_VisibilityOracle.UpdateBounds(
                     slot.OracleSlot, node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);

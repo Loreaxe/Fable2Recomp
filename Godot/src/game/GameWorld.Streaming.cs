@@ -1497,6 +1497,7 @@ public partial class GameWorld
 
 		if (_region is not null)
 		{
+			Refii.Lighting.Engine_LevelLights.ForgetLightsUnder(_region);
 			RemoveChild(_region);
 			_region.QueueFree();
 			_region = null;

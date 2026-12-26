@@ -189,15 +189,21 @@ public static class Engine_DisplacementMeshes
         for (int i = Meshes.Count - 1; i >= 0; i--)
         {
             Held held = Meshes[i];
-            if (!GodotObject.IsInstanceValid(held.Node) || !held.Node.IsInsideTree())
+            bool alive = GodotObject.IsInstanceValid(held.Node);
+            if (!alive || !held.Node.IsInsideTree())
             {
                 held.Instance?.Free();
-                if (held.OracleSlot >= 0)
+                held.Instance = null;
+                if (Refii.Core.Engine_VisibilityOracle.Holds(ref held.OracleSlot))
                 {
                     Refii.Core.Engine_VisibilityOracle.Unregister(held.OracleSlot);
                     held.OracleSlot = -1;
                 }
-                Meshes.RemoveAt(i);
+                // A parked region's mesh is only waiting: it takes a new instance when it is back.
+                if (!alive)
+                {
+                    Meshes.RemoveAt(i);
+                }
                 continue;
             }
             if (held.Instance is null && scenario.IsValid)
@@ -212,7 +218,10 @@ public static class Engine_DisplacementMeshes
                 {
                     RenderingServer.InstanceAttachSkeleton(held.Instance.Rid, skin.GetSkeleton());
                 }
-                if (!held.Skinned)
+            }
+            if (held.Instance is not null)
+            {
+                if (!held.Skinned && !Refii.Core.Engine_VisibilityOracle.Holds(ref held.OracleSlot))
                 {
                     Aabb world = held.Placed * held.Bounds;
                     held.OracleSlot = Refii.Core.Engine_VisibilityOracle.Register(
@@ -222,9 +231,6 @@ public static class Engine_DisplacementMeshes
                         nearGuardMetres: 1.5f,
                         farDistanceMetres: Refii.Core.Engine_VisibilityOracle.DefaultFarDistanceMetres);
                 }
-            }
-            if (held.Instance is not null)
-            {
                 // Written only when they change: a placement stands still.
                 Transform3D placed = held.Node.GlobalTransform;
                 bool transformChanged = placed != held.Placed;

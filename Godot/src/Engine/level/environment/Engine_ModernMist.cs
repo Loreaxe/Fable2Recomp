@@ -327,6 +327,12 @@ public partial class Engine_ModernMist : Node3D
                 continue;
             }
 
+            // This node outlives a region change, and the change takes every slot back.
+            if (!Refii.Core.Engine_VisibilityOracle.Holds(ref d.VisibilitySlot))
+            {
+                d.VisibilitySlot = RegisterSlot(d.Position, (d.Size * 0.5f) + Vector3.One);
+            }
+
             if (!frozen && d.VisibilitySlot >= 0)
             {
                 Refii.Core.Engine_VisibilityOracle.VisibilityTier tier =
@@ -356,6 +362,14 @@ public partial class Engine_ModernMist : Node3D
         ActiveMistVolumes = activeMist;
         HiZCulledMistVolumes = culledMist;
     }
+
+    private static int RegisterSlot(Vector3 at, Vector3 padHalf) =>
+        Refii.Core.Engine_VisibilityOracle.Register(
+            Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Volumetric,
+            at,
+            padHalf,
+            nearGuardMetres: 10.0f,
+            farDistanceMetres: CurrentFarDistanceMetres());
 
     private static void Place(DrawnMist entry, Refii.Models.Engine_ClassicMist.Volume v, float strength)
     {
@@ -389,14 +403,9 @@ public partial class Engine_ModernMist : Node3D
         bool boundsDirty = !entry.Applied ||
                            entry.Position.DistanceSquaredTo(pos) > 1e-4f ||
                            entry.Size.DistanceSquaredTo(size) > 1e-4f;
-        if (entry.VisibilitySlot < 0)
+        if (!Refii.Core.Engine_VisibilityOracle.Holds(ref entry.VisibilitySlot))
         {
-            entry.VisibilitySlot = Refii.Core.Engine_VisibilityOracle.Register(
-                Refii.Core.Engine_VisibilityOracle.VisibilityCategory.Volumetric,
-                pos,
-                padHalf,
-                nearGuardMetres: 10.0f,
-                farDistanceMetres: CurrentFarDistanceMetres());
+            entry.VisibilitySlot = RegisterSlot(pos, padHalf);
         }
         else if (boundsDirty)
         {

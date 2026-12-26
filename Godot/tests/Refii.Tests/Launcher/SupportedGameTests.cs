@@ -231,6 +231,7 @@ public class SupportedGameTests
                 MediaId = (byte[])disc.MediaId.Clone(),
                 SourceVersion = 0x00000003,
                 Version = 0x00000303,
+                DeltaDigest = SupportedGame.Fable3DeltaDigest,
             };
             bool accepted = SupportedGame.IsTitleUpdate(patch, disc, out string error);
             AssertThat(error).IsEmpty();
@@ -244,6 +245,7 @@ public class SupportedGameTests
                 MediaId = (byte[])disc.MediaId.Clone(),
                 SourceVersion = 0x00000007,
                 Version = 0x00000407,
+                DeltaDigest = SupportedGame.Fable3DeltaDigest,
             };
             AssertThat(SupportedGame.IsTitleUpdate(tu4, disc, out _)).IsFalse();
 
@@ -260,7 +262,7 @@ public class SupportedGameTests
     }
 
     [TestCase]
-    public void TestFable3FranceCanadaDiscIsTheSameProgramWithoutAnUpdate()
+    public void TestFable3FranceCanadaDiscIsTheSameProgram()
     {
         Refii.Core.Engine_Title previous = Refii.Core.Engine_Title.Active;
         Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable3;
@@ -269,7 +271,6 @@ public class SupportedGameTests
             SupportedGame.Pressing disc = SupportedGame.Fable3FranceCanada;
             AssertThat(disc.ShortMediaIdText).IsEqual("A371069D");
             AssertThat(XexIdentity.FormatVersion(disc.BaseVersion)).IsEqual("0.0.0.6");
-            AssertThat(disc.HasTitleUpdate).IsFalse();
 
             XexIdentity executable = Executable(disc, disc.BaseVersion);
             executable.ImageDigest = SupportedGame.Fable3ImageDigest;
@@ -293,23 +294,140 @@ public class SupportedGameTests
             executable.ImageDigest = SupportedGame.Fable2ImageDigest;
             AssertThat(SupportedGame.IsExecutable(executable, out error)).IsFalse();
             AssertThat(error).Contains("not the program this build was made from");
-
-            // No title update is listed for it.
-            var patch = new XexIdentity
-            {
-                IsPatch = true,
-                TitleId = SupportedGame.TitleId,
-                MediaId = (byte[])disc.MediaId.Clone(),
-                SourceVersion = disc.BaseVersion,
-                Version = 0x00000306,
-            };
-            AssertThat(SupportedGame.IsTitleUpdate(patch, out error)).IsFalse();
-            AssertThat(error).Contains("install it without one");
         }
         finally
         {
             Refii.Core.Engine_Title.Active = previous;
         }
+    }
+
+    private static readonly Refii.Core.Engine_Title Fable3 = Refii.Core.Engine_Title.Fable3;
+
+    private static XexIdentity Fable3Disc(SupportedGame.Pressing pressing) => new()
+    {
+        TitleId = Fable3.TitleId,
+        MediaId = (byte[])pressing.MediaId.Clone(),
+        Version = pressing.BaseVersion,
+        SourceVersion = pressing.BaseVersion,
+        ImageDigest = SupportedGame.Fable3ImageDigest,
+        FileKey = SupportedGame.Fable3FileKey,
+    };
+
+    private static XexIdentity Fable3Update(SupportedGame.Pressing pressing) => new()
+    {
+        IsPatch = true,
+        MediaId = (byte[])pressing.MediaId.Clone(),
+        SourceVersion = pressing.BaseVersion,
+        Version = pressing.UpdatedVersion,
+        DeltaDigest = SupportedGame.Fable3DeltaDigest,
+    };
+
+    // The values the six title updates state in their own headers.
+    [TestCase("D99E18E7", "USA / Europe", "0.0.0.3", "0.0.3.3", "TU_16L626M_000000C000000.00000000000O3")]
+    [TestCase("A371069D", "France / Canada", "0.0.0.6", "0.0.3.6", "TU_16L626M_000000O000000.00000000000O6")]
+    [TestCase("C22D0F2B", "Germany", "0.0.0.9", "0.0.3.9", "TU_16L626M_0000014000000.00000000000O9")]
+    [TestCase("16003BAB", "Italy", "0.0.0.7", "0.0.4.7", "TU_16L626M_000000S000000.0000000000107")]
+    [TestCase("BF2AB004", "Spain", "0.0.0.4", "0.0.3.4", "TU_16L626M_000000G000000.00000000000O4")]
+    [TestCase("FCC2EE4D", "Other region, Spanish", "0.0.0.5", "0.0.3.5", "TU_16L626M_000000K000000.00000000000O5")]
+    public void TestEveryFable3DiscIsListedWithItsOwnUpdate(string id, string name, string disc, string updated, string package)
+    {
+        SupportedGame.Pressing pressing = System.Array.Find(
+            SupportedGame.PressingsFor(Fable3), candidate => candidate.ShortMediaIdText == id)!;
+        AssertThat(pressing).IsNotNull();
+        AssertThat(pressing.MediaId.Length).IsEqual(16);
+        AssertThat(XexIdentity.FormatVersion(pressing.BaseVersion)).IsEqual(disc);
+        AssertThat(XexIdentity.FormatVersion(pressing.UpdatedVersion)).IsEqual(updated);
+        AssertThat(pressing.TitleUpdateName).IsEqual(package);
+
+        // The dropdown entry and the line under it.
+        AssertThat(pressing.DisplayName).IsEqual(name + " (" + id + ")");
+        AssertThat(pressing.Summary).IsEqual(
+            "Media ID " + id + ", version " + disc + ", title update " + updated.Split('.')[2] + ": " + package);
+        AssertThat(SupportedGame.PressingsTextFor(Fable3)).Contains(id + " (" + name + ")");
+        AssertThat(SupportedGame.TitleUpdatesTextFor(Fable3)).Contains(package + " for " + id);
+    }
+
+    [TestCase]
+    public void TestEveryFable3DiscTakesItsOwnUpdateAndNoOther()
+    {
+        SupportedGame.Pressing[] pressings = SupportedGame.PressingsFor(Fable3);
+        AssertThat(pressings.Length).IsEqual(6);
+        foreach (SupportedGame.Pressing pressing in pressings)
+        {
+            XexIdentity disc = Fable3Disc(pressing);
+            AssertThat(SupportedGame.IsExecutable(Fable3, disc, pressing, out string error))
+                .OverrideFailureMessage(pressing.Name + ": " + error).IsTrue();
+
+            foreach (SupportedGame.Pressing other in pressings)
+            {
+                XexIdentity patch = Fable3Update(other);
+                bool own = ReferenceEquals(other, pressing);
+                AssertThat(SupportedGame.IsTitleUpdate(Fable3, patch, pressing, out error))
+                    .OverrideFailureMessage(other.Name + " update on " + pressing.Name + ": " + error).IsEqual(own);
+                AssertThat(new TitleUpdate { Identity = patch }.AppliesTo(disc, out _)).IsEqual(own);
+                if (!own)
+                {
+                    AssertThat(error).Contains("is for the " + other.Name + " pressing");
+                    AssertThat(error).Contains(pressing.TitleUpdateName);
+                }
+            }
+        }
+    }
+
+    [TestCase]
+    public void TestAFable3DiscOrUpdateWithAnotherProgramIsRefused()
+    {
+        foreach (SupportedGame.Pressing pressing in SupportedGame.PressingsFor(Fable3))
+        {
+            XexIdentity disc = Fable3Disc(pressing);
+            disc.ImageDigest = SupportedGame.Fable2ImageDigest;
+            AssertThat(SupportedGame.IsExecutable(Fable3, disc, out string error)).IsFalse();
+            AssertThat(error).Contains("not the program this build was made from");
+
+            disc = Fable3Disc(pressing);
+            disc.FileKey = SupportedGame.Fable2FileKey;
+            AssertThat(SupportedGame.IsExecutable(Fable3, disc, out _)).IsFalse();
+
+            // Right media id and versions, another program; an update whose hash could not be read too.
+            foreach (byte[] digest in new[] { SupportedGame.Fable2DeltaDigest, System.Array.Empty<byte>() })
+            {
+                XexIdentity patch = Fable3Update(pressing);
+                patch.DeltaDigest = digest;
+                AssertThat(SupportedGame.IsTitleUpdate(Fable3, patch, pressing, out error)).IsFalse();
+                AssertThat(error).Contains("does not carry the changes");
+                AssertThat(error).Contains(System.Convert.ToHexString(SupportedGame.Fable3DeltaDigest));
+                AssertThat(error).Contains(pressing.TitleUpdateName);
+            }
+        }
+    }
+
+    [TestCase]
+    public void TestTheItalianFable3DiscTakesTitleUpdate4AndNot3()
+    {
+        SupportedGame.Pressing italy = SupportedGame.Fable3Italy;
+        AssertThat(SupportedGame.IsTitleUpdate(Fable3, Fable3Update(italy), italy, out string error))
+            .OverrideFailureMessage("refused: " + error).IsTrue();
+
+        // Title update 3 for the same disc, as its header states it.
+        XexIdentity third = Fable3Update(italy);
+        third.Version = 0x00000307;
+        third.DeltaDigest = System.Convert.FromHexString("159D5B01EEF8F785BB77A1D3EBA5629266B786A7");
+        AssertThat(SupportedGame.IsTitleUpdate(Fable3, third, italy, out error)).IsFalse();
+        AssertThat(error).IsEqual(
+            "This is not the supported title update: it is title update 3 (version 0.0.0.7 to 0.0.3.7), and " +
+            "media ID 16003BAB needs title update 4 (0.0.0.7 to 0.0.4.7). The one to fetch is " +
+            "TU_16L626M_000000S000000.0000000000107.");
+
+        // Its program is refused under title update 4's version as well.
+        third.Version = italy.UpdatedVersion;
+        AssertThat(SupportedGame.IsTitleUpdate(Fable3, third, italy, out error)).IsFalse();
+        AssertThat(error).Contains("does not carry the changes");
+
+        // With another disc picked, the disc is the fault to name, not which Italian update it is.
+        third.Version = 0x00000307;
+        AssertThat(SupportedGame.IsTitleUpdate(Fable3, third, SupportedGame.Fable3Germany, out error)).IsFalse();
+        AssertThat(error).Contains("is for the Italy pressing (media ID 16003BAB), not Germany (C22D0F2B)");
+        AssertThat(error).Contains("title update 3, " + SupportedGame.Fable3Germany.TitleUpdateName);
     }
 
     [TestCase]

@@ -305,7 +305,8 @@ public static partial class Engine_LevelLights
 			for (int i = 0; i < FxRegistry.Count; i++)
 			{
 				Light3D node = FxRegistry[i];
-				if (!GodotObject.IsInstanceValid(node) || !Engine_LightZones.IsOutdoorLight(node))
+				// The lamps of a region that is parked say nothing about the one standing.
+				if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree() || !Engine_LightZones.IsOutdoorLight(node))
 				{
 					continue;
 				}
@@ -355,10 +356,10 @@ public static partial class Engine_LevelLights
 
 					if (!Engine_LightTable.TryGetCachedLightSample(node, out Vector3 pos, out float range))
 					{
+						// Out of the tree is not gone: a parked region keeps its lights and a region
+						// being built has not mounted them yet. It lights nothing here meanwhile.
 						if (!node.IsInsideTree())
 						{
-							FxRegistry.RemoveAt(i);
-							LightRegistryGeneration++;
 							continue;
 						}
 
