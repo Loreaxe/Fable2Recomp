@@ -86,12 +86,16 @@ public static class Engine_UiCoopPage
 		bool acceptedRight = stated.RightAccepted;
 		Engine_UiCoopStated.Prompts prompt = stated.Prompt;
 		bool signedIn = prompt.SignedIn;
-		bool savePrompt = prompt.Source == 2 && !prompt.SaveChosen && !acceptedRight;
+		// The save prompt of a signed-in player two: with a save source, or with none because the only saved hero
+		// is the one player one plays (NoOtherSave) — there Y answers with the box that says why.
+		bool savePrompt = (prompt.Source == 2 || prompt.NoOtherSave) && !prompt.SaveChosen && !acceptedRight;
 		said.Slides[Right + "buttons"] = signedIn ? (savePrompt ? 2 : 3) : 1;
 
 		// Local player two with no profile takes player one's saves (source 1): the save prompt and the name
-		// block show as a signed-in pad's do.
-		if (!signedIn && prompt.Source == 1)
+		// block show as a signed-in pad's do. With no save source because the only saved hero is the one player
+		// one plays (NoOtherSave), the prompt stays too: Y answers with the box that says why there is nothing
+		// to pick, where a missing prompt and a dead button said nothing.
+		if (!signedIn && (prompt.Source == 1 || (prompt.NoOtherSave && !prompt.SaveChosen && !acceptedRight)))
 		{
 			said.Active[Right + "buttons.LoadGroup.LoadText"] = true;
 			said.Active[Right + "buttons.LoadGroup.LoadButton"] = true;

@@ -25,6 +25,7 @@
 
 #include <rex/logging.h>
 
+#include "core/coop_picker_rule.h"
 #include "core/entity_component.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -42,6 +43,14 @@ PPC_EXTERN_FUNC(rex_lhSaveRecord_ScreenshotTexture);
 PPC_EXTERN_FUNC(rex_lhGuiCoopScreen_ListPickerSaves);
 PPC_EXTERN_FUNC(rex_lhGuiCoopScreen_SignInPlayerTwo);
 PPC_EXTERN_FUNC(rex_lhGuiCoopScreen_OpenSavePicker);
+PPC_EXTERN_FUNC(rex_lhGuiManager_OpenModal);
+
+namespace refii::vfs {
+/// What the screen's last save listing left player two to pick (hooks/player_state_hooks.cpp).
+refii::cooppicker::Offer CoopPickerOffer(uint32_t screen);
+/// The screen is entered or left: what an earlier visit's listing found is forgotten.
+void CoopPickerForget();
+}  // namespace refii::vfs
 
 using namespace refii::vfs::stub;
 using refii::guest::Address;
@@ -126,8 +135,11 @@ const char* Bit(bool on) { return on ? "1" : "0"; }
 ///   `bl j_XamUserGetSigninState` 0x824399E0 / disc 0x8247ABD8 on `+300` when `+300 < 4` — player two signed in;
 ///   `bl sub_8243A318` 0x82439B6C / disc `bl sub_8247B510` 0x8247AD64 — local co-op, player two not signed in
 ///      and allowed a hero: X asks for the sign-in.
-/// All four are pure reads. Stated as `@Coop.Prompts screen source chosen signedIn askSignIn`; the slides,
-/// texts and opacities the writer derived from them are Godot's (Engine_UiCoopPage.cs).
+/// All four are pure reads. Stated as `@Coop.Prompts screen source chosen signedIn askSignIn noOtherSave`; the
+/// slides, texts and opacities the writer derived from them are Godot's (Engine_UiCoopPage.cs). The sixth is
+/// ours: the screen's last save listing left player two nothing to pick because the only saved hero is the one
+/// player one plays (core/coop_picker_rule.h) — Y then answers with the box that says so (NoOtherSaveBox), so
+/// the save prompt stays offered.
 void WriteButtons(PPCContext& ctx, uint8_t* base, uint32_t h) {
   const Scratch s = Claim(ctx);
   const uint32_t source = Call(ctx, base, s.frame, 0x8243A3E8u, {h});
@@ -135,7 +147,35 @@ void WriteButtons(PPCContext& ctx, uint8_t* base, uint32_t h) {
   const uint32_t user = LoadU32(base, h + 300u);
   const bool signed_in = user < 4u && Call(ctx, base, s.frame, 0x82CC29A0u, {user}) != 0u;
   const bool ask = (Call(ctx, base, s.frame, 0x8243A318u, {h}) & 0xFFu) != 0u;
-  Post("@Coop.Prompts", {Hex(h), std::to_string(source), Bit(chosen), Bit(signed_in), Bit(ask)});
+  const bool no_other = refii::vfs::CoopPickerOffer(h) == refii::cooppicker::Offer::kNoOtherSave;
+  Post("@Coop.Prompts", {Hex(h), std::to_string(source), Bit(chosen), Bit(signed_in), Bit(ask), Bit(no_other)});
+}
+
+/// PLAYER TWO HAS NO SAVE TO PICK, AND WHY: the game's "no saved games" box on this screen (kind 2, id 40, flag 1
+/// — `lhGuiManager_OpenModal(QM, text, 2, 40, 1, 0, 0)` 0x82439410 | 0x8247A608), opened with our own text key
+/// in place of GUI_NO_SAVE_GAMES_WARNING. The key goes to the opener as written: Godot draws the box from the
+/// opener's statement and says the key in the language in force (`@Modal.Open`, Engine_UiModalText.Told, then
+/// Refii.Text.Engine_OwnWords), so the game's text book is not asked for a line it does not have. The opener
+/// releases the text. Answered as box 40 is (OnModalAnswer: A closes it, no queued warning follows).
+void NoOtherSaveBox(PPCContext& ctx, uint8_t* base, const Scratch& s) {
+  const uint32_t wide = s.data + 0x108u;
+  StoreU32(base, wide, 0u);
+  PPCContext frame = ctx;
+  frame.r1.u32 = s.frame;
+  if (!refii::vfs::WideFromText(frame, base, wide, refii::cooppicker::kNoOtherSaveText)) {
+    return;
+  }
+  PPCContext open = frame;
+  open.r3.u64 = LoadU32(base, Gui(base) + 0x1Cu);
+  open.r4.u64 = wide;
+  open.r5.u64 = refii::cooppicker::kNoSaveBoxKind;
+  open.r6.u64 = refii::cooppicker::kNoSaveBoxId;
+  open.r7.u64 = 1u;
+  open.r8.u64 = 0u;
+  open.r9.u64 = 0u;
+  rex_lhGuiManager_OpenModal(open, base);
+  REXLOG_INFO("Refii co-op screen: player two has no save to pick — the only saved hero is player one's (box {})",
+              refii::cooppicker::kNoSaveBoxId);
 }
 
 /// THE CONNECTING LINE (TU1 `sub_82437810`, disc `sub_82478A30`; r3 the screen, r4 on). Its body shows or
@@ -657,6 +697,10 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   base[h + 492u] = 1u;
   g_figures_screen = h;
   g_figures_clock = 0.0f;
+  // OURS: a visit starts with no listing on record. The listing below runs only when player two may bring a
+  // hero, so without this an earlier visit's "no other save" would still be offered to a player two who is
+  // already in as a henchman, or on a later host screen (core/coop_picker_rule.h Record).
+  refii::vfs::CoopPickerForget();
   if (base[h + 297u] == 0u || (base[h + 298u] != 0u && local)) {
     PPCContext list = ctx;
     list.r1.u32 = s.frame;
@@ -934,6 +978,7 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnExit) {
   StoreU32(base, h + 472u, 0xFFFFFFFFu);
   StoreU32(base, h + 476u, 0xFFFFFFFFu);
   g_figures_screen = 0u;
+  refii::vfs::CoopPickerForget();
   Post("@Coop.Exit", {Hex(h)});
 }
 
@@ -1021,7 +1066,10 @@ void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
 ///    `sub_82882AD8(+300)` (0x8243933C | `sub_828867C0`); the gamer card otherwise is dropped (+496 is never set);
 ///  - 39 the save source `sub_8243A3E8` (0x82439384): with one, the list `sub_8243AD48(h, source == 2)` (0x824393A0),
 ///    then no save → box 40 (`lhGuiManager_OpenModal(QM, sub_82287C28(&w, "GUI_NO_SAVE_GAMES_WARNING"), 2, 40, 1, 0,
-///    0)` 0x82439410 | 0x8247A608), else with +292 != -1 the picker's open (0x82439430);
+///    0)` 0x82439410 | 0x8247A608), else with +292 != -1 the picker's open (0x82439430). OURS, in local co-op: where
+///    the only saved hero is the one player one plays (core/coop_picker_rule.h, as the last listing found it) the
+///    box says that instead — with no save source, where the original returns (`beq` 0x8243938C), and in place of
+///    the "no saved games" text for a signed-in player two (NoOtherSaveBox);
 ///  - 30 / 31 the focused pickbox's own step (StepPickBox; the default arm's `bctrl` vf+8 0x8243945C) → +273 = 1, and on row 0
 ///    the henchman's figure `lhCoopScreen_SpawnPreviewMannequin` (0x8243949C | 0x8247A694).
 /// Dropped: the repeat filter `sub_828818E8` (0x82438D14 | `sub_82841730`) and its timings, every UI sound.
@@ -1114,6 +1162,9 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
     case 39u: {
       const uint32_t source = Call(ctx, base, s.frame, 0x8243A3E8u, {h});
       if (source == 0u) {
+        if (refii::vfs::CoopPickerOffer(h) == refii::cooppicker::Offer::kNoOtherSave) {
+          NoOtherSaveBox(ctx, base, s);
+        }
         break;
       }
       PPCContext list = ctx;
@@ -1121,7 +1172,9 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       list.r3.u32 = h;
       list.r4.u32 = source == 2u ? 1u : 0u;
       rex_lhGuiCoopScreen_ListPickerSaves(list, base);
-      if (((LoadU32(base, h + 408u) - LoadU32(base, h + 404u)) & ~3u) == 0u) {
+      if (refii::vfs::CoopPickerOffer(h) == refii::cooppicker::Offer::kNoOtherSave) {
+        NoOtherSaveBox(ctx, base, s);
+      } else if (((LoadU32(base, h + 408u) - LoadU32(base, h + 404u)) & ~3u) == 0u) {
         const uint32_t narrow = s.data + 0x100u;
         const uint32_t wide = s.data + 0x108u;
         MakeString(ctx, base, s.frame, narrow, s.data + 0x140u, "GUI_NO_SAVE_GAMES_WARNING");

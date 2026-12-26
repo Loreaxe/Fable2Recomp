@@ -3416,6 +3416,22 @@ public static class Engine_OwnWords
 		.Add("REFII_F2_COOP_SELECT_SAVE", "Select Save", "Choisir une sauvegarde", "Spielstand wählen",
 			"Seleziona salvataggio", "Seleccionar partida", "Выбрать сохранение", "Wybierz zapis", "Vybrat uloženou pozici",
 			"Mentés kiválasztása", "セーブデータを選択", "저장 파일 선택", "選擇存檔")
+		// The co-op screen's box when player two has no save to pick: the only saved hero is the one player
+		// one plays, which player two cannot bring (Fable2/src/vfs/include/core/coop_picker_rule.h; the box is
+		// the game's own, gui_screen_stub_coop.cpp NoOtherSaveBox).
+		.Add("REFII_F2_COOP_NO_OTHER_HERO",
+			"Player Two cannot play the Hero that Player One is playing, and there is no other saved Hero to choose.\n\nPlayer Two will join as a henchman.",
+			"Le joueur 2 ne peut pas jouer le Héros du joueur 1, et il n'y a aucun autre Héros sauvegardé à choisir.\n\nLe joueur 2 rejoindra la partie en tant qu'acolyte.",
+			"Spieler 2 kann nicht den Helden spielen, den Spieler 1 gerade spielt, und es gibt keinen anderen gespeicherten Helden zur Auswahl.\n\nSpieler 2 nimmt als Gefolgsmann teil.",
+			"Il giocatore 2 non può usare l'Eroe con cui sta giocando il giocatore 1, e non ci sono altri Eroi salvati tra cui scegliere.\n\nIl giocatore 2 parteciperà come scagnozzo.",
+			"El jugador 2 no puede usar el Héroe con el que juega el jugador 1, y no hay ningún otro Héroe guardado para elegir.\n\nEl jugador 2 se unirá como secuaz.",
+			"Игрок 2 не может играть Героем, которым играет игрок 1, а других сохранённых Героев нет.\n\nИгрок 2 присоединится как помощник.",
+			"Gracz 2 nie może grać Bohaterem, którym gra gracz 1, a nie ma innego zapisanego Bohatera do wyboru.\n\nGracz 2 dołączy jako poplecznik.",
+			"Hráč 2 nemůže hrát za Hrdinu, za kterého hraje hráč 1, a žádný jiný uložený Hrdina není k dispozici.\n\nHráč 2 se připojí jako pomocník.",
+			"A 2. játékos nem játszhat azzal a Hőssel, akivel az 1. játékos játszik, és nincs másik mentett Hős, akit választhatna.\n\nA 2. játékos csatlósként csatlakozik.",
+			"プレイヤー 2 は、プレイヤー 1 がプレイ中のヒーローを使えません。ほかに選べるセーブ済みのヒーローもありません。\n\nプレイヤー 2 は手下として参加します。",
+			"플레이어 2는 플레이어 1이 플레이 중인 영웅을 사용할 수 없으며, 선택할 수 있는 다른 저장된 영웅도 없습니다.\n\n플레이어 2는 부하로 참가합니다.",
+			"玩家 2 無法使用玩家 1 正在遊玩的英雄，而且沒有其他已儲存的英雄可供選擇。\n\n玩家 2 將以手下的身分加入。")
 		// The property tips: a first home, and rented homes in need of repair (GameUiPropertyTips). The repair
 		// notice is WORN_ONE or WORN_MANY, then STOPPED or STOP_AT, then VIA_MAP, joined by spaces.
 		.Add("REFII_F2_PROPERTY_TIP_FIRST_HOME_TITLE", "Your First Home", "Votre première maison", "Dein erstes Zuhause",

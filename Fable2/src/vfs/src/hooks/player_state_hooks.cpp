@@ -71,6 +71,7 @@
 
 #include <rex/logging.h>
 
+#include "core/coop_picker_rule.h"
 #include "core/guest_build.h"
 #include "core/mod_values.h"
 #include "core/payload_bridge_fable2.h"
@@ -97,6 +98,7 @@ bool RaiseStartGame(PPCContext& ctx, uint8_t* base, const std::string& save, con
 }  // namespace refii::vfs
 PPC_EXTERN_FUNC(__imp__rex_lhGuiCoopScreen_SignInPlayerTwo);
 PPC_EXTERN_FUNC(__imp__rex_lhGuiCoopScreen_ListPickerSaves);
+PPC_EXTERN_FUNC(__imp__rex_lhSaveManager_CountSavedGamesOnDevice);
 
 extern "C" uint64_t RefiiAchievementBindUser(uint32_t user_index, const char* save);
 extern "C" void RefiiContentListingOmit(const char* file_name);
@@ -122,6 +124,16 @@ constexpr uint32_t kPlayerEntity = 0x8229EE78u;
 constexpr uint32_t kStatsRefresh = 0x824DF018u;
 
 bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
+
+/// The co-op screen's save listing that is running (rex_lhGuiCoopScreen_ListPickerSaves), for the count it
+/// makes inside (rex_lhSaveManager_CountSavedGamesOnDevice): the save left out of player two's list, and what
+/// the count answered (core/coop_picker_rule.h Run). Guest tick thread only.
+refii::cooppicker::Run g_listing;
+std::string g_listing_omit;
+
+/// What the co-op screen's listing found, for this visit of the screen (core/coop_picker_rule.h Record):
+/// forgotten at the screen's enter and exit (refii::vfs::CoopPickerForget).
+refii::cooppicker::Record g_listed;
 
 /// The text of the LHString at `at` ({char*, length} behind one pointer), or empty.
 std::string LhText(uint8_t* base, uint32_t at) {
@@ -417,19 +429,83 @@ REX_EXTERN(rex_lhGuiCoopScreen_SignInPlayerTwo) {
 // An online joiner lists its own saves, all of them.
 REX_EXTERN(rex_lhGuiCoopScreen_ListPickerSaves) {
   REX_FUNC_PROLOGUE();
+  const uint32_t screen = ctx.r3.u32;
+  const bool local = LocalCoop(ctx, base);
   std::string omit;
-  if (LocalCoop(ctx, base)) {
+  if (local) {
     const uint32_t root = refii::mods::LoadU32(base, refii::guest::Address(0x83496AB8u));
     const uint32_t game = Plausible(root) ? refii::mods::LoadU32(base, root + 12u) : 0u;
     const uint32_t manager = Plausible(game) ? refii::mods::LoadU32(base, game + 0x94u) : 0u;
     omit = LhText(base, manager);
   }
-  if (omit.empty()) {
-    __imp__rex_lhGuiCoopScreen_ListPickerSaves(ctx, base);
-    return;
+  g_listing = refii::cooppicker::Run{};
+  g_listing.running = true;
+  g_listing.omits = !omit.empty();
+  g_listing_omit = omit;
+  if (!omit.empty()) {
+    RefiiContentListingOmit(omit.c_str());
   }
-  RefiiContentListingOmit(omit.c_str());
   __imp__rex_lhGuiCoopScreen_ListPickerSaves(ctx, base);
-  RefiiContentListingOmit(nullptr);
-  REXLOG_INFO("Refii co-op: player two's save list made without '{}', the save player one plays", omit);
+  if (!omit.empty()) {
+    RefiiContentListingOmit(nullptr);
+  }
+  g_listing.running = false;
+
+  g_listing_omit.clear();
+
+  refii::cooppicker::Listing found;
+  found.local = local;
+  found.counted = g_listing.counted;
+  found.saves = g_listing.saves;
+  found.others = g_listing.others;
+  found.lists_user = refii::mods::LoadU32(base, screen + 292u) != 0xFFFFFFFFu;
+  found.listed = (refii::mods::LoadU32(base, screen + 408u) - refii::mods::LoadU32(base, screen + 404u)) / 4u;
+  g_listed.Keep(screen, found);
+  if (!omit.empty()) {
+    REXLOG_INFO("Refii co-op: player two's save list made without '{}', the save player one plays", omit);
+  }
+  if (refii::cooppicker::OfferOf(found) == refii::cooppicker::Offer::kNoOtherSave) {
+    REXLOG_INFO("Refii co-op: player two has no save to pick ({} listed{}): the only saved hero is player one's",
+                found.listed, found.counted ? ", " + std::to_string(found.saves) + " counted" : "");
+  } else if (local && found.counted && !found.lists_user && found.saves <= 1u) {
+    // The game's count turned the list down although the device holds a save besides the one in play: the
+    // game in play has no package of its own (core/coop_picker_rule.h). The game's own, no box of ours.
+    REXLOG_INFO("Refii co-op: the game lists no save for player two ({} counted, {} besides the game in play): "
+                "the game in play has no save of its own on the device",
+                found.saves, found.others);
+  }
 }
+
+// The save manager's count of a user's saves (TU1 `sub_824431E8`, disc `sub_824E68C8`; r3 the manager, r4 the
+// user): a content enumeration of its own (`j_XamContentCreateEnumerator` 0x824432B0, the items read
+// `sub_82CC3478` 0x824432D8). The co-op screen's listing asks it whether a player two with no profile has a
+// save of player one's to take — more than one, the one in play and another (`sub_8243A210` 0x8243A2E8..
+// 0x8243A2F4 / disc `sub_8247B408` 0x8247B4E0..0x8247B4EC). Inside that listing the save player one plays is
+// left out of every enumeration on this thread, so the count is made with the omission lifted: it counts the
+// save in play as the game's test expects, and a player with
+// exactly two saves keeps the one they may pick; the count without it is taken first, for the box that says
+// there is no other saved hero (core/coop_picker_rule.h CountInListing — the count is a pure enumeration, so
+// asking it twice changes nothing). Its other callers (the New Game guards) run outside a listing and are
+// untouched.
+REX_EXTERN(rex_lhSaveManager_CountSavedGamesOnDevice) {
+  const PPCContext asked = ctx;
+  ctx.r3.u64 = refii::cooppicker::CountInListing(
+      g_listing,
+      [](bool on) { RefiiContentListingOmit(on ? g_listing_omit.c_str() : nullptr); },
+      [&]() {
+        ctx = asked;
+        __imp__rex_lhSaveManager_CountSavedGamesOnDevice(ctx, base);
+        return ctx.r3.u32;
+      });
+}
+
+namespace refii::vfs {
+
+/// What the co-op screen `screen`'s listing of this visit left player two to pick (core/coop_picker_rule.h);
+/// the game's own for a screen that has not listed since it was entered.
+refii::cooppicker::Offer CoopPickerOffer(uint32_t screen) { return g_listed.OfferFor(screen); }
+
+/// The co-op screen is entered or left: what an earlier visit's listing found is forgotten.
+void CoopPickerForget() { g_listed.Forget(); }
+
+}  // namespace refii::vfs

@@ -40,8 +40,16 @@ public static class Engine_UiModalText
 			? text
 			: LeftTag.Replace(text, tag => lookup(tag.Value) is { Length: > 0 } said ? said : tag.Value);
 
+	/// <summary>
+	/// The stated text with every tag the opener left in it said: through the game's own book, then our own
+	/// words (<see cref="Refii.Text.Engine_OwnWords"/>) for a <c>REFII_*</c> key a box of ours was opened with
+	/// (the co-op screen's "no other saved Hero", gui_screen_stub_coop.cpp NoOtherSaveBox) — asked after the
+	/// book, so a line the game or a mod's overlay has always wins.
+	/// </summary>
 	public static string Told(string text) => Told(text, tag =>
-		Refii.Core.Engine_TitleGame.Active.Strings is { } book && book.TryGetString(tag, out string said) ? said : null);
+		Refii.Core.Engine_TitleGame.Active.Strings is { } book && book.TryGetString(tag, out string said) && said.Length != 0
+			? said
+			: Refii.Text.Engine_OwnWords.Find(tag));
 
 	/// <summary>Forgets the stated box — the guest has left the game.</summary>
 	public static void Clear()

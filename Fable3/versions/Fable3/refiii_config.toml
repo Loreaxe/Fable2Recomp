@@ -11,7 +11,7 @@
 
 [functions]
 # The ring-buffer initialiser (calls VdInitializeRingBuffer and VdEnableRingBufferRPtrWriteBack);
-# Fable3/src/hooks/src/boot_no_gpu.cpp arms the device's no-GPU bit as it returns.
+# src/payload/src/core/d3d_no_gpu.cpp arms the device's no-GPU bit as it returns.
 0x82D20428 = { name = "rex_D3DDevice_InitializeRingBuffer" }
 # InsertCallback (device, cmd, flags, callback, data); the same file runs each callback the GPU
 # interrupt would have.
@@ -291,7 +291,7 @@
 0x82AAA2B8 = { name = "rex_Player_IsCameraLookInverted" }
 0x8284FF58 = { name = "rex_lhRangedAim_Reset" }
 0x82850218 = { name = "rex_lhRangedAim_Update" }
-# The per-game-tick Lua GC driver (L holder, force); Fable3/src/hooks/src/lua_gc_slice.cpp runs
+# The per-game-tick Lua GC driver (L holder, force); src/payload/src/core/lua_gc_slice.cpp runs
 # its time-boxed loop against the real clock.
 0x8226DDB8 = { name = "rex_lhLua_GcSliceStep" }
 # Mods' Lua in the game VM (Fable3/src/hooks/src/mod_lua_hooks.cpp). The script system's startup
@@ -1136,7 +1136,7 @@
 0x82C4BB20 = { name = "rex_MorphDescriptor_Ctor" }
 0x82C4B140 = { name = "rex_TextureCommand_Serialise" }
 0x82C4C0E8 = { name = "rex_ColourMaskCommand_Serialise" }
-# The CRT's double-precision math, answered by the host's libm (Fable3/src/hooks/src/crt_math.cpp;
+# The CRT's double-precision math, answered by the host's libm (src/payload/src/core/crt_math.cpp;
 # each matched to Fable 2's routine by entry signature and size, see that file).
 0x821EF7C8 = { name = "rex_pow" }
 0x82E2C110 = { name = "rex_atan2" }
@@ -1150,7 +1150,7 @@
 0x82254920 = { name = "rex_atan" }
 0x821F0B80 = { name = "rex_floor" }
 0x821A1428 = { name = "rex_ceil" }
-# The CRT's copy and fill, answered by the host's libc (Fable3/src/hooks/src/crt_memory.cpp; each
+# The CRT's copy and fill, answered by the host's libc (src/payload/src/core/crt_memory.cpp; each
 # matched to Fable 2's routine by its whole body, XMemCpy by shape, see that file).
 0x82E32EF0 = { name = "rex_memcpy" }
 0x82E33860 = { name = "rex_memmove" }

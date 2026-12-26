@@ -78,6 +78,7 @@
 #include <rex/ppc.h>
 #include "box_answers.h"
 #include "core/rex_payload_bridge.h"
+#include "credits_roll_rule.h"
 #include "gui_statements.h"
 #include "mod_seam.h"
 #include "../../vfs/include/fable3_guest_build.h"
@@ -355,14 +356,10 @@ bool RefiiF3EpilogueNoDetach(PPCRegister& slot) { return slot.u32 == 0u; }
 namespace {
 
 constexpr uint32_t kCreditsScreen = 8u;
-constexpr int kCreditsRows = 24;
 constexpr uint32_t kRollIndex = 0x14u;
 constexpr uint32_t kRollLinesFirst = 0x1Cu;
 constexpr uint32_t kRollLinesEnd = 0x20u;
 constexpr uint32_t kRollLogoY = 0x8Cu;
-constexpr float kRollTop = 360.0f;
-constexpr float kRollSpan = 768.0f;
-constexpr float kRollStepSeconds = 30.0f;
 
 std::mutex g_roll_mutex;
 std::unordered_map<uint32_t, std::array<float, kCreditsRows>> g_roll_rows;
@@ -412,13 +409,10 @@ REX_EXTERN(rex_CreditsRoll_Init) {
   }
   NameScreenToken(ctx, base, kCreditsScreen);
   std::array<float, kCreditsRows> rows{};
-  float y = kRollTop;
-  const float step = kRollSpan * (1.0f / 24.0f);
   for (int row = 0; row < kCreditsRows; ++row) {
-    rows[row] = y;
+    rows[row] = CreditsRowSeed(row);
     StateText(ScreenToken(kCreditsScreen), 0u, RowPath(row), std::string(), "82B3F980");
-    StatePosition(RowPath(row), 0.0f, y, -1.0f);
-    y -= step;
+    StatePosition(RowPath(row), 0.0f, rows[row], -1.0f);
   }
   StatePosition("credits_logos", 0.0f, LoadF32(base, screen + kRollLogoY), -1.0f);
   std::lock_guard<std::mutex> lock(g_roll_mutex);
@@ -446,7 +440,7 @@ REX_EXTERN(rex_CreditsScreen_Update) {
   if (!Plausible(gui)) {
     return;
   }
-  const float d = LoadF32(base, gui + 0xA8u) * kRollStepSeconds;
+  const float d = LoadF32(base, gui + 0xA8u) * kCreditsRollSpeed;
   const uint32_t first = LoadGuestU32(base, screen + kRollLinesFirst);
   const uint32_t bytes = LoadGuestU32(base, screen + kRollLinesEnd) - first;
   const uint32_t count = bytes >> 2;
@@ -461,28 +455,27 @@ REX_EXTERN(rex_CreditsScreen_Update) {
   }
   if ((bytes & ~3u) != 0u) {
     for (int row = 0; row < kCreditsRows; ++row) {
-      float y = rows[row] + d;
-      if (y >= kRollTop) {
-        y -= kRollSpan;
+      const CreditsRowStep step = StepCreditsRow(rows[row], d);
+      if (step.takes_line) {
         const uint32_t index = LoadGuestU32(base, screen + kRollIndex);
         StateText(ScreenToken(kCreditsScreen), 0u, RowPath(row),
                   index < count ? ReadLhString(base, first + 4u * index) : std::string(), "82B3FD70");
         StoreU32(base, screen + kRollIndex, index + 1u);
       }
-      rows[row] = y;
-      StatePosition(RowPath(row), 0.0f, y, -1.0f);
+      rows[row] = step.y;
+      StatePosition(RowPath(row), 0.0f, step.y, -1.0f);
     }
   }
   {
     std::lock_guard<std::mutex> lock(g_roll_mutex);
     g_roll_rows[screen] = rows;
   }
-  if (LoadGuestU32(base, screen + kRollIndex) >= count) {
+  if (CreditsLogoRolls(LoadGuestU32(base, screen + kRollIndex), count)) {
     const float logo = LoadF32(base, screen + kRollLogoY) + d;
     StoreF32(base, screen + kRollLogoY, logo);
     StatePosition("credits_logos", 0.0f, logo, -1.0f);
   }
-  if (LoadGuestU32(base, screen + kRollIndex) >= count + static_cast<uint32_t>(kCreditsRows)) {
+  if (CreditsRollEnds(LoadGuestU32(base, screen + kRollIndex), count)) {
     PPCContext work = refii::fable3::seam::Frame(ctx);
     work.r3.u64 = LoadGuestU32(base, gui + 0x1Cu);
     rex_ScreenManager_EndCredits(work, base);

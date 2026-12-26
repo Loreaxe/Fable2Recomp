@@ -180,6 +180,7 @@
 
 #include "box_answers.h"
 #include "gui_statements.h"
+#include "modal_box_rule.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
 REX_EXTERN(__imp__rex_BoxQueue_Push);
@@ -363,10 +364,8 @@ constexpr uint32_t kStatsOwnerPad = 0x40u;
 constexpr uint32_t kStatsCursor = 0x44u;
 constexpr uint32_t kStatsCategory = 0x48u;
 
-/// The pause screen's message box: SM+40 is 42 while it is up (0x825F9F74, read at 0x825F9434).
-constexpr uint32_t kScreenManager = 0x1Cu;
-constexpr uint32_t kModalScreenWord = 40u;
-constexpr uint32_t kModalScreen = 42u;
+/// The pause screen's message box: SM+40 is 42 while it is up (0x825F9F74, read at 0x825F9434). Its
+/// stores are tracked (modal_box_rule.h), so the word is never read here.
 /// The queue index the modal box is stated under: it is no queue's.
 constexpr int32_t kModalQueue = -1;
 
@@ -521,7 +520,7 @@ struct MenuRow {
   bool enabled = true;
 };
 uint32_t g_menu = 0u;  // the open menu box, 0 when none
-uint32_t g_modal = 0u;  // the pause screen's message box's manager while it is up, else 0
+refii::fable3::ModalBox g_modal;  // the pause screen's message box, by the game's own stores to it
 std::vector<MenuRow>* g_menu_rows = nullptr;
 
 std::vector<MenuRow>& MenuRows() {
@@ -617,11 +616,17 @@ void RunWriter(PPCContext& ctx, uint8_t* base, Writer writer, uint32_t box) {
   writer(work, base);
 }
 
-/// The pause screen's message box is up: SM+40 = 42.
-bool ModalUp(const uint8_t* base) {
-  const uint32_t gui = LoadGuestU32(base, kGuiManager);
-  const uint32_t screens = Plausible(gui) ? LoadGuestU32(base, gui + kScreenManager) : 0u;
-  return Plausible(screens) && LoadGuestU32(base, screens + kModalScreenWord) == kModalScreen;
+/// The pause screen's message box is up, as the screen input's `*(SM+40) == 42` would answer: by the
+/// stores the hooks saw (modal_box_rule.h), not by reading the word.
+bool ModalUp() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_modal.Manager() != 0u;
+}
+
+/// The same for the box of `manager` alone.
+bool ModalUpOn(uint32_t manager) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_modal.UpOn(manager);
 }
 
 }  // namespace
@@ -644,10 +649,10 @@ namespace refii::fable3 {
 void StateModalMessageBox(uint32_t manager, const std::string& text, bool download) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_modal != 0u) {
-      ShowingBoxes().erase(g_modal);
+    const uint32_t replaced = g_modal.Shown(manager);
+    if (replaced != 0u) {
+      ShowingBoxes().erase(replaced);
     }
-    g_modal = manager;
     ShowingBoxes()[manager] = Showing{kModalQueue, 0u, 0u};
   }
   Statement("@Box.Queued")
@@ -671,10 +676,9 @@ void ModalDropped() {
   uint32_t manager = 0u;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
-    manager = g_modal;
+    manager = g_modal.Dropped();
     if (manager != 0u) {
       ShowingBoxes().erase(manager);
-      g_modal = 0u;
     }
   }
   if (manager != 0u) {
@@ -799,7 +803,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
               player, showing.player);
 
   if (showing.queue == kModalQueue) {
-    if (!ModalUp(base)) {
+    if (!ModalUpOn(box)) {
       return false;
     }
     // sub_826019F0 passes SM = *(GUI+0x1C), the action itself (not an event block) and the
@@ -807,7 +811,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
     // object's slot 6 past the modal's branch (`mr r5,r27` 0x825F95EC; disc 0x825CE564): the
     // modal's 72 and 76 do not read it.
     PPCContext work = Frame(ctx);
-    work.r3.u64 = LoadGuestU32(base, LoadGuestU32(base, kGuiManager) + kScreenManager);
+    work.r3.u64 = box;  // the screen manager the show stated the box on: SM = *(GUI+0x1C) (0x823CDBC0)
     work.r4.u64 = verb == "action" ? kActionX : kActionSelect;
     work.r5.u64 = player;
     HostAnswer answering;
@@ -1171,7 +1175,7 @@ REFII_F3_OWNED_SCREEN(StatsBox_HandleInput, "stats")
 /// on the download form) are Godot's; every other action runs as the guest has it.
 REX_EXTERN(rex_GuiManager_ScreenInput) {
   const uint32_t action = ctx.r4.u32;
-  if (!t_host_answer && base != nullptr && (action == kActionSelect || action == kActionX) && ModalUp(base)) {
+  if (!t_host_answer && base != nullptr && (action == kActionSelect || action == kActionX) && ModalUp()) {
     ctx.r3.u64 = 1u;
     return;
   }
@@ -1281,7 +1285,7 @@ REX_EXTERN(rex_ScreenManager_Destroy) {
     ShowingBoxes().clear();
     MenuRows().clear();
     g_menu = 0u;
-    g_modal = 0u;
+    g_modal.Dropped();
   }
   uint64_t built = g_box_manager.load(std::memory_order_acquire);
   if (static_cast<uint32_t>(built >> 32) == manager) {
@@ -1300,4 +1304,6 @@ REX_EXTERN(rex_ScreenManager_Destroy) {
 /// two queues the push, erase and tick name.
 void RefiiF3BoxManagerBuilt(PPCRegister& screens, PPCRegister& manager) {
   g_box_manager.store((static_cast<uint64_t>(screens.u32) << 32) | manager.u32, std::memory_order_release);
+  // The build stored +0x28 = 0 before this (0x825F8F94 / 0x825CDF14): a new screen manager has no box.
+  refii::fable3::ModalDropped();
 }

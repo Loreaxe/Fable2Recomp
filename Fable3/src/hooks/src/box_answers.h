@@ -167,7 +167,8 @@ void NoteInteractionModeClosed(uint32_t im);
 /// The pause screen's message box came up on `manager` with `text` (sub_825F9F38's arguments).
 void StateModalMessageBox(uint32_t manager, const std::string& text, bool download);
 /// The pause screen's message box dropped: ModalReset (TU3 sub_825FA150 / disc sub_825CF0C8) or the
-/// screen set's own drop (game_state_hooks.cpp), both `SM+0x24 = 1, SM+0x28 = 0`.
+/// screen set's own drop (game_state_hooks.cpp), both `SM+0x24 = 1, SM+0x28 = 0`, or the build of a new
+/// screen manager (`SM+0x28 = 0`). Every writer of the word: modal_box_rule.h.
 void ModalDropped();
 
 /// The list length the stats screen's writer of `page` (2 categories, 3 statistics, 4 friends) last

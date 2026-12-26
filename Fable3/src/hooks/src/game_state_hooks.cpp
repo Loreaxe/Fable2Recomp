@@ -95,6 +95,7 @@
 #include "box_answers.h"
 #include "core/payload_bridge.h"
 #include "gui_statements.h"
+#include "modal_box_rule.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
 REX_EXTERN(__imp__rex_GameModeStack_Push);
@@ -274,7 +275,7 @@ REX_EXTERN(rex_GuiManager_SetScreen) {
   const uint32_t id = ctx.r4.u32;
   const int32_t before = refii::fable3::modlua::MenuScreen(base);
   __imp__rex_GuiManager_SetScreen(ctx, base);
-  if (id != 0u && id != 7u) {
+  if (refii::fable3::ScreenSetDropsModal(id)) {
     refii::fable3::ModalDropped();
   }
   StateScreen(id);

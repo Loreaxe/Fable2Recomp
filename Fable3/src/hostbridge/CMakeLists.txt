@@ -77,4 +77,20 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_custom_command(TARGET refiii_anim_state_test POST_BUILD
         COMMAND refiii_anim_state_test
         COMMENT "Fable 3 animation state: span reads against per-field reads")
+
+    # The hooks' rules that are plain headers (Fable3/src/hooks/src), likewise: the hooks themselves
+    # are only built where a game image is, these run in every build.
+    add_executable(refiii_credits_roll_rule_test ${CMAKE_CURRENT_LIST_DIR}/tests/credits_roll_rule_test.cpp)
+    target_include_directories(refiii_credits_roll_rule_test PRIVATE ${CMAKE_SOURCE_DIR}/Fable3/src/hooks/src)
+    set_target_properties(refiii_credits_roll_rule_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(TARGET refiii_credits_roll_rule_test POST_BUILD
+        COMMAND refiii_credits_roll_rule_test
+        COMMENT "Fable 3 credits roll: the init's seeds and the update's steps")
+
+    add_executable(refiii_modal_box_rule_test ${CMAKE_CURRENT_LIST_DIR}/tests/modal_box_rule_test.cpp)
+    target_include_directories(refiii_modal_box_rule_test PRIVATE ${CMAKE_SOURCE_DIR}/Fable3/src/hooks/src)
+    set_target_properties(refiii_modal_box_rule_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(TARGET refiii_modal_box_rule_test POST_BUILD
+        COMMAND refiii_modal_box_rule_test
+        COMMENT "Fable 3 pause screen message box: tracked from the game's own stores")
 endif()

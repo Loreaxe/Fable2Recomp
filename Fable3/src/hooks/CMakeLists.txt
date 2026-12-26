@@ -106,6 +106,7 @@ set(REFIII_HOOK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gui_input_mask.cpp
     # The epilogue and credits screens, stated as the screen manager opens and closes them.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/end_screen_hooks.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/credits_roll_rule.h
     # The system keyboard the guest opens (the rename), answered by the host.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard_ui.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard_ui.h
@@ -149,6 +150,7 @@ set(REFIII_HOOK_SOURCES
     # A partner's mod store and the save writer's player, shared by the mod hooks.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/joiner_store.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/save_writer_player.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/modal_box_rule.h
     # The gameplay seams mods hear: deaths, health, gold, renown, guild seals, abilities, the treasury,
     # quests, fast travel, the kingdom's decisions and the level edges, raised from the next tick.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mod_events_hooks.cpp

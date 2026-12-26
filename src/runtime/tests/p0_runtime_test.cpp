@@ -1413,6 +1413,52 @@ void TestStaticWorldStatedLayerAgreesWithSync() {
   refii_bridge_static_world_clear();
 }
 
+// A level manager's slot is held from its level's up to its down. The game makes a new manager for
+// every game it starts, so a table that kept a slot past the down filled at the ninth game: that
+// manager's level never read as up, and the host and the guest then waited on each other at a load.
+void TestLevelSlotsAreFreedAtTheDown() {
+  // A new manager per game, each unloaded before the next: far past the table's eight slots.
+  for (uint32_t game = 1u; game <= 40u; ++game) {
+    const uint32_t manager = 0x40000000u + game * 0x100u;
+    refii_bridge_level_stated(manager, 1);
+    Require(refii_bridge_level_is_up(manager) == 1, "a manager's level reads up after its up");
+    refii_bridge_level_stated(manager, 0);
+    Require(refii_bridge_level_is_up(manager) == 0, "a manager's level reads down after its down");
+  }
+
+  // The same manager loading a level again (a level change) takes a slot again.
+  refii_bridge_level_stated(0x41000000u, 1);
+  refii_bridge_level_stated(0x41000000u, 0);
+  refii_bridge_level_stated(0x41000000u, 1);
+  Require(refii_bridge_level_is_up(0x41000000u) == 1, "a reload of the same manager reads up");
+  refii_bridge_level_stated(0x41000000u, 0);
+
+  // Eight standing at once fill the table; a ninth is not recorded until one goes down.
+  for (uint32_t i = 0u; i < 8u; ++i) {
+    refii_bridge_level_stated(0x42000000u + i * 0x100u, 1);
+  }
+  refii_bridge_level_stated(0x43000000u, 1);
+  Require(refii_bridge_level_is_up(0x43000000u) == 0, "a ninth standing manager is not recorded");
+  refii_bridge_level_stated(0x42000000u, 0);
+  refii_bridge_level_stated(0x43000000u, 1);
+  Require(refii_bridge_level_is_up(0x43000000u) == 1, "a freed slot takes the next manager");
+  Require(refii_bridge_level_is_up(0x42000100u) == 1, "the others still read up");
+
+  // A down for a manager that holds no slot changes nothing, and no manager is address 0.
+  refii_bridge_level_stated(0x44000000u, 0);
+  Require(refii_bridge_level_is_up(0x43000000u) == 1, "an unknown down leaves the table alone");
+  refii_bridge_level_stated(0u, 1);
+  Require(refii_bridge_level_is_up(0u) == 0, "no manager is address 0");
+
+  // Every level down again, so the table is empty for whatever runs next.
+  for (uint32_t i = 1u; i < 8u; ++i) {
+    refii_bridge_level_stated(0x42000000u + i * 0x100u, 0);
+  }
+  refii_bridge_level_stated(0x43000000u, 0);
+  Require(refii_bridge_level_is_up(0x43000000u) == 0 && refii_bridge_level_is_up(0x42000100u) == 0,
+          "every level reads down at the end");
+}
+
 void TestStaticWorldInitialHostPositionMismatchPromotes() {
   refii_bridge_static_world_clear();
 
@@ -1876,5 +1922,6 @@ int main() {
   TestUtf8ConversionInvalidBytesNoThrow();
   TestDoorPoseGuardNullAndInvalidHandles();
   TestWorldLookGate();
+  TestLevelSlotsAreFreedAtTheDown();
   return 0;
 }

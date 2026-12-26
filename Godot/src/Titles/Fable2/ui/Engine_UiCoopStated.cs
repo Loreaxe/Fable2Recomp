@@ -43,9 +43,12 @@ public static class Engine_UiCoopStated
 	/// `sub_8243A3E8`'s answer (0 no save source, 1 local co-op with no profile — player one's saves, 2
 	/// signed in), <paramref name="SaveChosen"/> `sub_8243AE90`'s (a hero save is chosen),
 	/// <paramref name="SignedIn"/> player two's sign-in state, <paramref name="AskSignIn"/> `sub_8243A318`'s
-	/// (X asks for player two's sign-in).
+	/// (X asks for player two's sign-in). <paramref name="NoOtherSave"/> is ours (core/coop_picker_rule.h): in
+	/// local co-op the screen's save listing left player two nothing to pick, because the only saved hero is
+	/// the one player one plays; Y then opens the box that says so.
 	/// </summary>
-	public readonly record struct Prompts(int Source, bool SaveChosen, bool SignedIn, bool AskSignIn);
+	public readonly record struct Prompts(
+		int Source, bool SaveChosen, bool SignedIn, bool AskSignIn, bool NoOtherSave = false);
 
 	/// <summary>
 	/// What the screen's OnEnter stated (`@Coop.Enter`): <paramref name="Role"/> 0 local co-op, 1 the online host,
@@ -124,10 +127,13 @@ public static class Engine_UiCoopStated
 		}
 	}
 
-	/// <summary>`@Coop.Prompts`: screen (hex), source 0|1|2, chosen, signed in, ask sign-in (each 0|1).</summary>
+	/// <summary>
+	/// `@Coop.Prompts`: screen (hex), source 0|1|2, chosen, signed in, ask sign-in, no other save (each 0|1; the
+	/// last is absent from a payload older than it, and reads 0).
+	/// </summary>
 	public static void Prompt(Engine_UiModel.GuiNativeCall call) =>
 		_prompts = new Prompts(Int(call.Argument(1).Text), call.Argument(2).Text == "1",
-			call.Argument(3).Text == "1", call.Argument(4).Text == "1");
+			call.Argument(3).Text == "1", call.Argument(4).Text == "1", call.Argument(5).Text == "1");
 
 	/// <summary>`@Coop.Connecting`: screen (hex), 0|1.</summary>
 	public static void Connecting(Engine_UiModel.GuiNativeCall call) =>
