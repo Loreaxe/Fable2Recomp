@@ -35,12 +35,15 @@ co-op work, with the gaps listed at the end.
   unified 5-tier `graphics_preset` (`Ultra Low`, `Low`, `Balanced`, `High`, `Ultra`, plus
   `Custom`) in `Godot/src/launcher/settings/GraphicsPresets.cs` is shared across desktop and
   mobile builds and adapts to renderer and touch capabilities (`SettingMetadata.ActiveCapabilities`).
-- **Godot.** The desktop runs our own Godot 4.8 on .NET 10. Android stays on the official
-  4.7.1: `export-apk.py` takes its copy of the project back to it (`pin_android_engine`), so
-  shared C# has to compile against both; a 4.8 name goes inside `#if GODOT4_8_OR_GREATER`. The Android
-  templates carry seventeen engine patches (`tools/android/godot-patches/README.md`); the four
-  C# binding races they fix (0004, 0005, 0007, 0008) are not Android-specific, only rarer on
-  desktop.
+- **Godot.** The desktop runs our own Godot 4.8 on .NET 10. Android is moving to it, and until a
+  build on it has been tested on a phone the APK can be built with either engine; the templates
+  given to `export-apk.py` decide. With the official 4.7.1 it takes its copy of the project back
+  to that engine (`pin_android_engine`), and the templates carry eighteen engine patches
+  (`tools/android/godot-patches/README.md`). With our own engine (`use_own_engine`) the copy takes
+  the exporting editor's C# packages and builds for .NET 10, and the patches are engine commits,
+  three of them behind settings the game switches on. So shared C# has to compile against both; a
+  4.8 name goes inside `#if GODOT4_8_OR_GREATER`. The four C# binding races the patches fix (0004,
+  0005, 0007, 0008) are not Android-specific, only rarer on desktop.
 
 Shared C# that runs on Android must also work under NativeAOT: no reflection-based
 System.Text.Json (use `Engine_Json` and the source-generated contexts), no OpenSSL (hash
@@ -72,7 +75,9 @@ one step from a config file naming the tools. It runs, each as a script of its o
    (`godot-patches/build-templates.py`). This step needs SCons, the Godot source with
    Swappy installed (`misc/scripts/install_swappy_android.py`) and `ANDROID_HOME` set to an
    SDK with NDK r29; `build-apk.py` does not set it. `build-apk.py` refuses templates built
-   with other patches than `godot-patches/` (they record theirs in `patches.txt`).
+   with other patches than `godot-patches/` (they record theirs in `patches.txt`). Our own
+   engine's templates are never built here: unpack the Android template archive of its release
+   and name that folder as `templates`, with the release's Linux editor as `godot`.
 2. **native**: `build-native.py --rexnet`, the ARM64 runtime libraries.
 3. **bundle**: `pack-phone-bundle.py`, the phone compiler bundle for this runtime.
 4. **export**: `export-apk.py --phone-compiler-bundle --nativeaot --netplay`, which
@@ -81,8 +86,8 @@ one step from a config file naming the tools. It runs, each as a script of its o
 
 | Needs | Version |
 |---|---|
-| Godot .NET editor and Android templates | 4.7.1 stable mono (or the 4.7.1 source, SCons, Swappy and NDK r29 to patch the templates) |
-| .NET SDK | 9.0 with the `android` workload (the desktop is on .NET 10) |
+| Godot .NET editor and Android templates | 4.7.1 stable mono (or the 4.7.1 source, SCons, Swappy and NDK r29 to patch the templates); or both from one release of our own engine, 4.8-refii2 or later |
+| .NET SDK | with the `android` workload: 9.0 for the official 4.7.1, 10.0 for our own engine |
 | Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r29 (29.0.14206865) |
 | Native tools | CMake 3.25+, Ninja, Python 3.11+, rustup with `aarch64-linux-android` |
 | ReXGlue generator | only to generate a module on the PC (`build-native.py --game-directory`): the desktop `rexglue` built from this checkout's SDK, as the config's optional `host_codegen` |
@@ -124,8 +129,11 @@ the desktop platforms are built, and `releases.yml` publishes it with them as
 `Fable Return to Albion-android-arm64.apk` (to a tag's draft release, or the nightly). It runs
 three jobs (`reusable-build-android.yml`):
 
-- **templates**: the patched Godot templates (`build-templates.py`), from Godot's source and
-  official templates;
+- **templates**: with the engine 4.7.1, the patched Godot templates (`build-templates.py`), from
+  Godot's source and official templates; with 4.8, our own engine's templates, downloaded from its
+  release and checked against a pinned SHA-256. The engine is the workflow's default (4.7.1 until
+  a 4.8 build has been tested on a phone) or the one a manual run names; a manual 4.8 run is
+  never published;
 - **llvm**: the phone compiler's Clang and LLD, cross-built from llvm-project at the
   `NATIVE.md` pin (`build-phone-tools.py --llvm-only`);
 - **apk**: `build-native.py`, then `build-phone-tools.py --tools-from` the llvm job's output

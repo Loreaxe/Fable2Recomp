@@ -1,8 +1,9 @@
 <Project Sdk="Godot.NET.Sdk/4.8.0-refii.1">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Android's own (net9.0) is in src/android/Android.targets: the 4.8 editor rewrites this file
-         and deletes a platform's framework that is older than its minimum. -->
+    <!-- Android's own (net9.0, for the official 4.7.1 templates) is in src/android/Android.targets: the
+         4.8 editor rewrites this file and deletes a platform's framework that is older than its minimum.
+         An export with our own engine's templates builds Android for this one (tools/android/export-apk.py). -->
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Refii.Launcher</RootNamespace>
     <Nullable>enable</Nullable>
@@ -16,8 +17,8 @@
          used to register title descriptors at assembly load time. -->
     <NoWarn>$(NoWarn);CA2255</NoWarn>
     <!-- Godot 4.8 marks the main screen calls of editor plugins and SpinBox.Prefix/Suffix as old. They
-         still work, and Android compiles these files against 4.7.1, which has no replacement. They
-         stay warnings where a build turns warnings into errors (pr-tests.yml). -->
+         still work, and Android with the official templates compiles these files against 4.7.1, which has
+         no replacement. They stay warnings where a build turns warnings into errors (pr-tests.yml). -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);CS0618;CS0672</WarningsNotAsErrors>
 
     <!--

@@ -1,8 +1,9 @@
 # Bundles the Godot editor that takes the release export, and the export template it fuses
 # with the PCK. Pinned and hash-verified, exactly as refii_fetch_zig.cmake does for Zig.
 #
-# OUR OWN GODOT (github.com/Fable2Recomp/godot), based on 4.8. Android is the exception: it stays
-# on the official 4.7.1 with this repository's patches (tools/android/export-apk.py).
+# OUR OWN GODOT (github.com/Fable2Recomp/godot), based on 4.8. Android is not fetched here: its
+# workflow (.github/workflows/reusable-build-android.yml) pins its own editor and templates, our
+# engine's or the official 4.7.1 with this repository's patches (tools/android/export-apk.py).
 #
 # THE EXPORT NEEDS AN EDITOR, not a runtime. Godot's export logic lives in the editor build,
 # and Godot's SConstruct offers exactly three targets -- editor, template_release,
