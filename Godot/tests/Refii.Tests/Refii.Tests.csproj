@@ -12,6 +12,11 @@
     <!-- CS0436: Godot.NET.Sdk's source generator emits GodotPlugins.Game.Main in both
          refii-launcher and Refii.Tests; using Refii.Tests' own generated entry point is expected. -->
     <NoWarn>$(NoWarn);CS0436</NoWarn>
+    <!-- gdUnit4 mounts the referenced game project by packing its whole folder, git-ignored build/ and
+         levels/ included: over 15 GB in a used checkout. StageMountedProject below gives it a copy
+         of only the folders the tests can load from. -->
+    <GdUnit4MountGodotProjectReferences>false</GdUnit4MountGodotProjectReferences>
+    <RefiiMountedProject>.godot/mounted/refii-launcher/</RefiiMountedProject>
     <RunSettingsFilePath Condition="Exists('$(MSBuildThisFileDirectory)test.runsettings')">$(MSBuildThisFileDirectory)test.runsettings</RunSettingsFilePath>
     <RunSettingsFilePath Condition="'$(GODOT_BIN)' == '' and Exists('$(MSBuildThisFileDirectory)test.local.runsettings')">$(MSBuildThisFileDirectory)test.local.runsettings</RunSettingsFilePath>
   </PropertyGroup>
@@ -29,6 +34,46 @@
     <RefiiPinnedGodot Include="$(MSBuildThisFileDirectory)../../../tools/godot/Godot_v*_mono_win64_console.exe" />
     <RefiiPinnedGodot Include="$(MSBuildThisFileDirectory)../../../tools/godot/Godot_mono*.app/Contents/MacOS/Godot" />
   </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="GdUnit4.GodotProjectReference" Value="$(RefiiMountedProject)" />
+    <!-- What res:// holds of the game in a test. A new top-level resource folder has to be added here. -->
+    <RefiiMountedFolder Include="addons;assets;debug;docs;modding_tools;refii;src" />
+    <RefiiMountedRootFile Include="..\..\project.godot;..\..\main.tscn;..\..\ui_viewer.tscn" />
+  </ItemGroup>
+
+  <!-- Keeps the copy equal to the game project, once per folder. The .uid and .import files Godot
+       writes beside a copied file stay, or every run would import the assets again. -->
+  <Target Name="StageMountedFolder" Outputs="%(RefiiMountedFolder.Identity)">
+    <PropertyGroup>
+      <_RefiiMountFrom>$(MSBuildThisFileDirectory)../../%(RefiiMountedFolder.Identity)/</_RefiiMountFrom>
+      <_RefiiMountTo>$(MSBuildThisFileDirectory)$(RefiiMountedProject)%(RefiiMountedFolder.Identity)/</_RefiiMountTo>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RefiiMountSource Remove="@(_RefiiMountSource)" />
+      <_RefiiMountSource Include="$(_RefiiMountFrom)**" Exclude="$(_RefiiMountFrom)**/bin/**;$(_RefiiMountFrom)**/obj/**" />
+      <_RefiiMountStale Remove="@(_RefiiMountStale)" />
+      <_RefiiMountStale Include="$(_RefiiMountTo)**" />
+      <_RefiiMountStale Remove="@(_RefiiMountSource->'$(_RefiiMountTo)%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_RefiiMountStale Remove="@(_RefiiMountSource->'$(_RefiiMountTo)%(RecursiveDir)%(Filename)%(Extension).uid')" />
+      <_RefiiMountStale Remove="@(_RefiiMountSource->'$(_RefiiMountTo)%(RecursiveDir)%(Filename)%(Extension).import')" />
+    </ItemGroup>
+    <Delete Files="@(_RefiiMountStale)" />
+    <Copy SourceFiles="@(_RefiiMountSource)"
+          DestinationFiles="@(_RefiiMountSource->'$(_RefiiMountTo)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="StageMountedProject" AfterTargets="Build" DependsOnTargets="StageMountedFolder">
+    <Copy SourceFiles="@(RefiiMountedRootFile)"
+          DestinationFolder="$(MSBuildThisFileDirectory)$(RefiiMountedProject)"
+          SkipUnchangedFiles="true" />
+    <!-- The packs of the whole project folder that earlier runs left. -->
+    <ItemGroup>
+      <_RefiiOldPack Include="$(MSBuildThisFileDirectory).godot/gdunit4/Godot-*.zip" />
+    </ItemGroup>
+    <Delete Files="@(_RefiiOldPack)" ContinueOnError="true" />
+  </Target>
 
   <!-- Auto-wire pinned GODOT_BIN + Refii.BuildCache editor-warmup shim for direct `dotnet test`
        runs so developers never pay GdUnit4's redundant 45s headless editor SVG warmup when .godot

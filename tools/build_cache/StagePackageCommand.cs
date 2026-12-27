@@ -623,8 +623,11 @@ public static class StagePackageCommand
                 continue;
             }
 
-            // An ad-hoc signature needs no trusted time stamp. Without this, codesign can ask Apple's
-            // time server and fails when the build machine's clock is a few minutes off.
+            // The .NET runtime's files come signed by Microsoft, and codesign reads the old signature
+            // before it replaces it. In 10.0.16 the signing time and the time stamp of libclrgc.dylib
+            // differ by 182 seconds, which codesign refuses, so the old signature goes first. A file
+            // without one (exit 1) is fine: the signing below is what has to work.
+            RemoveSignature(file);
             if (RunCodesign("--force", "--timestamp=none", "-s", "-", file) != 0)
             {
                 return 1;
@@ -671,6 +674,19 @@ public static class StagePackageCommand
         // slices where a class file has its version number (45 and up).
         return magic == 0xCAFEBABEu &&
                System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head[4..]) is > 0u and < 20u;
+    }
+
+    private static void RemoveSignature(string file)
+    {
+        var psi = new ProcessStartInfo("codesign") { UseShellExecute = false };
+        psi.ArgumentList.Add("--remove-signature");
+        psi.ArgumentList.Add(file);
+        using Process? proc = Process.Start(psi);
+        proc?.WaitForExit();
+        if (proc is null || proc.ExitCode != 0)
+        {
+            Console.WriteLine($"[stage-cache] No old signature removed from {Path.GetFileName(file)}.");
+        }
     }
 
     private static int RunCodesign(params string[] args)
