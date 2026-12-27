@@ -14,6 +14,7 @@ add_executable(unit_tests
     ppc/stack_test.cpp
     system/guest_path_test.cpp
     system/achievement_manager_test.cpp
+    system/content_save_safety_test.cpp
     system/function_dispatcher_test.cpp
     audio/xma_context_test.cpp
     input/input_assignment_test.cpp

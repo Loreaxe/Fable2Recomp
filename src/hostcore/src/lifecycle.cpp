@@ -88,6 +88,7 @@
 #include "host_tracy.h"
 #include "hang_watchdog.h"
 #include "lifecycle_android.h"
+#include "shutdown_save_wait.h"
 #include "core/traced_mutex.h"
 #include "core/audio_state.h"
 #include "core/mod_values.h"
@@ -95,6 +96,9 @@
 #include "core/player_state.h"
 
 using namespace refii::hostcore;
+
+// The runtime's own (rexglue shadow content_manager.cpp).
+extern "C" int32_t RefiiContentWriteInProgress();
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(hidden)
@@ -571,6 +575,24 @@ int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds bu
     }
 
     try {
+        // A save being written is let finish first (shutdown_save_wait.h).
+        if (RefiiContentWriteInProgress() != 0) {
+            const auto start = std::chrono::steady_clock::now();
+            const bool saved = refii::hostcore::WaitForSave(
+                [] { return RefiiContentWriteInProgress() != 0; },
+                [&hosted] {
+                    if (hosted.context) {
+                        hosted.context->ExecutePendingFunctionsFromUIThread();
+                    }
+                    refii::PreciseSleepFor(std::chrono::milliseconds(1));
+                });
+            REXLOG_INFO("Refii shutdown: {} after {} ms",
+                        saved ? "the save being written was finished"
+                              : "gave up on a save still being written, its last state is put back at the next open",
+                        std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - start).count());
+        }
+
         // Ask the runtime to stop, then PUMP while it does.
         //
         // TerminateTitle runs on its own thread, but it queues work back to the UI thread

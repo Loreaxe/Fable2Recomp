@@ -150,6 +150,7 @@ set(REFIII_HOOK_SOURCES
     # A partner's mod store and the save writer's player, shared by the mod hooks.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/joiner_store.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/save_writer_player.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/save_temporary_hero.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/modal_box_rule.h
     # The gameplay seams mods hear: deaths, health, gold, renown, guild seals, abilities, the treasury,
     # quests, fast travel, the kingdom's decisions and the level edges, raised from the next tick.

@@ -41,6 +41,7 @@
 #include "../../vfs/include/core/fable3_entity_walk.h"
 #include "mod_lua.h"
 #include "mod_seam.h"
+#include "save_temporary_hero.h"
 
 #include "joiner_store.h"
 
@@ -4227,6 +4228,9 @@ REX_EXTERN(rex_lhEntityManager_Add) {
   const uint32_t entity = ctx.r4.u32;
   const uint32_t before = Plausible(manager) ? LoadU32(base, manager + 0xCu) : 0u;
   __imp__rex_lhEntityManager_Add(ctx, base);
+  if (Plausible(manager) && Plausible(entity)) {
+    refii::fable3::t_temporary_hero.Added(entity, base[manager + refii::fable3::TemporaryHero::kLoadingTemporary]);
+  }
   if (Plausible(manager) && Plausible(entity) && LoadU32(base, manager + 0xCu) != before) {
     QueueEdge(kEventEntitySpawned, entity);
     refii::fable3::walk::NotifyEntityAdded(entity);
@@ -4242,6 +4246,7 @@ REX_EXTERN(rex_lhEntity_Destroy) {
     refii_bridge_appearance_forget(entity);
   }
   __imp__rex_lhEntity_Destroy(ctx, base);
+  refii::fable3::t_temporary_hero.Destroyed(entity);
   if (Plausible(entity)) {
     refii_bridge_mod_handle_forget(entity);
     refii_bridge_entities_notify_destroyed(entity);

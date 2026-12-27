@@ -62,12 +62,11 @@ public partial class GameUi
 		// host adds only the latch, and the app ends when the guest reaches the front end.
 		Engine_UiCommands.Register(Fable2UiVerbs.PauseQuit, (saving, context) =>
 		{
-			_quitToDesktopPending = true;
-			_quitToDesktopWindow = QuitToDesktopWindowSeconds;
+			Fable2QuitToDesktop.Arm(saving);
 			string lever = Fable2PortedScreens.Saving(Engine_UiSource.Current.ActingPlayer, saving);
 			HostBridge.PostFrontEndAction(lever);
 			GD.Print($"[game-ui] pause entry '{context.Row}' posted '{lever}' " +
-				"and armed the quit to the desktop; the app ends when the guest reaches the front end");
+				"and armed the quit to the desktop; the app ends when the guest reaches the front end, its save written");
 			return Engine_UiCommandResult.Done;
 		});
 

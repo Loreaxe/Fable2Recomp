@@ -78,6 +78,7 @@
 #include "core/player_store_rule.h"
 #include "core/refii_mod.h"
 #include "core/refii_mod_events.h"
+#include "core/save_refused.h"
 #include "hooks/entity_save_takeout.h"
 #include "hooks/entity_save_wrap.h"
 #include "hooks/gui_screen_stub_support.h"
@@ -248,9 +249,13 @@ REX_EXTERN(rex_lhSaveManager_WritePackage) {
     refii::vfs::StashHouseholdForSave(stash, base);
   }
   refii::saves::SaveWindow(true);
+  refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WritePackage(ctx, base);
   refii::saves::SaveWindow(false);
-  const bool ok = (ctx.r3.u32 & 0xFFu) != 0u;
+  const bool ok = refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u);
+  if (!ok) {
+    ctx.r3.u64 = 0u;
+  }
   if (ok) {
     refii::saves::PackageWritten(static_cast<int32_t>(player), fail_quest);
     if (player == 1u) {
@@ -285,8 +290,12 @@ REX_EXTERN(rex_lhSaveManager_WriteHeroPackage) {
       return;
     }
   }
+  refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WriteHeroPackage(ctx, base);
-  const bool ok = (ctx.r3.u32 & 0xFFu) != 0u;
+  const bool ok = refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u);
+  if (!ok) {
+    ctx.r3.u64 = 0u;
+  }
   if (ok) {
     const bool local_two = player == 2u && LocalCoop(ctx, base);
     if (local_two) {

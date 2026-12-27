@@ -234,6 +234,24 @@ public static class Engine_OwnWords
 			"新しいヒーロー。このプロフィールには空きセーブ枠がないため、このヒーローは保存されません。",
 			"새 영웅입니다. 이 프로필에는 빈 저장 공간이 없으므로 이 영웅은 저장되지 않습니다.",
 			"新英雄。此設定檔沒有空的存檔欄位，因此不會儲存此英雄。")
+		// A save the disk refused (Engine_SaveRefused).
+		.Add("REFII_SAVE_REFUSED_TITLE", "The game was not saved", "La partie n'a pas été sauvegardée",
+			"Das Spiel wurde nicht gespeichert", "La partita non è stata salvata", "La partida no se ha guardado",
+			"Игра не сохранена", "Gra nie została zapisana", "Hra nebyla uložena", "A játék nem lett elmentve",
+			"ゲームは保存されませんでした", "게임이 저장되지 않았습니다", "遊戲未儲存")
+		.Add("REFII_SAVE_REFUSED",
+			"The save could not be written to the disk. Your earlier saves are unchanged. Check the free space and whether the save folder can be written to, then save again.",
+			"La sauvegarde n'a pas pu être écrite sur le disque. Vos sauvegardes précédentes sont inchangées. Vérifiez l'espace libre et que le dossier de sauvegarde est accessible en écriture, puis sauvegardez à nouveau.",
+			"Der Spielstand konnte nicht auf den Datenträger geschrieben werden. Deine früheren Spielstände sind unverändert. Prüfe den freien Speicherplatz und ob in den Speicherordner geschrieben werden kann, und speichere dann erneut.",
+			"Impossibile scrivere il salvataggio sul disco. I salvataggi precedenti sono rimasti invariati. Controlla lo spazio libero e che la cartella dei salvataggi sia scrivibile, poi salva di nuovo.",
+			"No se ha podido escribir la partida en el disco. Tus partidas anteriores no han cambiado. Comprueba el espacio libre y que se pueda escribir en la carpeta de guardado, y vuelve a guardar.",
+			"Не удалось записать сохранение на диск. Прежние сохранения не изменились. Проверьте свободное место и доступность папки сохранений для записи, затем сохраните игру снова.",
+			"Nie udało się zapisać gry na dysku. Wcześniejsze zapisy pozostały bez zmian. Sprawdź wolne miejsce i możliwość zapisu w folderze z zapisami, a potem zapisz ponownie.",
+			"Uloženou hru se nepodařilo zapsat na disk. Dřívější uložené hry zůstaly beze změny. Zkontrolujte volné místo a zda lze do složky s uloženými hrami zapisovat, a pak hru uložte znovu.",
+			"A mentést nem sikerült a lemezre írni. A korábbi mentések változatlanok. Ellenőrizd a szabad helyet, és hogy a mentési mappa írható-e, majd ments újra.",
+			"セーブデータをディスクに書き込めませんでした。以前のセーブデータは変更されていません。空き容量とセーブフォルダーに書き込めるかを確認して、もう一度セーブしてください。",
+			"저장 데이터를 디스크에 쓸 수 없었습니다. 이전 저장 데이터는 그대로입니다. 여유 공간과 저장 폴더에 쓸 수 있는지 확인한 후 다시 저장하십시오.",
+			"無法將存檔寫入磁碟。先前的存檔未變更。請檢查可用空間以及存檔資料夾是否可寫入，然後再次儲存。")
 		// A save's summary lines when the title's own words for them are not in its book.
 		.Add("REFII_SAVE_TIME_PLAYED", "Time played: {0} hours", "Temps de jeu : {0} heures", "Spielzeit: {0} Stunden",
 			"Tempo di gioco: {0} ore", "Tiempo jugado: {0} horas", "Время в игре: {0} ч", "Czas gry: {0} godz.",

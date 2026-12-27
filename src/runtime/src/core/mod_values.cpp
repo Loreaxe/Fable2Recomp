@@ -256,7 +256,8 @@ extern "C" float refii_bridge_mod_setting_f32(const char* key, size_t key_length
 }
 
 extern "C" void refii_bridge_mod_event_post(int32_t kind, const char* fields, size_t length) {
-  if (kind < 0 || fields == nullptr || length > kMaxFieldsLength) {
+  // An event without fields may come with a null pointer: that is what an empty string_view's data() is.
+  if (kind < 0 || (fields == nullptr && length != 0) || length > kMaxFieldsLength) {
     return;
   }
   if (kind < kHostOnlyKind && !refii::mods::HostWantsEvent(kind)) {
@@ -274,7 +275,7 @@ extern "C" void refii_bridge_mod_event_post(int32_t kind, const char* fields, si
     }
     tables.events.erase(victim != tables.events.end() ? victim : tables.events.begin());
   }
-  tables.events.emplace_back(kind, std::string(fields, length));
+  tables.events.emplace_back(kind, length == 0 ? std::string() : std::string(fields, length));
   g_event_count.store(tables.events.size(), std::memory_order_relaxed);
 }
 

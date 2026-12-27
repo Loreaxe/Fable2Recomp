@@ -798,6 +798,14 @@ public partial class RefiiHost : Node
 				continue;
 			}
 
+			// A save the disk refused: the titles have no words for it.
+			if (kind == Refii.Save.Engine_SaveRefused.Kind)
+			{
+				Refii.Save.Engine_SaveRefused.Tell();
+				Refii.Core.Engine_TitleGame.Active.OnSaveRefused();
+				continue;
+			}
+
 			// A quickload's level stands: the save folder gets its own files back.
 			if (kind == LevelLoadedKind && _staged is not null)
 			{

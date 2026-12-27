@@ -134,8 +134,8 @@ public partial class Fable3StatedScreen : Fable3ListScreen
 		base.Frame(delta);
 		// Each local player's pad (pad 0 carries the bound keys and the pointer's leftovers too: a right
 		// click is its B, Engine_UiPointer.HandLeftoversToPad), edge-detected on its own.
-		uint pressedOne = _edges.Pressed(Fable3ActingPlayer.One, PadDown(Fable3ActingPlayer.One));
-		uint pressedTwo = _edges.Pressed(Fable3ActingPlayer.Two, PadDown(Fable3ActingPlayer.Two));
+		uint pressedOne = Heard(_edges.Pressed(Fable3ActingPlayer.One, PadDown(Fable3ActingPlayer.One)), Fable3Boxes.RefiiUp);
+		uint pressedTwo = Heard(_edges.Pressed(Fable3ActingPlayer.Two, PadDown(Fable3ActingPlayer.Two)), Fable3Boxes.RefiiUp);
 		if (_page is { } menu && _root == Fable3BoxScreenModel.SaveMenu && Refii.Host.HostBridge.IsGuestUp && !Fable3HostOptions.IsOpen)
 		{
 			// The save menu's pad is the guest's, whose handler takes its accept, its close and its steps
@@ -193,6 +193,12 @@ public partial class Fable3StatedScreen : Fable3ListScreen
 	/// </summary>
 	private static bool GuestLeaving() =>
 		Refii.Host.HostBridge.GetLoadingScreen() is { Screen: not 0u } || !Refii.Host.HostBridge.IsInGame;
+
+	/// <summary>
+	/// What a screen hears of <paramref name="pressed"/>: nothing under one of the host's boxes, whose A and B
+	/// (a refused save's notice over the save menu) are the box's alone and refuse no pending quit.
+	/// </summary>
+	public static uint Heard(uint pressed, bool hostBoxUp) => hostBoxUp ? 0u : pressed;
 
 	/// <summary>The buttons down on local <paramref name="player"/>'s pad (GameInput.Seen: every source folded).</summary>
 	private static uint PadDown(int player) => Refii.Game.GameInput.Seen(Fable3ActingPlayer.PadOf(player)).Buttons;
@@ -265,6 +271,11 @@ public partial class Fable3StatedScreen : Fable3ListScreen
 	/// </summary>
 	protected override void PointAt(int row, bool clicked)
 	{
+		if (Fable3Boxes.RefiiUp)
+		{
+			return;
+		}
+
 		if (Fable3BoxAnswers.OwnsScreen(_root))
 		{
 			if (_page is { } page && row >= 0 && row < page.Rows.Count &&

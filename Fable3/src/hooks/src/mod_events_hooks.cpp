@@ -21,11 +21,13 @@
 
 #include "core/payload_bridge.h"
 #include "core/mod_values.h"
+#include "core/save_refused.h"
 #include "gui_statements.h"
 #include "interaction_guiworld.h"
 #include "joiner_store.h"
 #include "mod_lua.h"
 #include "mod_seam.h"
+#include "save_temporary_hero.h"
 #include "save_writer_player.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
@@ -34,6 +36,7 @@ extern "C" uint64_t RefiiAchievementBindUser(uint32_t user_index, const char* sa
 
 REX_EXTERN(__imp__rex_CECCreature_Die);
 REX_EXTERN(__imp__rex_CECHealth_Modify);
+REX_EXTERN(rex_lhEntity_Destroy);
 REX_EXTERN(rex_CECHealth_GetMax);
 REX_EXTERN(__imp__rex_CECMoney_Modify);
 REX_EXTERN(__imp__rex_CECStats_ApplyRenown);
@@ -846,8 +849,13 @@ void RaiseSaveWritten(uint8_t* base, uint32_t name, int32_t player, bool ok) {
 REX_EXTERN(rex_lhSaveManager_WritePackage) {
   const uint32_t name = ctx.r4.u32;
   const int32_t player = refii::fable3::SessionPlayerOfWrite(ctx.r5.u32, refii_bridge_player_owned());
+  refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WritePackage(ctx, base);
-  RaiseSaveWritten(base, name, player, (ctx.r3.u32 & 0xFFu) != 0u);
+  const bool ok = refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u);
+  if (!ok) {
+    ctx.r3.u64 = 0u;
+  }
+  RaiseSaveWritten(base, name, player, ok);
 }
 
 // Inside player two's bracket the hero package goes to the manager's +4 (sub_822F9108: `addi r29,r3,4`
@@ -866,8 +874,21 @@ REX_EXTERN(rex_lhSaveManager_WriteHeroPackage) {
       return;
     }
   }
+  refii::fable3::t_temporary_hero.Begin();
+  refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WriteHeroPackage(ctx, base);
-  RaiseSaveWritten(base, name, player, (ctx.r3.u32 & 0xFFu) != 0u);
+  const bool ok = refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u);
+  if (!ok) {
+    ctx.r3.u64 = 0u;
+  }
+  if (const uint32_t left = refii::fable3::t_temporary_hero.End(); Live(base, left)) {
+    // A refused open leaves the save's old hero in the world as a second one (save_temporary_hero.h).
+    REXLOG_WARN("Refii saves: the hero save was refused; its temporary hero 0x{:08X} is taken out of the world", left);
+    PPCContext work = Frame(ctx);
+    work.r3.u64 = left;
+    rex_lhEntity_Destroy(work, base);
+  }
+  RaiseSaveWritten(base, name, player, ok);
 }
 
 REX_EXTERN(rex_lhSaveManager_WritePlayerTwo) {

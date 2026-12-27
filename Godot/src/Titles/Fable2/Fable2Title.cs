@@ -99,6 +99,11 @@ public sealed class Fable2Title : Engine_TitleGame
 
 	public override void Step() => _pubGames?.Poll();
 
+	/// <summary>Save and Quit goes on to the desktop only with its save written (<see cref="Fable2QuitToDesktop"/>).</summary>
+	public override void OnSaveWritten(bool partner) => Fable2QuitToDesktop.SaveWritten();
+
+	public override void OnSaveRefused() => Fable2QuitToDesktop.SaveRefused();
+
 	public override System.Collections.Generic.Dictionary<string, object?>? DebugRequest(
 		string op, System.Text.Json.JsonElement request) => Fable2Debug.Request(op, request);
 

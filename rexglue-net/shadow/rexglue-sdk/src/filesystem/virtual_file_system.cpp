@@ -13,6 +13,7 @@
 #include <rex/logging.h>
 #include <rex/string.h>
 
+#include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/host_path_entry.h>
 
 REXCVAR_DEFINE_BOOL(allow_game_relative_writes, false, "Filesystem",
@@ -189,6 +190,11 @@ bool VirtualFileSystem::DeletePath(const std::string_view path) {
     // Can't delete root.
     return false;
   }
+  // REFII SHADOW: see OpenFile.
+  if (auto* device = dynamic_cast<HostPathDevice*>(entry->device());
+      device && !device->PrepareWrite()) {
+    return false;
+  }
   return parent->Delete(entry);
 }
 
@@ -279,6 +285,35 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
     desired_access = FileAccess::kGenericRead | FileAccess::kFileReadData;
   }
 
+  // REFII SHADOW: A SAVE IS COPIED ASIDE BEFORE ITS FIRST CHANGE, and a change the host refuses is
+  // remembered (HostPathDevice). Overwriting deletes the old file before the new one exists, so a
+  // refused create here has already lost it: the content manager puts it back at the close.
+  constexpr uint32_t kDelete = 0x00010000;
+  const bool replaces = !entry || creation_disposition == FileDisposition::kSuperscede ||
+                        creation_disposition == FileDisposition::kOverwrite ||
+                        creation_disposition == FileDisposition::kOverwriteIf;
+  const bool changes =
+      replaces || (desired_access & (FileAccess::kFileWriteData | FileAccess::kFileAppendData |
+                                     FileAccess::kGenericAll | kDelete));
+  Entry* const known = entry ? entry : parent_entry;
+  auto* host_device = changes && known ? dynamic_cast<HostPathDevice*>(known->device()) : nullptr;
+  std::string changed_path;
+  if (host_device) {
+    if (!host_device->PrepareWrite()) {
+      *out_action = FileAction::kDoesNotExist;
+      return X_STATUS_ACCESS_DENIED;
+    }
+    changed_path = entry ? entry->path()
+                         : rex::string::utf8_join_guest_paths(
+                               parent_entry->path(), rex::string::utf8_find_name_from_guest_path(path));
+  }
+  const auto failed = [&](X_STATUS status) {
+    if (host_device) {
+      host_device->NoteWriteFailed(changed_path);
+    }
+    return status;
+  };
+
   bool created = false;
   if (!entry) {
     // Remember that we are creating this new, instead of replacing.
@@ -294,7 +329,7 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
       case FileDisposition::kSuperscede:
         // Replace (by delete + recreate).
         if (!entry->Delete()) {
-          return X_STATUS_ACCESS_DENIED;
+          return failed(X_STATUS_ACCESS_DENIED);
         }
         entry = nullptr;
         *out_action = FileAction::kSuperseded;
@@ -311,7 +346,7 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
         if (entry->Delete()) {
           entry = nullptr;
         } else if (!entry->Truncate()) {
-          return X_STATUS_ACCESS_DENIED;
+          return failed(X_STATUS_ACCESS_DENIED);
         }
         *out_action = FileAction::kOverwritten;
         break;
@@ -321,7 +356,7 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
     // Create if needed (either new or as a replacement).
     entry = CreatePath(path, !is_directory ? kFileAttributeNormal : kFileAttributeDirectory);
     if (!entry) {
-      return X_STATUS_ACCESS_DENIED;
+      return failed(X_STATUS_ACCESS_DENIED);
     }
   }
 
@@ -329,6 +364,10 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
   auto result = entry->Open(desired_access, out_file);
   if (XFAILED(result)) {
     *out_action = FileAction::kDoesNotExist;
+    return failed(result);
+  }
+  if (host_device && replaces) {
+    host_device->NoteRecreated(changed_path);
   }
   return result;
 }

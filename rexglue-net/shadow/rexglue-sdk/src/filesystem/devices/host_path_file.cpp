@@ -9,10 +9,17 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/host_path_entry.h>
 #include <rex/filesystem/devices/host_path_file.h>
 
 namespace rex::filesystem {
+
+// REFII SHADOW: a write the host refused is remembered on the device, so that a save package it left
+// incomplete is put back when it closes (content_manager.cpp) even if the guest never looks.
+static void NoteWriteFailed(Entry* entry) {
+  static_cast<HostPathDevice*>(entry->device())->NoteWriteFailed(entry->path());
+}
 
 HostPathFile::HostPathFile(uint32_t file_access, HostPathEntry* entry,
                            std::unique_ptr<rex::filesystem::FileHandle> file_handle)
@@ -42,11 +49,23 @@ X_STATUS HostPathFile::WriteSync(std::span<const uint8_t> buffer, size_t byte_of
     return X_STATUS_ACCESS_DENIED;
   }
 
-  if (file_handle_->Write(byte_offset, buffer.data(), buffer.size(), out_bytes_written)) {
-    return X_STATUS_SUCCESS;
-  } else {
-    return X_STATUS_END_OF_FILE;
+  // REFII SHADOW: A SHORT WRITE IS NOT A WRITE. POSIX writes what still fits on a full disk and calls
+  // that a success; the guest's writers only look at the status (F2 TU1 LHVFS__CWin32File_vf5
+  // 0x82B54FB8 counts what it asked for), so the rest is written or the write fails.
+  size_t total = 0;
+  while (total < buffer.size()) {
+    size_t written = 0;
+    if (!file_handle_->Write(byte_offset + total, buffer.data() + total, buffer.size() - total,
+                             &written) ||
+        written == 0) {
+      *out_bytes_written = total;
+      NoteWriteFailed(entry());
+      return X_STATUS_END_OF_FILE;
+    }
+    total += written;
   }
+  *out_bytes_written = total;
+  return X_STATUS_SUCCESS;
 }
 
 X_STATUS HostPathFile::SetLength(size_t length) {
@@ -57,6 +76,7 @@ X_STATUS HostPathFile::SetLength(size_t length) {
   if (file_handle_->SetLength(length)) {
     return X_STATUS_SUCCESS;
   } else {
+    NoteWriteFailed(entry());
     return X_STATUS_END_OF_FILE;
   }
 }

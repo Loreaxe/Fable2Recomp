@@ -368,6 +368,11 @@ public abstract class Engine_TitleGame
 	{
 	}
 
+	/// <summary>The disk refused a save the guest wrote; the player is told by Engine_SaveRefused.</summary>
+	public virtual void OnSaveRefused()
+	{
+	}
+
 	/// <summary>The mods' title-side declarations reach the game, once per guest and after a remount.</summary>
 	public virtual void PumpMods(bool guestUp)
 	{

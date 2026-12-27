@@ -5399,9 +5399,9 @@ public partial class GameUi : Node, IGameTitleUi
 		// ANY OTHER CHOICE CANCELS A PENDING QUIT. The guest returns a refused box to this list,
 		// so the next row picked IS the refusal — otherwise the latch would outlive it and turn
 		// a later "quit to title" into an exit. A quit row re-arms it as it runs.
-		if (_quitToDesktopPending)
+		if (Fable2QuitToDesktop.Armed)
 		{
-			_quitToDesktopPending = false;
+			Fable2QuitToDesktop.Disarm();
 			GD.Print("[game-ui] a pending quit to the desktop was cancelled — the pause list " +
 				"took another choice, so the guest's box was answered 'no'");
 		}
@@ -5961,20 +5961,6 @@ public partial class GameUi : Node, IGameTitleUi
 	/// key events here instead would move the repeat timing into this class, which is the one
 	/// piece of the feel that was read out of shipped Lua rather than chosen.
 	/// </summary>
-	/// <summary>
-	/// How long an armed quit waits for the guest to reach the front end before disarming.
-	/// </summary>
-	private const double QuitToDesktopWindowSeconds = 120.0;
-
-	/// <summary>
-	/// A pause row asked to leave for the desktop and the guest is still saving and tearing the
-	/// world down. See the latch at the top of <see cref="ui_processBody"/>.
-	/// </summary>
-	private bool _quitToDesktopPending;
-
-	/// <summary>Seconds left on that latch.</summary>
-	private double _quitToDesktopWindow;
-
 	/// <summary>Set when the page path above already filled a book this frame.</summary>
 	private bool _providerFilledThisFrame;
 
@@ -7453,27 +7439,22 @@ public partial class GameUi : Node, IGameTitleUi
 		ResetRowActionPrompt();
         WorldInteractionAllowed = IsRevealed && !ModalPanelUp && !_fullCutscene && !GameMorphMirror.OwnsInput && !GameDecorate.Active;
 		if (DriveGoldenCockMenu(delta)) return;
-		// THE QUIT LATCH. The guest is still running its confirmation, save and teardown; the
-		// front end coming up is it reporting all three done, and the only point at which
-		// ending the process cannot interrupt a save in flight.
-		if (_quitToDesktopPending)
+		// THE QUIT LATCH: the front end is up with the guest's confirmation, save and teardown behind it,
+		// or the latch was dropped (Fable2QuitToDesktop).
+		if (Fable2QuitToDesktop.Armed)
 		{
-			_quitToDesktopWindow -= delta;
-			if (HostBridge.FrontEndGuiIsUp)
+			bool frontEndUp = HostBridge.FrontEndGuiIsUp;
+			if (Fable2QuitToDesktop.Step(delta, frontEndUp))
 			{
-				_quitToDesktopPending = false;
 				GameExit.ToDesktop(GetTree());
 				return;
 			}
 
-			// A BOUND on the latch, not a claim about the guest: a player can refuse the box,
-			// leave the pause list and play on, and an armed latch would then fire on some
-			// later return to the title.
-			if (_quitToDesktopWindow <= 0.0)
+			if (!Fable2QuitToDesktop.Armed)
 			{
-				_quitToDesktopPending = false;
-				GD.Print("[game-ui] the pending quit to the desktop expired — the guest never " +
-					"reached the front end; staying in the game");
+				GD.Print("[game-ui] the pending quit to the desktop was dropped — " + (frontEndUp
+					? "the game reported no written save, or a refused one; staying at the title"
+					: "the guest never reached the front end; staying in the game"));
 			}
 		}
 

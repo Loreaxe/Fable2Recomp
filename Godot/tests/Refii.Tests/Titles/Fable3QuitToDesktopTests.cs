@@ -134,6 +134,20 @@ public class Fable3QuitToDesktopTests
 		AssertThat(Fable3QuitToDesktop.WatchSaveMenu(0.016, Refii.Game.GameInput.PadB, boxHolds: false, leaving: false)).IsFalse();
 	}
 
+	/// <summary>B on the host's notice over the save menu (a refused save) answers the notice, not the menu, and X under it picks no row.</summary>
+	[TestCase]
+	public void APressOnTheHostsNoticeIsNoPressOnTheSaveMenu()
+	{
+		const uint b = Refii.Game.GameInput.PadB;
+		AssertThat(Fable3StatedScreen.Heard(b, hostBoxUp: false)).IsEqual(b);
+		Fable3QuitToDesktop.TakeSaveMenuX(2, true, Fable3ActingPlayer.One);
+		AssertThat(Fable3QuitToDesktop.WatchSaveMenu(0.016, Fable3StatedScreen.Heard(b, hostBoxUp: true), boxHolds: false, leaving: false)).IsFalse();
+		AssertThat(Fable3QuitToDesktop.Armed).IsTrue();
+		string screen = FileText("Godot/src/Titles/Fable3/Fable3StatedScreen.cs");
+		AssertThat(screen).Contains("PadDown(Fable3ActingPlayer.One)), Fable3Boxes.RefiiUp);");
+		AssertThat(screen).Contains("PadDown(Fable3ActingPlayer.Two)), Fable3Boxes.RefiiUp);");
+	}
+
 	/// <summary>The menu standing with no box over it means the confirmation is gone and the game is not quitting.</summary>
 	[TestCase]
 	public void ASaveMenuLeftStandingWithNoBoxDropsTheLatch()
