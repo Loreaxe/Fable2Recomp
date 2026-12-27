@@ -66,7 +66,7 @@ bool ShouldFoldPoseInModern(const uint8_t* base, uint32_t comp6) {
 
 REX_EXTERN(rex_lhSkinning_BuildGpuPalette) {
   refii_bridge_ensure_alternate_signal_stack();
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = ctx.r3.u32;
     return;
   }
@@ -76,8 +76,8 @@ REX_EXTERN(rex_lhSkinning_BuildGpuPalette) {
 REX_EXTERN(rex_lhSkeleton_FoldAndPublishPose) {
   refii_bridge_ensure_alternate_signal_stack();
   const uint32_t comp6 = ctx.r3.u32;
-  if (refii_bridge_is_classic_renderer() == 0 && base != nullptr && PlausibleGuest(comp6) &&
-      !ShouldFoldPoseInModern(base, comp6)) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 &&
+      base != nullptr && PlausibleGuest(comp6) && !ShouldFoldPoseInModern(base, comp6)) {
     const_cast<uint8_t*>(base)[comp6 + kComp6FoldedFlagOffset] = 1u;
     return;
   }

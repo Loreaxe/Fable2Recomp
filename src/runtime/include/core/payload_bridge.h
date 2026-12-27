@@ -112,6 +112,13 @@ void refii_bridge_ensure_alternate_signal_stack(void);
 // 0 off, 1 on. Read by the DrawScene hook; the state is in src/core/guest_render_state.cpp.
 int32_t refii_bridge_guest_render_override(void);
 
+// 1 when a graphics system (`gpu_plugin`) consumes the guest's own commands, 0 when only the host
+// draws, which is the default. The hooks that cut work no GPU would see ask this first.
+int32_t refii_bridge_guest_gpu_present(void);
+
+// The guest's CPU reads the next resolve to this physical address (rex/system/cpu_read_resolve.h).
+void refii_bridge_guest_cpu_reads_resolve(uint32_t physical_address);
+
 // Renderer mode switch (0 = Modern, 1 = Classic): latched once per game session by the host
 // before guest boot so payload hooks can safely skip Classic-only scene/particle work in Modern.
 int32_t refii_bridge_is_classic_renderer(void);

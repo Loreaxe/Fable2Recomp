@@ -24,6 +24,11 @@ REX_EXTERN(rex_D3DDevice_InitializeRingBuffer) {
   const uint32_t device = ctx.r3.u32;
   __imp__rex_D3DDevice_InitializeRingBuffer(ctx, base);
 
+  // A graphics system reads the ring and answers its fences itself.
+  if (refii_bridge_guest_gpu_present() != 0) {
+    return;
+  }
+
   // The ring is initialised more than once per boot (device create, its resize, the first frame's
   // resize). The latch is set on every call and logged once, when it is first set.
   if (device != 0u) {

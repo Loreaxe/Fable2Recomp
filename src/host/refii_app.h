@@ -39,6 +39,8 @@
 #include <system_error>
 #include <vector>
 
+extern "C" void RefiiVfsSetGuestGpuPresent(int32_t present);
+
 namespace {
 inline void RefiiEnsureDirectoryExists(const std::filesystem::path &path) {
   if (path.empty()) {
@@ -255,8 +257,15 @@ public:
     // No guest GPU at all: Godot draws. Left to the SDK, an empty graphics system defaults
     // gpu_plugin to "xenos" and dlopens librexgpu-xenosd.so from beside the executable, which
     // embedded is Godot's directory, and the boot fails.
+    // The guest gets one only when `gpu_plugin` names it in the title's config.
     config.graphics.reset();
-    REXLOG_INFO("Refii: embedded — no guest graphics system; the host draws");
+    const bool guest_gpu = !config.gpu_plugin.empty();
+    RefiiVfsSetGuestGpuPresent(guest_gpu ? 1 : 0);
+    if (guest_gpu) {
+      REXLOG_INFO("Refii: embedded — the guest draws through gpu_plugin '{}'", config.gpu_plugin);
+    } else {
+      REXLOG_INFO("Refii: embedded — no guest graphics system; the host draws");
+    }
   }
 
   bool OnNeedsImGuiDrawerWithoutPresenter() const override {

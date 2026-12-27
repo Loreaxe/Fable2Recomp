@@ -11488,6 +11488,7 @@
 0x82468500 = { name = "rex_CECCompositeModel_ApplyCharacterCreationRecord" }
 0x823D2D28 = { name = "rex_lhPodVector_FreeStorage" }
 0x82469850 = { name = "rex_lhTextureMorph_StateWildcard" }
+0x82A576E8 = { name = "rex_lhTextureComposites_Load" }
 0x824B8428 = { name = "rex_lhFx_SpawnFromDefProperty" }
 0x8240EAA0 = { name = "rex_lhGuiPauseRootScreen_OnMenuEvent" }
 0x8240DD98 = { name = "rex_lhGuiPauseRootScreen_OnEnter", size = 0xA18 }
@@ -15892,6 +15893,13 @@ name = "RefiiCoopInlineLocalPlayer"
 address = 0x8283BE24
 registers = ["r4"]
 # completed-quest list sub_8283BDC0
+
+# The texture composer's `bl D3D::ResolveColor` (r3 the holder of the texture it resolves to): the game's CPU
+# untiles, compresses and tiles that texture next (texture_layers.cpp RefiiCompositeResolve).
+[[midasm_hook]]
+name = "RefiiCompositeResolve"
+address = 0x82A6A1CC
+registers = ["r3"]
 
 # The stats component's title record as its own load and its constructor store it (mod_events.cpp, beside
 # rex_CECStats_SetTitleRecord): CECStats_vf9 after `stw r10,0x5C(r17)` / `stw r9,0x60(r17)` (r17 the stats,

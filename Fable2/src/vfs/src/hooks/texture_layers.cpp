@@ -9,6 +9,8 @@
 #include "core/guest_span.h"
 #include "core/payload_bridge.h"
 
+extern "C" uint8_t* RefiiGuestBase(void);
+
 // Each character's texture composites, taken where the guest states them.
 //
 // `sub_8220DE88` (CECGraphicAppearanceMorph secondary vtable slot 1, `this` = comp17+12, owning
@@ -255,4 +257,52 @@ REX_EXTERN(rex_lhTextureMorph_StateWildcard) {
     }
   }
   REFII_VFS_NATIVE_PASSTHROUGH(rex_lhTextureMorph_StateWildcard);
+}
+
+// THE COMPOSED TEXTURE, READ BY THE GAME'S CPU. The composer (TU1 `sub_82A7D1F0`) draws a texture's
+// layers, resolves them (`bl D3D::ResolveColor` 0x82A7DC94 / disc 0x82A6A1CC) and then works on the
+// result itself: `XGUntileTextureLevel` and `XGCompressSurface` (0x82A7DEBC), or
+// `D3DXLoadSurfaceFromSurface`, and `XGTileTextureLevel` into the character's texture. Without the
+// resolve in guest memory it compresses zeroes, and the hero is black. r3 is the holder; its
+// texture (+4) names the base in the fetch constant's second word (+32, bits 12-31). That base is
+// the CPU's address: from 0xE0000000 up, the physical one the resolve writes is a page further.
+void RefiiCompositeResolve(PPCRegister& r3) {
+  uint8_t* base = RefiiGuestBase();
+  if (base == nullptr || refii_bridge_guest_gpu_present() == 0 ||
+      !refii::fable2::walk::Plausible(r3.u32)) {
+    return;
+  }
+  const uint32_t texture = refii::vfs::LoadGuestU32(base, r3.u32 + 4u);
+  if (refii::fable2::walk::Plausible(texture)) {
+    const uint32_t address = refii::vfs::LoadGuestU32(base, texture + 32u) & 0xFFFFF000u;
+    refii_bridge_guest_cpu_reads_resolve(
+        (address + (address >= 0xE0000000u ? 0x1000u : 0u)) & 0x1FFFFFFFu);
+  }
+}
+
+// THE COMPOSED TEXTURES A SAVE KEEPS. `sub_82A5D510` (r3 the character's composites) reads each one's
+// layers and its finished picture back from the save, so the composer does not run for them. A
+// save written while no GPU drew holds pictures of nothing, and the hero loads black. Every
+// restored composite is marked to be composed again (+37, the byte `sub_82A5B038` tests): the
+// layers are in the save, so the picture comes out right whoever wrote it.
+// Jobs: {original texture, composite} pairs from +52 to +56.
+REX_EXTERN(rex_lhTextureComposites_Load) {
+  refii::vfs::EnsureAlternateSignalStack();
+  REX_FUNC_PROLOGUE();
+  const uint32_t composites = ctx.r3.u32;
+  __imp__rex_lhTextureComposites_Load(ctx, base);
+  if (refii_bridge_guest_gpu_present() == 0 || !refii::fable2::walk::Plausible(composites)) {
+    return;
+  }
+  const uint32_t begin = refii::vfs::LoadGuestU32(base, composites + 52u);
+  const uint32_t end = refii::vfs::LoadGuestU32(base, composites + 56u);
+  if (!refii::fable2::walk::Plausible(begin) || end < begin || end - begin > 8u * 1024u) {
+    return;
+  }
+  for (uint32_t job = begin; job < end; job += 8u) {
+    const uint32_t composite = refii::vfs::LoadGuestU32(base, job + 4u);
+    if (refii::fable2::walk::Plausible(composite)) {
+      refii::vfs::StoreGuestU8(base, composite + 37u, 1u);
+    }
+  }
 }

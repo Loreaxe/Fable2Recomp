@@ -301,6 +301,7 @@ PPC_EXTERN_FUNC(__imp__rex_lhGraphicAppearanceMorph_ApplyTextureLayers); // CECG
 PPC_EXTERN_FUNC(__imp__rex_lhGraphicAppearanceMorph_RebuildParts); // CECGraphicAppearanceMorph: rebuilds the part records
 PPC_EXTERN_FUNC(__imp__rex_lhSetTextureLayersCommand_Ctor); // texture composite command: one original, its layers
 PPC_EXTERN_FUNC(__imp__rex_lhTextureMorph_StateWildcard); // a whole-entity texture swap: every diffuse/specular/normal map
+PPC_EXTERN_FUNC(__imp__rex_lhTextureComposites_Load); // a character's composed textures, read back from the save
 PPC_EXTERN_FUNC(__imp__rex_lhObjectAttachment_ResolveLoaded); // component 22 resolving loaded AttachedEntity records
 PPC_EXTERN_FUNC(__imp__rex_lhMorphDescriptor_Ctor); // morph descriptor constructor: a part and its weighted targets
 PPC_EXTERN_FUNC(__imp__rex_lhRenderCommandStream_PostModelCommand); // render command to one model handle; type 14 = overlays

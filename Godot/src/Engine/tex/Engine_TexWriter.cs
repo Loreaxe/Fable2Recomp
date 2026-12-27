@@ -122,8 +122,10 @@ public static class Engine_TexWriter
 			BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(at, 4), value);
 
 		// The version is stored negated, which is also what marks the file: the reader takes a
-		// negative first word as "this is a header".
-		Field(0x00, -1);
+		// negative first word as "this is a header". Version 2, as shipped: the guest's own reader
+		// (TU1 0x82B8BA38) takes the 52 bytes at 0x20 as header only from version 2 on. With 1 it
+		// reads the payload from 0x20, the load fails and the guest draws its black placeholder.
+		Field(0x00, -2);
 		Field(0x04, 4 + payload.Length);
 		Field(0x08, Texture2D);
 		Field(0x0C, RawFlag);

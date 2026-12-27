@@ -298,9 +298,11 @@ REX_EXTERN(rex_CSplineParticleEmitter_SetBeamPoints) {
   PushSplineFromVector(base, handle, emitter_id, vbegin, vend, REFII_FX_EVENT_FLAG_SPLINE_BEAM);
 }
 
+// The four skips below save work whose vertices nobody reads. With a graphics system the game draws
+// them (refii_bridge_guest_gpu_present), so there they are not taken, whatever Godot's renderer is.
 REX_EXTERN(rex_CSplineParticleEmitter_vf26) {
   refii_bridge_ensure_alternate_signal_stack();
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     return;
   }
   __imp__rex_CSplineParticleEmitter_vf26(ctx, base);
@@ -352,7 +354,7 @@ REX_EXTERN(rex_CECParticleEmitter_AttachToEntity) {
 
 REX_EXTERN(rex_CParticleEmitter_SimulateAndWriteVB) {
   refii_bridge_ensure_alternate_signal_stack();
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     return;
   }
   __imp__rex_CParticleEmitter_SimulateAndWriteVB(ctx, base);
@@ -366,15 +368,16 @@ REX_EXTERN(rex_CParticleEmitter_SimulateAndWriteVB) {
 // r3 = the emitter, r11 = the count, at the `cntlzw`.
 void RefiiEmitterLiveCount(PPCRegister& r3, PPCRegister& r11) {
   const uint8_t* base = RefiiGuestBase();
-  if (base != nullptr && refii_bridge_is_classic_renderer() == 0 && Plausible(r3.u32) &&
-      SimulationSkipped(base, r3.u32)) {
+  if (base != nullptr && refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 &&
+      Plausible(r3.u32) && SimulationSkipped(base, r3.u32)) {
     r11.u64 = 0u;
   }
 }
 
 REX_EXTERN(rex_ParticleSubEmitter_Step) {
   refii_bridge_ensure_alternate_signal_stack();
-  if (refii_bridge_is_classic_renderer() == 0 && base != nullptr && Plausible(ctx.r3.u32)) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 && base != nullptr &&
+      Plausible(ctx.r3.u32)) {
     std::memset(base + ctx.r3.u32 + 20u, 0, sizeof(uint32_t));
     ctx.r3.u64 = 0u;
     return;

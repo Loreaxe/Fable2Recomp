@@ -10,7 +10,9 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <mutex>
 #include <utility>
 
 #if REX_PLATFORM_MAC
@@ -25,6 +27,7 @@
 #include <rex/logging.h>
 #include <rex/math.h>
 #include <rex/stream.h>
+#include <rex/system/cpu_read_resolve.h>
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/mmio_handler.h>
 #include <rex/system/xmemory.h>
@@ -2361,6 +2364,32 @@ uint32_t PhysicalHeap::GetPhysicalAddress(uint32_t address) const {
     address += 0x1000;
   }
   return address;
+}
+
+namespace {
+// A handful at most: each is taken by the resolve that follows it. One whose resolve never came is
+// overwritten by the sixteenth after it.
+std::mutex g_cpu_read_resolve_mutex;
+std::array<uint32_t, 16> g_cpu_read_resolves = {};
+size_t g_cpu_read_resolve_next = 0;
+}  // namespace
+
+void StateCpuReadResolve(uint32_t physical_address) {
+  std::lock_guard lock(g_cpu_read_resolve_mutex);
+  g_cpu_read_resolves[g_cpu_read_resolve_next] = physical_address & 0x1FFFFFFF;
+  g_cpu_read_resolve_next = (g_cpu_read_resolve_next + 1) % g_cpu_read_resolves.size();
+}
+
+bool TakeCpuReadResolve(uint32_t address, uint32_t length) {
+  address &= 0x1FFFFFFF;
+  std::lock_guard lock(g_cpu_read_resolve_mutex);
+  for (uint32_t& stated : g_cpu_read_resolves) {
+    if (stated != 0 && stated >= address && stated - address < length) {
+      stated = 0;
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace rex::memory

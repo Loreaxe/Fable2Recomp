@@ -62,6 +62,14 @@ typedef void (*UnhandledGuestFaultObserver)(uint32_t guest_address, bool is_writ
                                             arch::Exception* ex);
 void SetUnhandledGuestFaultObserver(UnhandledGuestFaultObserver observer);
 
+/// Told of a guest arena fault the memory's access-violation callback RESOLVED: a page watch
+/// lifted, or a stale protection restored. The signal path returns the same way for a resolved
+/// and a declined fault, so a host that gives up on a fault that keeps coming back needs this to
+/// tell a page the GPU arms again and again from one nothing handles. Called under no lock, on the
+/// faulting thread, inside its signal or exception handler.
+typedef void (*ResolvedGuestFaultObserver)(const void* host_address);
+void SetResolvedGuestFaultObserver(ResolvedGuestFaultObserver observer);
+
 // NOTE: only one can exist at a time!
 class MMIOHandler {
  public:

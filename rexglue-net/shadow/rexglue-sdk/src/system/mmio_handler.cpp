@@ -28,10 +28,15 @@ namespace rex::runtime {
 namespace {
 thread_local int t_host_probe_depth = 0;
 UnhandledGuestFaultObserver g_unhandled_guest_fault_observer = nullptr;
+ResolvedGuestFaultObserver g_resolved_guest_fault_observer = nullptr;
 }  // namespace
 
 void SetUnhandledGuestFaultObserver(UnhandledGuestFaultObserver observer) {
   g_unhandled_guest_fault_observer = observer;
+}
+
+void SetResolvedGuestFaultObserver(ResolvedGuestFaultObserver observer) {
+  g_resolved_guest_fault_observer = observer;
 }
 
 void EnterHostProbe() { ++t_host_probe_depth; }
@@ -437,6 +442,9 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
     if (access_violation_callback_) {
       handled = access_violation_callback_(std::move(lock), access_violation_callback_context_,
                                            fault_host_address, is_write);
+    }
+    if (handled && g_resolved_guest_fault_observer != nullptr) {
+      g_resolved_guest_fault_observer(fault_host_address);
     }
     if (!handled && g_unhandled_guest_fault_observer != nullptr) {
       // The lock went to the callback (and was released by it); the observer runs without it.

@@ -95,6 +95,7 @@
 #include "host_abi.h"
 #include "host_core.h"
 #include "host_tracy.h"
+#include "repeated_fault.h"
 #include "hang_watchdog.h"
 #include "core/traced_mutex.h"
 #include "core/audio_state.h"
@@ -324,17 +325,8 @@ bool InGuestArena(uintptr_t address) {
     return address - base < (uintptr_t{1} << 33);
 }
 
-/// The same thread, pc and address three times in five milliseconds: a re-armed watch page
-/// takes a frame to refault, an unclaimed fault refaults immediately. One tracker, spin-locked,
-/// because dynamic TLS is not signal-safe in a dlopen'd library.
-struct Tracker {
-    long tid;
-    uintptr_t pc;
-    uintptr_t address;
-    int count;
-    timespec first;
-};
-Tracker g_tracker = {};
+/// Spin-locked, because dynamic TLS is not signal-safe in a dlopen'd library.
+RepeatedFault g_tracker;
 std::atomic_flag g_tracker_lock = ATOMIC_FLAG_INIT;
 
 bool IsSpinning(uintptr_t pc, uintptr_t address) {
@@ -343,21 +335,21 @@ bool IsSpinning(uintptr_t pc, uintptr_t address) {
     }
     timespec now{};
     ::clock_gettime(CLOCK_MONOTONIC, &now);
-    const long tid = refii_host_thread::CurrentTid();
-    bool spinning = false;
-    if (g_tracker.tid == tid && g_tracker.pc == pc && g_tracker.address == address) {
-        const double ms = static_cast<double>(now.tv_sec - g_tracker.first.tv_sec) * 1e3 +
-                          static_cast<double>(now.tv_nsec - g_tracker.first.tv_nsec) / 1e6;
-        if (ms < 5.0) {
-            spinning = ++g_tracker.count >= 3;
-        } else {
-            g_tracker = Tracker{tid, pc, address, 1, now};
-        }
-    } else {
-        g_tracker = Tracker{tid, pc, address, 1, now};
-    }
+    const bool spinning =
+        g_tracker.Note(refii_host_thread::CurrentTid(), pc, address,
+                       static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) / 1e6);
     g_tracker_lock.clear(std::memory_order_release);
     return spinning;
+}
+
+/// The runtime lifted a watch for the fault this thread is in (see repeated_fault.h). Held for a
+/// few stores at most and never across a fault, so waiting for the lock is safe here.
+void OnResolvedGuestFault(const void* host_address) {
+    const long tid = refii_host_thread::CurrentTid();
+    while (g_tracker_lock.test_and_set(std::memory_order_acquire)) {
+    }
+    g_tracker.Served(tid, reinterpret_cast<uintptr_t>(host_address));
+    g_tracker_lock.clear(std::memory_order_release);
 }
 
 const char* Name(int sig) {
@@ -543,6 +535,7 @@ void Install() {
         sigemptyset(&action.sa_mask);
         ::sigaction(sig, &action, &g_runtime[sig]);
     }
+    rex::runtime::SetResolvedGuestFaultObserver(OnResolvedGuestFault);
     std::atexit(OnExit);
     REXLOG_INFO("Refii host: last-resort fault reporter installed; records go to {}",
                 crash::g_path);
