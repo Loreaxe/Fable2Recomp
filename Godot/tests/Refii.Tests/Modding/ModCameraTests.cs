@@ -180,6 +180,26 @@ public class ModCameraTests
     }
 
     [TestCase]
+    public void TheMouseCameraKeepsItsPitch()
+    {
+        string? root = RepoRoot();
+
+        if (root == null)
+        {
+            return;
+        }
+
+        string core = Read(root, "Godot", "src", "Titles", "Fable2", "host", "CoopHeroLua.cs");
+        int from = core.IndexOf("C.CamGetHeight = C.Permanent(", StringComparison.Ordinal);
+        int to = core.IndexOf("SACCamera.GetHeight = C.CamGetHeight", StringComparison.Ordinal);
+        AssertThat(from > 0 && to > from).IsTrue();
+        string getHeight = core[from..to];
+        int mouse = getHeight.IndexOf("pitch = self == RefiiMouseLookCamera and C.CamMousePitch or nil", StringComparison.Ordinal);
+        int shipped = getHeight.IndexOf("return get_height(", StringComparison.Ordinal);
+        AssertThat(mouse > 0 && shipped > mouse).IsTrue();
+    }
+
+    [TestCase]
     public void HiddenPartsAreKeptPerHandle()
     {
         Engine_HiddenParts.Clear();

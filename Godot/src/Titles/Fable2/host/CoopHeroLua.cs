@@ -7664,6 +7664,7 @@ public static class CoopHeroLua
 		C.CamShaped = C.CamShaped or setmetatable({}, { __mode = "k" })
 		C.CamWrapped = C.CamWrapped or setmetatable({}, { __mode = "k" })
 		C.CamEmpty = {}
+		C.CamMousePitch = {}
 		C.CamLevelKeys = { "StringLength", "CageRadius", "MaxCageRadius", "SlotWidth", "SlotDepth", "TrackAmount", "HeightOffset", "FocalOffset" }
 		C.CamTuneFields = {
 			pitch_speed = "HeightAdjustSpeed", pitch_max = "HeightOffsetUpperBound", pitch_min = "HeightOffsetLowerBound",
@@ -7877,6 +7878,9 @@ public static class CoopHeroLua
 				local state = C.CamState(self.Player)
 				local pitch = state ~= nil and state.pitch or nil
 				if pitch == nil or (not pitch.shared and not C.CamOneHero(self.Player)) then
+					pitch = self == RefiiMouseLookCamera and C.CamMousePitch or nil
+				end
+				if pitch == nil then
 					return get_height(self, current_pos, centre, current_cage_radius, ...)
 				end
 				local held = self.ManualHeightOffset
