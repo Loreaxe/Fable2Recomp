@@ -703,6 +703,10 @@ public sealed partial class Engine_ClipAnimator : System.Threading.IThreadPoolWo
 
 	private double _foldPairAt;
 
+	private float _foldSeconds;
+
+	private Engine_CrossfadeHandover _handover = new(0);
+
 	private float _foldAlpha;
 
 	private bool _foldOnMain;

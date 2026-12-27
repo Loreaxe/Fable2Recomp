@@ -517,7 +517,7 @@ public sealed partial class Engine_ClipAnimator
 		// Once their pose has been written to both the live skeleton and (when present) its shadow
 		// skeleton, and no channel's sampled time, weight, or list order has changed, folding on the
 		// ThreadPool and calling Write() at display rate produces zero bone changes.
-		if (!IsCharacterRig && !_hasFacialRig && _hasWritten && !_scaleDirty && !_hasMorph && _postKinds == 0 &&
+		if (!IsCharacterRig && !_hasFacialRig && !_handover.Settling && _hasWritten && !_scaleDirty && !_hasMorph && _postKinds == 0 &&
 			_channels.Count == _writtenChannelCount && _channels.Count > 0 &&
 			!(Refii.Entities.Engine_ShadowSkeletons.WriteNow(_skeleton, out _) && HasPendingShadowSync()))
 		{
@@ -571,6 +571,7 @@ public sealed partial class Engine_ClipAnimator
 		TakeStatedPose(frameDt, bones);
 		_foldBones = bones;
 		_foldPairAt = pairAt;
+		_foldSeconds = frameDt;
 		_foldAlpha = alpha;
 		_foldOnMain = false;
 		foreach (Channel c in _channels.Values)
@@ -603,7 +604,7 @@ public sealed partial class Engine_ClipAnimator
 			return;
 		}
 
-		if (_channels.Count == 1)
+		if (_channels.Count == 1 && !_handover.Pending)
 		{
 			var e = _channels.GetEnumerator();
 			if (e.MoveNext())
@@ -974,6 +975,10 @@ public sealed partial class Engine_ClipAnimator
 				}
 			}
 		}
+
+		_handover.Apply(
+			topUid, topShare, _foldSeconds, _rotation, _rotationWeight, _position, _positionWeight,
+			_restRotation, _restPosition);
 
 		if (_overlays.Count > 1)
 		{
