@@ -7373,6 +7373,19 @@ public static class CoopHeroLua
 			SACCamera.CalculateXY = C.CalculateXY
 		end
 
+		if SACCamera.DealWithCollision ~= nil and SACCamera.DealWithCollision ~= C.DealWithCollision then
+			local deal_with_collision = SACCamera.DealWithCollision
+			C.DealWithCollision = C.Permanent(function(self, pos, focus, ...)
+				local kept = self.PreBoundCamPos
+				local new_focus, new_pos, collided = deal_with_collision(self, pos, focus, ...)
+				if self == RefiiMouseLookCamera then
+					self.PreBoundCamPos = kept
+				end
+				return new_focus, new_pos, collided
+			end, "DealWithCollision")
+			SACCamera.DealWithCollision = C.DealWithCollision
+		end
+
 		-- THE MOUSE TURNS THE RANGED AIM WHOLE (Fable2/src/vfs/src/hooks/mouse_look.cpp). For the update in
 		-- flight the payload publishes the aim camera as RefiiMouseLookCamera with the mouse's turn in
 		-- RefiiAimYaw (degrees, rightward) and RefiiAimTilt (degrees, upward). The camera is turned
