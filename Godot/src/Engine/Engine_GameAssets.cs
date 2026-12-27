@@ -67,7 +67,12 @@ public partial class Engine_GameAssets : Node
 	public IReadOnlyList<string> Failures =>
 		Snapshot()?.Failures ?? (IReadOnlyList<string>)Array.Empty<string>();
 
-	public override void _EnterTree() => Instance = this;
+	public override void _EnterTree()
+	{
+		// The first of the program's own code to run: a restart here has the least to do again.
+		Refii.Core.Engine_SteamDeckRestart.IfNeeded();
+		Instance = this;
+	}
 
 	public override void _ExitTree()
 	{

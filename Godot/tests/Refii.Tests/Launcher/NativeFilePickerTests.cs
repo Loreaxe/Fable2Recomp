@@ -207,6 +207,12 @@ public sealed class NativeFilePickerTests
 		var offenders = new List<string>();
 		foreach (string file in Directory.EnumerateFiles(launcherSrcDir, "*.cs", SearchOption.AllDirectories))
 		{
+			// The one place that may: Steam's Gaming Mode has no desktop to show a native dialog.
+			if (Path.GetFileName(file) == "InGameFileDialog.cs")
+			{
+				continue;
+			}
+
 			string[] lines = File.ReadAllLines(file);
 			for (int i = 0; i < lines.Length; i++)
 			{
@@ -227,6 +233,16 @@ public sealed class NativeFilePickerTests
 		}
 
 		AssertThat(offenders.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void OwnFileDialog_IsForGamingModeAndMissingDesktopDialogs()
+	{
+		AssertThat(InGameFileDialog.IsNeeded(true, true, null, "KDE")).IsFalse();
+		AssertThat(InGameFileDialog.IsNeeded(true, true, "gamescope-0", "KDE")).IsTrue();
+		AssertThat(InGameFileDialog.IsNeeded(true, true, null, "gamescope")).IsTrue();
+		AssertThat(InGameFileDialog.IsNeeded(true, false, null, null)).IsTrue();
+		AssertThat(InGameFileDialog.IsNeeded(false, false, "gamescope-0", null)).IsFalse();
 	}
 
 	private static string? FindRepoRoot()

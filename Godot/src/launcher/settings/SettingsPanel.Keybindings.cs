@@ -150,6 +150,16 @@ namespace Refii.Launcher
 
 		private ActiveKeyCapture? _activeCapture;
 
+		/// <summary>Whether a slot waits for its new key.</summary>
+		public bool IsCapturingKey => _activeCapture is not null;
+
+		/// <summary>Stops waiting for a new key, as Esc does.</summary>
+		public void CancelCaptureFromPad()
+		{
+			CancelKeyCapture();
+			UpdateStatusText("Cancelled keybinding capture.");
+		}
+
 		private void CancelKeyCapture()
 		{
 			if (_activeCapture is not { } cap)

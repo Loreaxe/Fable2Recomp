@@ -213,6 +213,23 @@ public static class NativeFilePicker
 		}
 
 		string resolvedDir = ResolveInitialDirectory(currentPathHint, persistedDir, directoryMode);
+		if (InGameFileDialog.IsNeeded())
+		{
+			InGameFileDialog.Show(title, godotFilters, resolvedDir, directoryMode, chosen =>
+			{
+				ReleaseSingleFlight();
+				if (string.IsNullOrWhiteSpace(chosen))
+				{
+					onCanceled?.Invoke();
+					return;
+				}
+
+				PersistRememberedDirectory(iniKey, chosen, directoryMode);
+				onSelected(chosen);
+			});
+			return;
+		}
+
 		ShowViaDisplayServer(
 			title,
 			godotFilters,

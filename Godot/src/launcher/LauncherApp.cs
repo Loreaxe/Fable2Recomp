@@ -268,12 +268,14 @@ public partial class LauncherApp : Control
 			DisplayServer.WindowSetTitle(_screen.WindowTitle);
 			ApplyWindowIcon();
 			WindowEffects.Apply();
+			Native.LauncherWindowFit.Apply(GetWindow());
 			CallDeferred(MethodName.ReapplyWindowTitle);
 		}
 
 		Resized += ApplyLayout;
 		ApplyLayout();
 		RefreshState();
+		AttachPad();
 		if (!Engine.IsEditorHint() && !Unattended && TrySkipDesktopLauncher())
 		{
 			return;

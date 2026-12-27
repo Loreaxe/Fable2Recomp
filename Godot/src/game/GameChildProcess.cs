@@ -132,6 +132,7 @@ public static class GameChildProcess
 			[Refii.Core.Engine_Title.EnvironmentVariable] = title.Key,
 			[Refii.Core.Engine_Title.PayloadEnvironmentVariable] = title.ModuleName,
 		};
+		Refii.Core.Engine_SteamDeckPad.AddTo(environment);
 		if (separateRenderThread)
 		{
 			// Godot strips `--render-thread separate` before `OS.GetCmdlineArgs()` reaches C#;

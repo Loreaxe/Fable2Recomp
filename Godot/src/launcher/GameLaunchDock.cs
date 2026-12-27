@@ -383,6 +383,18 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		}
 	}
 
+	/// <summary>The card button a controller starts on (<see cref="Pad.LauncherPadStart"/>), or null.</summary>
+	public Control? PadStartControl(Engine_Title lastPlayed)
+	{
+		var cards = new List<(Engine_Title, TitleCardActionKind, bool)>();
+		foreach ((Engine_Title title, CardWidgets w) in _cards)
+		{
+			cards.Add((title, w.CurrentAction, !w.ActionButton.Disabled));
+		}
+
+		return Pad.LauncherPadStart.Choose(cards, lastPlayed) is { } start ? _cards[start].ActionButton : null;
+	}
+
 	/// <summary>Updates all title cards and the shared pipeline progress strip.</summary>
 	public void UpdateStates(
 		IReadOnlyDictionary<Engine_Title, TitleCardState> states,
@@ -693,6 +705,14 @@ public sealed partial class GameLaunchDock : VBoxContainer
 
 	private static void RebuildOverflowPopup(CardWidgets widgets, bool showRunAsAdmin)
 	{
+		// Only when an entry comes or goes: this runs every frame while a build does, and an open menu
+		// that is filled again loses the entry the player is on.
+		if (widgets.OverflowActions.Count != 0 &&
+			widgets.OverflowActions.Contains(TitleCardOverflowAction.RunAsAdmin) == showRunAsAdmin)
+		{
+			return;
+		}
+
 		PopupMenu popup = widgets.OverflowButton.GetPopup();
 		popup.Clear();
 		widgets.OverflowActions.Clear();

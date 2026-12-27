@@ -28,6 +28,11 @@ public static class Engine_Joypads
 				real[i] = godot[i];
 			}
 
+			if (Engine_SteamDeckPad.SetHere)
+			{
+				real = Engine_SteamDeckPad.WithoutTwins(real, GuidIds);
+			}
+
 			return Engine_DummyJoypad.Connected ? Engine_DummyJoypad.Roster(real) : real;
 		}
 		finally
@@ -35,6 +40,13 @@ public static class Engine_Joypads
 			((Godot.Collections.Array)godot).Dispose();
 		}
 	}
+
+	/// <summary>
+	/// The ids in the joypad's own GUID: the driver names a virtual controller after the one behind it.
+	/// None for a device that is no gamepad (a keyboard's receiver): the Deck's controls do not double it.
+	/// </summary>
+	private static (int Vendor, int Product) GuidIds(int joypad) =>
+		Known(joypad) ? Engine_ControllerFamily.GuidIds(Input.GetJoyGuid(joypad)) ?? (0, 0) : (0, 0);
 
 	/// <summary>Whether <paramref name="joypad"/> has a gamepad mapping.</summary>
 	/// <remarks>
