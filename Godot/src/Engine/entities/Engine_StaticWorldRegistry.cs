@@ -65,8 +65,12 @@ public static class Engine_StaticWorldRegistry
     private static readonly Dictionary<uint, float> ActiveScales = new();
     private static readonly Dictionary<uint, HostBridge.EntityAppearance> ActiveAppearances = new();
 
-    // MultiMesh pooled standalone swap state (active while highlighted or non-default smooth look).
+    // MultiMesh pooled standalone swap state (active while highlighted or non-default smooth look, and
+    // for a prop indoors whose batch also has props in the street).
     private static readonly Dictionary<MultiMeshProxyKey, MeshInstance3D> ActiveStandaloneProxies = new();
+
+    /// <summary>Batches with a prop newly known to stand indoors, until <see cref="SettleZonedBatches"/>.</summary>
+    private static readonly HashSet<MultiMeshInstance3D> ZonedBatches = new();
     private static readonly Stack<MeshInstance3D> StandaloneProxyPool = new();
 
     // Lightweight record-less dedup (companion props / engine_level placements with no .save record).
@@ -416,6 +420,31 @@ public static class Engine_StaticWorldRegistry
                 layer);
             batchRecords?.Add(hash);
         }
+
+        ZoneBatch(batchNode as MultiMeshInstance3D, batchRecords);
+    }
+
+    /// <summary>A batch that arrives after its props' zones were stated takes them now.</summary>
+    private static void ZoneBatch(MultiMeshInstance3D? batch, List<uint>? records)
+    {
+        if (batch is null || records is null || !Engine_LightZones.Active)
+        {
+            return;
+        }
+
+        foreach (uint record in records)
+        {
+            if (Engine_ClassicZones.TryStaticZoneOf(record, out uint zone, out _))
+            {
+                Engine_ClassicZones.TryEntityOf(record, out uint entity);
+                if (Engine_LightZones.ApplyBatchZone(batch, records, record, entity, zone))
+                {
+                    ZonedBatches.Add(batch);
+                }
+            }
+        }
+
+        SettleZonedBatches();
     }
 
     private static float ExtractStandingScale(in Transform3D standing)
@@ -694,6 +723,7 @@ public static class Engine_StaticWorldRegistry
             }
         }
 
+        SettleZonedBatches();
         _eventsApplied += applied;
         return applied;
     }
@@ -753,16 +783,68 @@ public static class Engine_StaticWorldRegistry
     private static void ApplyStaticZoneResolved(uint recordHash, uint entityAddr, uint lightZone, uint ownLightZone)
     {
         Engine_ClassicZones.NoteStaticZone(recordHash, entityAddr, lightZone, ownLightZone);
-        if (!HandlesByRecord.TryGetValue(recordHash, out List<StaticPropHandle>? list))
+        Engine_LightZones.AskAgain(recordHash);
+        if (HandlesByRecord.TryGetValue(recordHash, out List<StaticPropHandle>? list))
+        {
+            ApplyZone(list, recordHash, entityAddr, lightZone);
+        }
+    }
+
+    /// <summary>Applies every zone the guest has stated for this region's props again.</summary>
+    internal static void ApplyStatedZones()
+    {
+        foreach ((uint record, List<StaticPropHandle> list) in HandlesByRecord)
+        {
+            if (Engine_ClassicZones.TryStaticZoneOf(record, out uint zone, out _))
+            {
+                Engine_ClassicZones.TryEntityOf(record, out uint entity);
+                ApplyZone(list, record, entity, zone);
+            }
+        }
+
+        SettleZonedBatches();
+    }
+
+    /// <summary>
+    /// Draws the indoor props of the batches zoned since the last call apart, or puts them back. After
+    /// all of the zones that came together, for a batch wholly indoors needs none apart.
+    /// </summary>
+    private static void SettleZonedBatches()
+    {
+        if (ZonedBatches.Count == 0)
         {
             return;
         }
 
+        foreach (MultiMeshInstance3D batch in ZonedBatches)
+        {
+            OnMultiMeshLoaded(batch);
+        }
+
+        ZonedBatches.Clear();
+    }
+
+    private static void ApplyZone(List<StaticPropHandle> list, uint recordHash, uint entityAddr, uint lightZone)
+    {
         for (int i = 0; i < list.Count; i++)
         {
             StaticPropHandle h = list[i];
-            if (h.MultiMeshSlot >= 0 || h.Node is not GeometryInstance3D geom || !GodotObject.IsInstanceValid(geom))
+            if (h.Node is not GeometryInstance3D geom || !GodotObject.IsInstanceValid(geom))
             {
+                continue;
+            }
+
+            if (h.MultiMeshSlot >= 0)
+            {
+                if (geom is MultiMeshInstance3D batch &&
+                    RecordsByMultiMeshId.TryGetValue(batch.GetInstanceId(), out List<uint>? records))
+                {
+                    if (Engine_LightZones.ApplyBatchZone(batch, records, recordHash, entityAddr, lightZone))
+                    {
+                        ZonedBatches.Add(batch);
+                    }
+                }
+
                 continue;
             }
 
@@ -963,7 +1045,7 @@ public static class Engine_StaticWorldRegistry
                     continue;
                 }
 
-                if (!IsPlacementDrawn(h.Node, h.MultiMeshSlot))
+                if (!IsPlacementDrawn(h.Node, h.MultiMeshSlot, recordHash))
                 {
                     continue;
                 }
@@ -1016,6 +1098,7 @@ public static class Engine_StaticWorldRegistry
     private static void Clear(bool clearNativeState)
     {
         ReleaseAllStandaloneProxies();
+        ZonedBatches.Clear();
         HandlesByRecord.Clear();
         RecordsByMultiMeshId.Clear();
         LayerOfRecord.Clear();
@@ -1228,7 +1311,8 @@ public static class Engine_StaticWorldRegistry
                 h.MultiMeshSlot < mesh.InstanceCount)
             {
                 var proxyKey = new MultiMeshProxyKey(recordHash, batched.GetInstanceId(), h.MultiMeshSlot);
-                bool wantsStandalone = !hidden && (lit || !look.HasDefaultShaderAppearance) && mesh.Mesh is not null;
+                bool wantsStandalone = !hidden && mesh.Mesh is not null &&
+                    (lit || !look.HasDefaultShaderAppearance || Engine_LightZones.StandsApart(batched, recordHash));
                 if (wantsStandalone)
                 {
                     MeshInstance3D? proxy = AcquireOrUpdateStandaloneProxy(
@@ -1304,7 +1388,7 @@ public static class Engine_StaticWorldRegistry
             proxy.Mesh = batchMesh;
         }
 
-        proxy.Layers = batched.Layers;
+        Engine_LightZones.ZoneAlone(batched, key.RecordHash, proxy);
         proxy.CastShadow = Engine_PropShadow.HasShadowTwin(batched.Multimesh)
             ? GeometryInstance3D.ShadowCastingSetting.On
             : batched.CastShadow;
@@ -1315,6 +1399,7 @@ public static class Engine_StaticWorldRegistry
         proxy.VisibilityRangeBeginMargin = batched.VisibilityRangeBeginMargin;
         proxy.VisibilityRangeEndMargin = batched.VisibilityRangeEndMargin;
         proxy.VisibilityRangeFadeMode = batched.VisibilityRangeFadeMode;
+        Engine_PropFade.CopyBand(batched, proxy);
         Transform3D desiredTransform = batched.Transform * localTarget;
         if (!proxy.Transform.IsEqualApprox(desiredTransform))
         {
@@ -1333,9 +1418,9 @@ public static class Engine_StaticWorldRegistry
     }
 
     /// <summary>
-    /// Called by <see cref="Engine_PropStreamer"/> right after assigning <c>MultiMesh.Mesh</c> so
-    /// static records whose highlight or shader-appearance events arrived before streaming finished
-    /// materialize their standalone swap proxies immediately.
+    /// Called by <see cref="Engine_PropStreamer"/> right after assigning <c>MultiMesh.Mesh</c>, and once
+    /// the batch has its draw range and shadow, so static records whose highlight, shader-appearance or
+    /// zone events arrived before streaming finished materialize their standalone swap proxies immediately.
     /// </summary>
     public static void OnMultiMeshLoaded(MultiMeshInstance3D batched)
     {
@@ -1352,7 +1437,8 @@ public static class Engine_StaticWorldRegistry
         for (int i = 0; i < records.Count; i++)
         {
             uint rec = records[i];
-            if (ActiveHighlights.ContainsKey(rec) || ActiveAppearances.ContainsKey(rec))
+            if (ActiveHighlights.ContainsKey(rec) || ActiveAppearances.ContainsKey(rec) ||
+                Engine_LightZones.StandsIndoors(batched, rec))
             {
                 SyncRecordAppearanceAndHighlight(rec);
             }
@@ -1405,6 +1491,25 @@ public static class Engine_StaticWorldRegistry
     /// </summary>
     public static void RestoreAllForPark()
     {
+        // A prop drawn apart left its slot empty, and coming back it may be drawn by its batch.
+        foreach (MultiMeshProxyKey key in ActiveStandaloneProxies.Keys)
+        {
+            if (!HandlesByRecord.TryGetValue(key.RecordHash, out List<StaticPropHandle>? apart))
+            {
+                continue;
+            }
+
+            foreach (StaticPropHandle h in apart)
+            {
+                if (h.MultiMeshSlot == key.MultiMeshSlot && h.Node is MultiMeshInstance3D batched &&
+                    GodotObject.IsInstanceValid(batched) && batched.GetInstanceId() == key.BatchInstanceId &&
+                    batched.Multimesh is { } mesh && h.MultiMeshSlot < mesh.InstanceCount)
+                {
+                    Engine_PropShadow.SetInstanceTransform(mesh, h.MultiMeshSlot, h.Standing);
+                }
+            }
+        }
+
         ReleaseAllStandaloneProxies();
 
         foreach (uint hiddenRec in CurrentlyHiddenSet)
@@ -1541,6 +1646,7 @@ public static class Engine_StaticWorldRegistry
         }
 
         bool hasExplicitScale = ActiveScales.TryGetValue(recordHash, out float explicitScale);
+        bool standsApart = false;
         for (int i = 0; i < list.Count; i++)
         {
             StaticPropHandle h = list[i];
@@ -1586,6 +1692,10 @@ public static class Engine_StaticWorldRegistry
                             new Transform3D(new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero), h.Standing.Origin));
                     }
                 }
+                else if (Engine_LightZones.StandsApart(batched, recordHash))
+                {
+                    standsApart = true;
+                }
                 else if (!ActiveStandaloneProxies.ContainsKey(proxyKey) && !Engine_CullingAudit.FreezeFreeCamActive)
                 {
                     Transform3D restored = hasExplicitScale
@@ -1602,13 +1712,23 @@ public static class Engine_StaticWorldRegistry
                 }
             }
         }
+
+        if (standsApart)
+        {
+            SyncRecordAppearanceAndHighlight(recordHash);
+        }
     }
 
-    private static bool IsPlacementDrawn(Node3D node, int multiMeshSlot)
+    private static bool IsPlacementDrawn(Node3D node, int multiMeshSlot, uint recordHash = 0u)
     {
         if (multiMeshSlot < 0)
         {
             return node.Visible;
+        }
+
+        if (ActiveStandaloneProxies.ContainsKey(new MultiMeshProxyKey(recordHash, node.GetInstanceId(), multiMeshSlot)))
+        {
+            return true;
         }
 
         if (node is not MultiMeshInstance3D batched || batched.Multimesh is not { } mesh ||
@@ -1633,7 +1753,7 @@ public static class Engine_StaticWorldRegistry
         uint recordHash,
         IReadOnlyList<(string ModelKey, Vector3 Origin)>? drawnPlaces)
     {
-        bool drawn = IsPlacementDrawn(node, multiMeshSlot);
+        bool drawn = IsPlacementDrawn(node, multiMeshSlot, recordHash);
         Vector3 at = multiMeshSlot < 0
             ? node.GlobalTransform.Origin
             : (node.GlobalTransform * standing).Origin;

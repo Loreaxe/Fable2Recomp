@@ -129,7 +129,7 @@ public sealed class P4CullingCoopFreezeAndClassicParityTests
 
         AssertThat(auditSrc.Contains("Engine_LightZones.IndoorMask", StringComparison.Ordinal)).IsTrue();
         AssertThat(shadowReachSrc.Contains("FreezeFreeCamActive", StringComparison.Ordinal)).IsTrue();
-        AssertThat(shadowReachSrc.Contains("Engine_LightZones.IndoorMask", StringComparison.Ordinal)).IsTrue();
+        AssertThat(shadowReachSrc.Contains("Engine_LightZones.IsIndoorInstance", StringComparison.Ordinal)).IsTrue();
         AssertThat(shadowSkelSrc.Contains("FreezeFreeCamActive", StringComparison.Ordinal)).IsTrue();
         AssertThat(waterSrc.Contains("GetFrustum(", StringComparison.Ordinal)).IsFalse();
         AssertThat(waterSrc.Contains("TryGetViewPlanes(", StringComparison.Ordinal)).IsTrue();

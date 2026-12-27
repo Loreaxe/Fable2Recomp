@@ -362,7 +362,7 @@ public static class Engine_FxEffectJson
 			foreach (FxVisual v in s.Visuals)
 			{
 				w.WriteStartObject();
-				WriteFields(w, v, visualDefaults, null);
+				WriteFields(w, v, visualDefaults, Engine_FxBank.Borrows(s, v) ? BorrowedFields : null);
 				w.WriteEndObject();
 			}
 
@@ -501,6 +501,13 @@ public static class Engine_FxEffectJson
 		(float[][] x, float[][] y) => x.Length == y.Length && x.Zip(y).All(p => SameValue(p.First, p.Second)),
 		(float x, float y) => BitConverter.SingleToInt32Bits(x) == BitConverter.SingleToInt32Bits(y),
 		_ => Equals(a, b),
+	};
+
+	/// <summary>What a visual on loan of its system's first texture leaves out; reading the file lends it again.</summary>
+	private static readonly HashSet<string> BorrowedFields = new(StringComparer.Ordinal)
+	{
+		nameof(FxVisual.HasTexture), nameof(FxVisual.Texture), nameof(FxVisual.TexCols), nameof(FxVisual.TexRows),
+		nameof(FxVisual.RandomFrame), nameof(FxVisual.FrameSpeed),
 	};
 
 	private static readonly Dictionary<Type, FieldInfo[]> PlainFieldCache = new();
@@ -912,6 +919,8 @@ public static class Engine_FxEffectJson
 				ReadFields(v, where, visual, null, System.Array.Empty<string>(), issues);
 				s.Visuals.Add(visual);
 			}
+
+			Engine_FxBank.LendOpeningTexture(s);
 		}
 
 		return s;

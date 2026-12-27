@@ -276,6 +276,135 @@ public class FxBankWriterTests
 		}
 	}
 
+	/// <summary>
+	/// A first key without a texture is drawn with the system's first texture, in its own alpha and blend (#210):
+	/// Fable 3's dark clouds fade in from such a key.
+	/// </summary>
+	[TestCase]
+	public void AFirstKeyWithoutATextureIsDrawnWithTheFirstTexture()
+	{
+		var effect = ModEffect("my_mod_glow");
+		FxVisual bare = effect.Systems[0].Visuals[0];
+		(bare.HasTexture, bare.Texture, bare.SrcBlend, bare.DstBlend) = (false, string.Empty, 4, 5);
+		(bare.HasAlpha, bare.Alpha) = (true, 0f);
+		var source = new Engine_FxModEffects.Source("mod_one", "fx/effects/glow.json", effect);
+		Engine_FxBankWriter.Composed? composed = Engine_FxBankWriter.Compose(EmptyBank(), new[] { source }, out string error);
+		AssertThat(composed).OverrideFailureMessage(Msg(error)).IsNotNull();
+
+		FxBank guest = Reparse(composed!.Bytes);
+		FxEffect written = guest.FindByHash(FxBank.Fnv1Lower("my_mod_glow"))!;
+		FxSystemDef system = guest.Systems[written.Parts.First(part => part.System >= 0).System];
+		AssertThat(system.Visuals.Count).IsEqual(2);
+		(FxVisual first, FxVisual next) = (system.Visuals[0], system.Visuals[1]);
+		AssertThat(first.Texture).IsNotEmpty();
+		AssertThat(first.Texture).IsEqual(next.Texture);
+		AssertThat((first.TexCols, first.TexRows)).IsEqual((next.TexCols, next.TexRows));
+		AssertThat(first.RandomFrame).IsEqual(next.RandomFrame);
+		AssertThat((first.DelayFrames, first.Alpha)).IsEqual((0, 0f));
+		AssertThat((first.SrcBlend, first.DstBlend)).IsEqual((4, 5));
+		AssertThat(next.SrcBlend).IsEqual(2);
+	}
+
+	/// <summary>A bank with one system of <paramref name="mode"/>: a first key without a texture, then one per name.</summary>
+	private static byte[] BareFirstKeyBank(uint mode, params string[] textures)
+	{
+		var effect = ModEffect("my_mod_glow");
+		FxSystemDef system = effect.Systems[0];
+		(FxVisual bare, FxVisual next) = (system.Visuals[0], system.Visuals[1]);
+		system.Mode = mode;
+		(bare.HasTexture, bare.Texture, bare.SoftDepthContrast, bare.SrcBlend, bare.DstBlend, bare.Alpha) = (false, string.Empty, 0f, 4, 5, 0f);
+		system.Visuals.Remove(next);
+		foreach (string texture in textures)
+		{
+			next.Texture = texture;
+			next.DelayFrames = 15 * system.Visuals.Count;
+			system.Visuals.Add(Engine_FxEffectJson.Copy(new Engine_FxEffectJson.Definition { Name = "one", Systems = { new FxSystemDef { Visuals = { next } } } }).Systems[0].Visuals[0]);
+		}
+
+		var source = new Engine_FxModEffects.Source("mod_one", "fx/effects/glow.json", effect);
+		Engine_FxBankWriter.Composed? composed = Engine_FxBankWriter.Compose(EmptyBank(), new[] { source }, out string error);
+		AssertThat(composed).OverrideFailureMessage(Msg(error)).IsNotNull();
+		return composed!.Bytes;
+	}
+
+	/// <summary>The bank's own system 0 written anew from <paramref name="model"/>, as a mod that states it has it written.</summary>
+	private static XexSystemDef Rewritten(byte[] shipped, FxBank model)
+	{
+		var x = new XexBank();
+		AssertThat(XexBankParser.ParseBank(shipped, x)).IsTrue();
+		var all = new Engine_FxModEffects.Result();
+		all.StatedSystems.Add(model.Systems[0].Id);
+		var again = new XexBank();
+		AssertThat(XexBankParser.ParseBank(Engine_FxBankWriter.Write(shipped, x, model, all), again)).IsTrue();
+		return again.Systems[0];
+	}
+
+	private static string TextureStarts(XexSystemDef s) => string.Join(" ", s.TexList.Select(t => $"{t.Path}@{t.TStartNorm}"));
+
+	/// <summary>
+	/// A first key without a texture is written once and without one. Stated, a ribbon system's borrowed texture
+	/// would be an entry of its own beside the same one at a later start, and the guest holds four.
+	/// </summary>
+	[TestCase(1u)]
+	[TestCase(2u)]
+	public void AFirstKeyWithoutATextureIsWrittenAsTheGameHasIt(uint mode)
+	{
+		byte[] shipped = BareFirstKeyBank(mode, "a.tex", "b.tex", "c.tex", "d.tex");
+		var x = new XexBank();
+		AssertThat(XexBankParser.ParseBank(shipped, x)).IsTrue();
+		AssertThat(x.Systems[0].TexList.Count).IsEqual(4);
+
+		FxBank bank = Reparse(shipped);
+		AssertThat(bank.Systems[0].Visuals.Count).IsEqual(5);
+		AssertThat(bank.Systems[0].Visuals[0].BorrowedTexture).IsTrue();
+		XexSystemDef again = Rewritten(shipped, bank);
+		AssertThat(again.Children.Count).IsEqual(5);
+		AssertThat(again.Children[0].Material.Has(XexTag.DiffuseTexture)).IsFalse();
+		AssertThat(again.Children[0].Material.Alpha).IsEqual(0f);
+		AssertThat(TextureStarts(again)).IsEqual(TextureStarts(x.Systems[0]));
+
+		// An effect saved before such keys were read holds none of them: the game's own stays.
+		bank.Systems[0].Visuals.RemoveAt(0);
+		again = Rewritten(shipped, bank);
+		AssertThat(again.Children.Count).IsEqual(5);
+		AssertThat(TextureStarts(again)).IsEqual(TextureStarts(x.Systems[0]));
+	}
+
+	/// <summary>
+	/// The file form leaves a borrowed texture out: it follows the first one a mod states, a key given a texture
+	/// of its own keeps it, and what only the texture's tag carries makes the writer state it.
+	/// </summary>
+	[TestCase]
+	public void ABorrowedTextureFollowsTheFirstOneInAModsFile()
+	{
+		byte[] shipped = BareFirstKeyBank(1, "a.tex", "b.tex");
+		FxBank bank = Reparse(shipped);
+		string text = Engine_FxEffectJson.Serialize(Engine_FxEffectJson.Extract(bank, bank.Effects[0]));
+		AssertThat(text.Split("a.tex").Length - 1).IsEqual(1);
+		FxSystemDef changed = Engine_FxEffectJson.Parse(text.Replace("a.tex", "z.tex"), new List<Engine_FxEffectJson.Issue>())[0].Systems[0];
+		AssertThat((changed.Visuals[0].Texture, changed.Visuals[0].TexCols, changed.Visuals[0].BorrowedTexture)).IsEqual(("z.tex", 4, true));
+
+		FxVisual first = bank.Systems[0].Visuals[0];
+		first.SoftDepthContrast = 0.5f;
+		AssertThat(Rewritten(shipped, bank).Segments[0].SoftDepth).IsEqual(0.5f);
+
+		first.Texture = "own.tex";
+		Engine_FxBank.LendOpeningTexture(bank.Systems[0], first);
+		AssertThat((first.Texture, first.BorrowedTexture)).IsEqual(("own.tex", false));
+		AssertThat(Rewritten(shipped, bank).Children[0].Material.TexturePath).IsEqual("own.tex");
+	}
+
+	/// <summary>A mesh system draws no texture, so a key without a mesh stays undrawn and is copied as it was.</summary>
+	[TestCase]
+	public void AMeshSystemsKeysBorrowNoTexture()
+	{
+		var system = new FxSystemDef { Mode = 4 };
+		system.Visuals.Add(new FxVisual());
+		system.Visuals.Add(new FxVisual { HasTexture = true, Texture = "a.tex" });
+		Engine_FxBank.LendOpeningTexture(system);
+		AssertThat((system.Visuals[0].HasTexture, system.Visuals[0].BorrowedTexture)).IsEqual((false, false));
+	}
+
 	[TestCase]
 	public void SecondsForRoundTripsThroughTheLoadersFrameCount()
 	{

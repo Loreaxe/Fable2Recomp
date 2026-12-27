@@ -257,8 +257,8 @@ public static class Engine_PropShadow
 			Multimesh = shadow,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly,
 			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
-			Layers = batch.Layers,
 		};
+		twin.Layers = batch.Layers;
 		Vector3 itemSize = mesh.GetAabb().Size;
 		float longestAxis = System.MathF.Max(itemSize.X, System.MathF.Max(itemSize.Y, itemSize.Z));
 		float batchSpread = batch.HasMeta(Engine_PropStreamer.BatchSpreadMeta)
@@ -275,6 +275,22 @@ public static class Engine_PropShadow
 		++Batches;
 		SurfacesMerged += merged;
 		Hand(batch, twin, toTwin: _enabled);
+	}
+
+	/// <summary>
+	/// Puts the twin in its batch's layers after they changed: the zone of a batch may be known only
+	/// after its mesh came, and a twin left outdoors is not among an indoor lamp's casters.
+	/// </summary>
+	public static void FollowLayers(MultiMeshInstance3D batch)
+	{
+		if (batch.GetNodeOrNull<MultiMeshInstance3D>(NodeName) is not { } twin || twin.Layers == batch.Layers)
+		{
+			return;
+		}
+
+		twin.Layers = batch.Layers;
+		Engine_StaticHiZCuller.NotifyLayersChanged(twin, twin.Layers);
+		Engine_StaticHiZCuller.MarkInterior(twin, Refii.Lighting.Engine_LightZones.IsIndoorInstance(twin));
 	}
 
 	private static void ApplyTwinNativeShadowRange(

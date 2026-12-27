@@ -38,6 +38,7 @@ public sealed class GameRegionPark
 		public Engine_StaticHiZCuller.ParkedEntries? HiZEntries { get; init; }
 		public object? RuntimeLights { get; init; }
 		public object? LampHosts { get; init; }
+		public object? LightZones { get; init; }
 		public Engine_BuildingVolumes.Entry[]? BuildingVolumes { get; init; }
 		public object? ClassicRoofs { get; init; }
 		public List<Engine_ClassicMist.Volume>? MistVolumes { get; init; }

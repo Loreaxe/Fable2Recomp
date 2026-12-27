@@ -465,6 +465,13 @@ public sealed class FxVisual
 
     public bool HasTexture;
 
+    /// <summary>
+    /// The texture (with its sheet and frame speed) is not this key's own but the system's first one, which a key
+    /// before the first textured one is drawn with (<see cref="Engine_FxBank.LendOpeningTexture"/>). A property,
+    /// so no file states it: the key is written without a texture, as the game's own bank has it.
+    /// </summary>
+    public bool BorrowedTexture { get; set; }
+
     public bool HasMesh;
     internal uint MeshHash;
     public string MeshPath = string.Empty;
@@ -912,12 +919,11 @@ public static class Engine_FxBank
 
             for (int i = 0; i < xs.Segments.Count; i++)
             {
-                FxVisual v = VisualFromSegment(xs, i);
-                if (v.HasTexture || v.HasMesh)
-                {
-                    sys.Visuals.Add(v);
-                }
+                sys.Visuals.Add(VisualFromSegment(xs, i));
             }
+
+            LendOpeningTexture(sys);
+            sys.Visuals.RemoveAll(v => !v.HasTexture && !v.HasMesh);
 
             sysToIdx[xs.Id] = outBank.Systems.Count;
             outBank.Systems.Add(sys);
@@ -1111,6 +1117,64 @@ public static class Engine_FxBank
 
         return o;
     }
+
+    /// <summary>
+    /// Gives the keys before a system's first textured one that texture. The guest keeps a system's textures apart
+    /// from its keys (at most four, with start times), and its pixel shader begins with the first of them whatever
+    /// the time, so such a key is drawn too: most clouds fade in from one (Fable 3 TU3: keys sub_831C9180, textures
+    /// sub_82D4C620 and sub_82C881C8, every key's colour and alpha uploaded by sub_82C88998). Run again after an
+    /// edit, the keys follow the first texture; <paramref name="edited"/>, given a texture of its own, keeps it.
+    /// A mesh system (mode 4) draws no texture.
+    /// </summary>
+    public static void LendOpeningTexture(FxSystemDef system, FxVisual? edited = null)
+    {
+        if (system.Mode is not (1 or 2 or 3))
+        {
+            return;
+        }
+
+        if (edited is { BorrowedTexture: true } && !Borrows(system, edited))
+        {
+            edited.BorrowedTexture = false;
+        }
+
+        if (OpeningVisual(system) is not { } opening)
+        {
+            return;
+        }
+
+        foreach (FxVisual v in system.Visuals)
+        {
+            if (ReferenceEquals(v, opening))
+            {
+                return;
+            }
+
+            if (v.HasMesh)
+            {
+                continue;
+            }
+
+            v.BorrowedTexture = true;
+            v.HasTexture = true;
+            v.Texture = opening.Texture;
+            v.TexCols = opening.TexCols;
+            v.TexRows = opening.TexRows;
+            v.RandomFrame = opening.RandomFrame;
+            v.FrameSpeed = opening.FrameSpeed;
+        }
+    }
+
+    /// <summary>Whether a visual still shows exactly the system's first texture on loan, so that no file need state it.</summary>
+    public static bool Borrows(FxSystemDef system, FxVisual v) =>
+        v.BorrowedTexture && system.Mode is (1 or 2 or 3) && OpeningVisual(system) is { } opening &&
+        system.Visuals.IndexOf(v) < system.Visuals.IndexOf(opening) &&
+        v.Texture == opening.Texture && v.TexCols == opening.TexCols && v.TexRows == opening.TexRows &&
+        v.RandomFrame == opening.RandomFrame && v.FrameSpeed == opening.FrameSpeed;
+
+    /// <summary>The first visual with a texture of its own; null when the system has none.</summary>
+    private static FxVisual? OpeningVisual(FxSystemDef system) =>
+        system.Visuals.Find(v => !v.BorrowedTexture && v.Texture.Length != 0);
 
     private static FxVisual VisualFromSegment(Xex.XexSystemDef sys, int i)
     {

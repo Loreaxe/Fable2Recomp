@@ -161,6 +161,22 @@ public static class Engine_PropFade
 		}
 	}
 
+	/// <summary>
+	/// Gives <paramref name="to"/>, drawn in place of one copy of <paramref name="from"/>, that copy's
+	/// band, or none if it has none. Not the arrival: nothing would raise it again.
+	/// </summary>
+	public static void CopyBand(GeometryInstance3D from, GeometryInstance3D to)
+	{
+		if (States.TryGetValue(from, out Held? held) && held.Banded)
+		{
+			StateBand(to, held.FadeIn, held.FadeOut, held.Centre);
+		}
+		else if (States.TryGetValue(to, out Held? old) && old.Banded)
+		{
+			StateBand(to, Vector4.Zero, Vector4.Zero, Vector3.Zero);
+		}
+	}
+
 	private readonly record struct Arrival(GeometryInstance3D Node, GeometryInstance3D? Caster, long Since);
 
 	private static readonly List<Arrival> Arrivals = new();

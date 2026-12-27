@@ -350,7 +350,7 @@ public static class Engine_StaticHiZCuller
 
         float maxExtent = MathF.Max(worldAabb.Size.X, MathF.Max(worldAabb.Size.Y, worldAabb.Size.Z));
         string lower = (modelPath ?? string.Empty).Replace('\\', '/').ToLowerInvariant();
-        bool isInterior = ((node.Layers & Refii.Lighting.Engine_LightZones.IndoorMask) != 0u) ||
+        bool isInterior = Refii.Lighting.Engine_LightZones.IsIndoorInstance(node) ||
             Engine_PropStreamer.IsInteriorMeshPath(lower) ||
             node.Name.ToString().Contains("interior", StringComparison.OrdinalIgnoreCase);
         bool isBuilding = lower.Length > 0 &&

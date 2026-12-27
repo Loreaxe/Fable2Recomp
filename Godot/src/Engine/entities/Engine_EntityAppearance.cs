@@ -521,9 +521,10 @@ public static class Engine_EntityAppearance
     }
 
     /// <summary>
-    /// The overlay for a combination. The depth writer draws ahead of every other transparent
-    /// surface (render priority -128), so the faded body's own surfaces then pass only where they
-    /// are nearest; the mask alone draws with the rest.
+    /// The overlay for a combination. The depth writer draws after every cutout and ahead of the rest of the
+    /// transparent pass (<see cref="Refii.Models.Engine_MdlMaterial.KeptDepthRenderPriority"/>), so the faded body's
+    /// own solid surfaces then pass only where they are nearest, and the cutouts behind it keep their colour (#198).
+    /// The body's own cutouts come before it and blend layer over layer. The mask alone draws with the rest.
     /// </summary>
     private static Shader? OverlayShader(int overlay)
     {
@@ -558,7 +559,7 @@ public static class Engine_EntityAppearance
         return OverlayMaterials[overlay] ??= new ShaderMaterial
         {
             Shader = OverlayShader(overlay),
-            RenderPriority = (overlay & OverlayDepth) != 0 ? (int)Material.RenderPriorityMin : 0,
+            RenderPriority = (overlay & OverlayDepth) != 0 ? Refii.Models.Engine_MdlMaterial.KeptDepthRenderPriority : 0,
         };
     }
 

@@ -66,6 +66,9 @@ One effect per file, `fx/effects/<name>.json` (or `{ "effects": [ ... ] }` for s
   at its default. Unknown keys are warnings (ignored).
 - **Hashes are text**: `entityId`, `haloTextureHash` and a system's `id` are `"0x…"` (a number is
   read too).
+- **A first key without a texture** is drawn with the system's first texture, in its own alpha,
+  colour, size and blend: most smoke fades in from such a key. Leave its `texture` out and it
+  follows the first one stated; state one and it is its own.
 - **Entity types** (`typeId`): 0 standard emitter, 3 orbital, 4 attractor, 5 spline, 6 root,
   7 point light, 8 spot light, 9 spline emitter.
 - **Parameters**: `params.<name>` is a timeline `[[seconds, value], …]` — `rate`, `rateSpread`,

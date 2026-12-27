@@ -722,6 +722,7 @@ public partial class FxLabEffectEditor : ScrollContainer
 
 				v.HasTexture = v.Texture.Length != 0;
 				v.HasMesh = v.MeshPath.Length != 0;
+				Engine_FxBank.LendOpeningTexture(system, v);
 			});
 		}
 	}
@@ -740,6 +741,7 @@ public partial class FxLabEffectEditor : ScrollContainer
 			field.SetValue(copy, value is float[] array ? array.Clone() : value);
 		}
 
+		copy.BorrowedTexture = system.Visuals[_visual].BorrowedTexture;
 		system.Visuals.Insert(_visual + 1, copy);
 		_visual++;
 		FillSystem();
@@ -754,6 +756,7 @@ public partial class FxLabEffectEditor : ScrollContainer
 		}
 
 		system.Visuals.RemoveAt(_visual);
+		Engine_FxBank.LendOpeningTexture(system);
 		_visual = Math.Max(0, _visual - 1);
 		FillSystem();
 		Changed();

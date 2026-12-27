@@ -1861,6 +1861,7 @@ public partial class GameEntities : Node3D
                     {
                         rec.EntityLayers = layers;
                         node.Layers = layers;
+                        Refii.Physics.Engine_ClothBody.FollowLayers(node);
                         Refii.Entities.Engine_ShadowProxy.Sync(node);
                     }
 

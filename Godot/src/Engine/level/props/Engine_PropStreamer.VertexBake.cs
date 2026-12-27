@@ -756,6 +756,10 @@ public partial class Engine_PropStreamer
                     {
                         Refii.Entities.Engine_ShadowProxy.Sync(portalMesh);
                     }
+                    else if (instance is MultiMeshInstance3D portalBatch)
+                    {
+                        Engine_PropShadow.FollowLayers(portalBatch);
+                    }
                 }
             }
 
@@ -793,6 +797,12 @@ public partial class Engine_PropStreamer
             }
             _stepLightMs = Ms(t4);
             Refii.Lighting.Engine_GiRefresh.StaticGeometryArrived(instance);
+
+            // The props drawn apart from the batch take the draw range and the shadow it has only now.
+            if (instance is MultiMeshInstance3D settledBatch)
+            {
+                Refii.Entities.Engine_StaticWorldRegistry.OnMultiMeshLoaded(settledBatch);
+            }
 
             // It stood this frame, wherever the eye is: a copy delivered inside its radius has no
             // edge to cross, so it dithers in from now. After the hand-off, so its caster goes too.

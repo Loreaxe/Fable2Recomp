@@ -1911,4 +1911,464 @@ public class LightZonesAndPlacementsTests
             Engine_LevelFx.ClearCaches();
         }
     }
+
+    private const uint Tavern = 0x67059B4Fu;
+
+    /// <summary>Runs <paramref name="body"/> in the modern renderer in a level with a sky, and leaves no zone behind.</summary>
+    private static void InATown(Action body)
+    {
+        System.Environment.SetEnvironmentVariable("REFII_LIGHTING_MODEL", "modern");
+        bool interior = Engine_LightingFrame.CurrentInterior;
+        Engine_LightingFrame.CurrentInterior = false;
+        Engine_LightZones.Clear();
+        Engine_ClassicZones.Clear();
+        try
+        {
+            body();
+        }
+        finally
+        {
+            Engine_LightZones.Clear();
+            Engine_ClassicZones.Clear();
+            Engine_LightingFrame.CurrentInterior = interior;
+            System.Environment.SetEnvironmentVariable("REFII_LIGHTING_MODEL", null);
+        }
+    }
+
+    private static MultiMeshInstance3D Batch(int props, string? model = null, uint layers = 1u)
+    {
+        var batch = new MultiMeshInstance3D
+        {
+            Layers = layers,
+            Multimesh = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                InstanceCount = props,
+                Mesh = new BoxMesh(),
+            },
+        };
+        if (model is not null)
+        {
+            batch.SetMeta(Engine_PropStreamer.ModelPathMeta, model);
+        }
+
+        return batch;
+    }
+
+    private static float Stated(GeometryInstance3D node) =>
+        Engine_InstanceParams.Get(node, Engine_LevelBakedLighting.Param_surface_indoor).AsSingle();
+
+    /// <summary>
+    /// A batch is one draw in one zone: the street's while any of its props stands there, with those
+    /// indoors drawn apart, and the building's once all of them stand in it.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ABatchIsInTheStreetUntilAllItsPropsStandIndoors() => InATown(() =>
+    {
+        MultiMeshInstance3D batch = Batch(props: 2);
+        try
+        {
+            uint[] records = { 0x11u, 0x12u };
+            AssertThat(Engine_LightZones.ApplyBatchZone(batch, records, 0x11u, 0u, Tavern)).IsTrue();
+            AssertThat(batch.Layers).IsEqual(1u);
+            AssertThat(Engine_LightZones.IsIndoorInstance(batch)).IsFalse();
+            AssertThat(Engine_LightZones.StandsApart(batch, 0x11u)).IsTrue();
+            AssertThat(Engine_LightZones.StandsApart(batch, 0x12u)).IsFalse();
+            AssertThat(Engine_LightZones.ApplyBatchZone(batch, records, 0x11u, 0u, Tavern)).IsFalse();
+
+            AssertThat(Engine_LightZones.ApplyBatchZone(batch, records, 0x12u, 0u, Tavern)).IsTrue();
+            AssertThat(batch.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Stated(batch)).IsEqual(1.0f);
+            AssertThat(Engine_LightZones.StandsApart(batch, 0x11u)).IsFalse();
+        }
+        finally
+        {
+            batch.Free();
+        }
+    });
+
+    /// <summary>A window keeps the street's layer bit beside the indoor one, and is an indoor draw alone or batched.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ABatchOfWindowsIsLitAsASingleWindow() => InATown(() =>
+    {
+        const string model = "Art/Environment/Regions/Bowerstone/BS_Window_01.mdl";
+        AssertThat(Engine_GlassQuality.IsWindowPortalPath(model)).IsTrue();
+        uint layers = Engine_LightZones.ZonedWindowPortal(1u);
+        MultiMeshInstance3D batch = Batch(props: 2, model, layers);
+        var single = new MeshInstance3D { Layers = layers };
+        try
+        {
+            Engine_LightZones.ApplyBatchZone(batch, new uint[] { 0x11u, 0x12u }, 0x11u, 0u, Tavern);
+            AssertThat(batch.Layers).IsEqual(layers);
+            AssertThat(Engine_LightZones.IsIndoorInstance(single)).IsTrue();
+            AssertThat(Engine_LightZones.IsIndoorInstance(batch)).IsTrue();
+            AssertThat(Engine_LightZones.StandsApart(batch, 0x11u)).IsFalse();
+        }
+        finally
+        {
+            batch.Free();
+            single.Free();
+        }
+    });
+
+    /// <summary>The cast-only twin of a batch goes where the batch goes, so the lamp that lights a prop also casts its shadow.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TheShadowOfABatchFollowsItsLayers() => InATown(() =>
+    {
+        MultiMeshInstance3D batch = Batch(props: 2);
+        var twin = new MultiMeshInstance3D { Name = Engine_PropShadow.NodeName, Layers = batch.Layers };
+        batch.AddChild(twin);
+        try
+        {
+            uint[] records = { 0x11u, 0x12u };
+            Engine_LightZones.ApplyBatchZone(batch, records, 0x11u, 0u, Tavern);
+            AssertThat(twin.Layers).IsEqual(1u);
+            AssertThat(Engine_LightZones.IsIndoorInstance(twin)).IsFalse();
+
+            Engine_LightZones.ApplyBatchZone(batch, records, 0x12u, 0u, Tavern);
+            AssertThat(twin.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Engine_LightZones.IsIndoorInstance(twin)).IsTrue();
+        }
+        finally
+        {
+            batch.Free();
+        }
+    });
+
+    private static Refii.Host.HostBridge.StaticWorldEvent ZoneEvent(uint record, uint zone) => new()
+    {
+        Kind = (byte)Refii.Host.HostBridge.StaticWorldEventKind.StaticZoneResolved,
+        RecordHash = record,
+        Param0 = zone,
+        Param1 = zone,
+    };
+
+    private static MeshInstance3D? Alone(Node3D root, uint record)
+    {
+        foreach (Node child in root.GetChildren())
+        {
+            if (child is MeshInstance3D alone && !alone.IsQueuedForDeletion() && alone.Name.ToString().StartsWith($"StaticSwap_{record:X8}", StringComparison.Ordinal))
+            {
+                return alone;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The props of a batch in and out of a building: the one indoors is drawn apart with the
+    /// building's lamps, and the one in the street, in the batch or highlighted out of it, never
+    /// takes them.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void APropIndoorsIsDrawnApartFromItsBatchInTheStreet() => InATown(() =>
+    {
+        const uint inside = 0x30030011u, outside = 0x30030012u;
+        Refii.Entities.Engine_StaticWorldRegistry.BeginRegion("mixed_batch_test");
+        var root = new Node3D();
+        MultiMeshInstance3D batch = Batch(props: 2);
+        root.AddChild(batch);
+        Engine_PropShadow.RecordBuilt(batch.Multimesh, new[] { Transform3D.Identity, Transform3D.Identity });
+        bool Drawn(int slot) => Engine_PropShadow.StatedTransforms(batch.Multimesh)![slot].Basis.X.LengthSquared() > 0.5f;
+        void Tell(params Refii.Host.HostBridge.StaticWorldEvent[] events) =>
+            Refii.Entities.Engine_StaticWorldRegistry.ApplyEvents(events);
+        try
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.RegisterStaticBatch(batch, new long[] { inside, outside });
+            uint one = FloatBits(1f);
+            Tell(ZoneEvent(inside, Tavern), new Refii.Host.HostBridge.StaticWorldEvent
+            {
+                Kind = (byte)Refii.Host.HostBridge.StaticWorldEventKind.StaticAppearanceChanged,
+                Flags = 1,
+                RecordHash = outside,
+                Param0 = 0xFF8800FFu,
+                Param1 = one,
+                Param2 = one,
+                Param3 = one,
+                Param4 = 0xFFFFFFFFu,
+            });
+
+            AssertThat(batch.Layers).IsEqual(1u);
+            MeshInstance3D? apart = Alone(root, inside);
+            AssertThat(apart).IsNotNull();
+            AssertThat(apart!.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Stated(apart)).IsEqual(1.0f);
+            AssertThat(Drawn(0)).IsFalse();
+            MeshInstance3D? highlighted = Alone(root, outside);
+            AssertThat(highlighted).IsNotNull();
+            AssertThat(highlighted!.Layers).IsEqual(1u);
+            AssertThat(Stated(highlighted)).IsEqual(0.0f);
+
+            // Destroyed and restored, it is drawn apart again, not by the batch.
+            var dead = new Refii.Host.HostBridge.StaticWorldEvent
+            {
+                Kind = (byte)Refii.Host.HostBridge.StaticWorldEventKind.DeadEntityChanged,
+                Flags = 1,
+                RecordHash = inside,
+            };
+            Tell(dead);
+            AssertThat(Alone(root, inside)).IsNull();
+            AssertThat(Drawn(0)).IsFalse();
+            dead.Flags = 0;
+            Tell(dead);
+            AssertThat(Alone(root, inside)?.Layers ?? 0u).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Drawn(0)).IsFalse();
+        }
+        finally
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.Clear();
+            Engine_PropShadow.Forget();
+            root.Free();
+        }
+    });
+
+    /// <summary>A batch wholly indoors draws all of its props itself, also after one stood apart; and a parked region keeps no empty place.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ABatchTakesItsPropsBackIndoorsAndForParking() => InATown(() =>
+    {
+        const uint first = 0x30060011u, second = 0x30060012u;
+        var root = new Node3D();
+        MultiMeshInstance3D batch = Batch(props: 2);
+        root.AddChild(batch);
+        Engine_PropShadow.RecordBuilt(batch.Multimesh, new[] { Transform3D.Identity, Transform3D.Identity });
+        bool Drawn(int slot) => Engine_PropShadow.StatedTransforms(batch.Multimesh)![slot].Basis.X.LengthSquared() > 0.5f;
+        try
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.BeginRegion("batch_indoors_test");
+            Refii.Entities.Engine_StaticWorldRegistry.RegisterStaticBatch(batch, new long[] { first, second });
+            Refii.Entities.Engine_StaticWorldRegistry.ApplyEvents(new[] { ZoneEvent(first, Tavern) });
+            AssertThat(Alone(root, first)).IsNotNull();
+            AssertThat(Drawn(0)).IsFalse();
+
+            Refii.Entities.Engine_StaticWorldRegistry.RestoreAllForPark();
+            AssertThat(Drawn(0)).IsTrue();
+
+            Refii.Entities.Engine_StaticWorldRegistry.BeginRegion("batch_indoors_test");
+            Refii.Entities.Engine_StaticWorldRegistry.RegisterStaticBatch(batch, new long[] { first, second });
+            Refii.Entities.Engine_StaticWorldRegistry.ApplyEvents(new[] { ZoneEvent(first, Tavern) });
+            Refii.Entities.Engine_StaticWorldRegistry.ApplyEvents(new[] { ZoneEvent(second, Tavern) });
+            AssertThat(batch.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Alone(root, first)).IsNull();
+            AssertThat(Drawn(0) && Drawn(1)).IsTrue();
+        }
+        finally
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.Clear();
+            Engine_PropShadow.Forget();
+            root.Free();
+        }
+    });
+
+    private static System.Reflection.FieldInfo ZoneFrame => typeof(Engine_LightZones)
+        .GetField("_frame", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+
+    /// <summary>Frames the zones have counted: as after a stay in the title, or in a level.</summary>
+    private static void PassZoneFrames(long frames) => ZoneFrame.SetValue(null, (long)ZoneFrame.GetValue(null)! + frames);
+
+    /// <summary>Runs the zones for <paramref name="frames"/> guest frames.</summary>
+    private static void PumpZones(int frames)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            Engine_GuestFrame.Publish(Engine_GuestFrame.Frame + 1u);
+            Engine_LightZones.Pump();
+        }
+    }
+
+    private static void WithLamps(int count, Action<OmniLight3D[]> body) => InATown(() =>
+    {
+        var lamps = new OmniLight3D[count];
+        for (int i = 0; i < count; i++)
+        {
+            lamps[i] = new OmniLight3D();
+        }
+
+        try
+        {
+            body(lamps);
+        }
+        finally
+        {
+            Engine_LightZones.Clear();
+            foreach (OmniLight3D lamp in lamps)
+            {
+                lamp.Free();
+            }
+        }
+    });
+
+    /// <summary>
+    /// A lamp waits for its building from when it was built. Counted from the start of the game, a level
+    /// loaded after a stay in the title took the first answer, the street, for the last.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ALampWaitsForItsBuildingHoweverLongTheTitleStood() => WithLamps(1, lamps =>
+    {
+        const uint host = 0x30040001u;
+        PassZoneFrames(5000);
+        Engine_LightZones.AddLight(lamps[0], host);
+        Engine_ClassicZones.NoteStaticZone(host, 0u, Engine_ClassicZones.Outdoors, Engine_ClassicZones.Outdoors);
+        PumpZones(2);
+        AssertThat(lamps[0].LightCullMask).IsEqual(Engine_LightZones.OutdoorCullMask);
+
+        Engine_ClassicZones.NoteStaticZone(host, 0u, Tavern, Tavern);
+        PumpZones(121);
+        AssertThat(lamps[0].LightCullMask).IsEqual(Engine_LightZones.IndoorCullMask);
+    });
+
+    /// <summary>A lamp whose building is stated after the wait still takes its zone, whichever its place in the list.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ALampWhoseBuildingComesLateIsStillZoned() => WithLamps(3, lamps =>
+    {
+        for (uint i = 0; i < lamps.Length; i++)
+        {
+            Engine_LightZones.AddLight(lamps[i], 0x30040010u + i);
+        }
+
+        PumpZones(1);
+        PassZoneFrames(3000);
+        PumpZones(1);
+        for (uint i = 0; i < lamps.Length; i++)
+        {
+            Engine_ClassicZones.NoteStaticZone(0x30040010u + i, 0u, Tavern, Tavern);
+        }
+
+        PumpZones(120);
+        foreach (OmniLight3D lamp in lamps)
+        {
+            AssertThat(lamp.LightCullMask).IsEqual(Engine_LightZones.IndoorCullMask);
+            AssertThat(Engine_LightZones.ZoneOf(lamp)).IsEqual(Tavern);
+        }
+    });
+
+    /// <summary>The guest states a building after the lamp has settled for the street: the lamp reads it at once.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ALampReadsAZoneStatedAfterItSettled() => WithLamps(2, lamps =>
+    {
+        const uint host = 0x30040021u;
+        Engine_LightZones.AddLight(lamps[0], 0x30040020u);
+        Engine_LightZones.AddLight(lamps[1], host);
+        Engine_ClassicZones.NoteStaticZone(host, 0u, Engine_ClassicZones.Outdoors, Engine_ClassicZones.Outdoors);
+        PumpZones(1);
+        PassZoneFrames(3000);
+        PumpZones(1);
+        AssertThat(lamps[1].LightCullMask).IsEqual(Engine_LightZones.OutdoorCullMask);
+
+        Refii.Entities.Engine_StaticWorldRegistry.ApplyEvents(new[] { ZoneEvent(host, Tavern) });
+        PumpZones(1);
+        AssertThat(lamps[1].LightCullMask).IsEqual(Engine_LightZones.IndoorCullMask);
+    });
+
+    /// <summary>A region parked before its lamps and props had their zones goes on asking when it comes back.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void AParkedRegionTakesItsZonesWhenItComesBack() => WithLamps(2, lamps =>
+    {
+        const uint zoned = 0x30040031u, waiting = 0x30040032u, chair = 0x30040033u;
+        var prop = new MeshInstance3D { Layers = 1u };
+        try
+        {
+            Engine_LightZones.AddLight(lamps[0], zoned);
+            Engine_LightZones.AddLight(lamps[1], waiting);
+            Engine_LightZones.AddProp(prop, chair);
+            Engine_ClassicZones.NoteStaticZone(zoned, 0u, Tavern, Tavern);
+            PumpZones(1);
+            AssertThat(Engine_LightZones.ZoneOf(lamps[0])).IsEqual(Tavern);
+
+            object parked = Engine_LightZones.Park();
+            AssertThat(Engine_LightZones.ZoneOf(lamps[0])).IsEqual(0u);
+            PassZoneFrames(9000);
+            Engine_LightZones.RestoreParked(parked);
+            AssertThat(Engine_LightZones.ZoneOf(lamps[0])).IsEqual(Tavern);
+
+            Engine_ClassicZones.NoteStaticZone(waiting, 0u, Tavern, Tavern);
+            Engine_ClassicZones.NoteStaticZone(chair, 0u, Tavern, Tavern);
+            PumpZones(1);
+            AssertThat(lamps[1].LightCullMask).IsEqual(Engine_LightZones.IndoorCullMask);
+            AssertThat(prop.Layers).IsEqual(Engine_LightZones.IndoorMask);
+        }
+        finally
+        {
+            Engine_LightZones.Clear();
+            prop.Free();
+        }
+    });
+
+    /// <summary>
+    /// From a cave into a town: the town's props are registered while the sky still says cave, where no
+    /// zone is applied, and take their zones once it no longer does.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ATownMountedFromACaveZonesItsProps() => InATown(() =>
+    {
+        const uint inside = 0x30050011u, outside = 0x30050012u, chair = 0x30050013u;
+        Refii.Entities.Engine_StaticWorldRegistry.BeginRegion("cave_to_town_test");
+        MultiMeshInstance3D batch = Batch(props: 2);
+        var prop = new MeshInstance3D { Layers = 1u };
+        try
+        {
+            Engine_LightingFrame.CurrentInterior = true;
+            PumpZones(1);
+            Engine_ClassicZones.NoteStaticZone(inside, 0u, Tavern, Tavern);
+            Refii.Entities.Engine_StaticWorldRegistry.RegisterStaticBatch(batch, new long[] { inside, outside });
+            Engine_LightZones.AddProp(prop, chair);
+            PumpZones(2);
+            AssertThat(batch.Layers).IsEqual(1u);
+
+            PassZoneFrames(3000);
+            Engine_LightingFrame.CurrentInterior = false;
+            PumpZones(1);
+            AssertThat(Engine_LightZones.StandsApart(batch, inside)).IsTrue();
+            AssertThat(Engine_LightZones.StandsApart(batch, outside)).IsFalse();
+
+            Engine_ClassicZones.NoteStaticZone(chair, 0u, Tavern, Tavern);
+            PumpZones(1);
+            AssertThat(prop.Layers).IsEqual(Engine_LightZones.IndoorMask);
+        }
+        finally
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.Clear();
+            Engine_PropShadow.Forget();
+            batch.Free();
+            prop.Free();
+        }
+    });
+
+    /// <summary>The cloth of a prop is built outdoors and goes indoors with it when the prop's zone is known.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TheClothOfAPropFollowsItIndoors() => InATown(() =>
+    {
+        var bodies = (Dictionary<Node, Refii.Physics.Engine_ClothBody>)typeof(Refii.Physics.Engine_ClothBody)
+            .GetField("ByParent", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        var pole = new MeshInstance3D { Layers = 1u };
+        var flag = new Refii.Physics.Engine_ClothBody { Layers = 1u };
+        pole.AddChild(flag);
+        bodies[pole] = flag;
+        try
+        {
+            Engine_LightZones.ApplyPropZone(pole, 0x30060001u, 0u, Tavern);
+            AssertThat(pole.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(flag.Layers).IsEqual(Engine_LightZones.IndoorMask);
+            AssertThat(Stated(flag)).IsEqual(1.0f);
+            AssertThat(Engine_InstanceParams.Get(flag, Engine_LevelBakedLighting.Param_ambient_scale).AsSingle())
+                .IsEqual(Engine_LevelBakedLighting.BuildingInteriorAmbientScale);
+        }
+        finally
+        {
+            bodies.Remove(pole);
+            pole.Free();
+        }
+    });
 }

@@ -490,6 +490,22 @@ public partial class Engine_ClothBody : MeshInstance3D
         return body;
     }
 
+    /// <summary>
+    /// Puts <paramref name="node"/>'s cloth in the node's layers after they changed: the zone of a prop
+    /// is known only after it was built, and its cloth stayed outdoors, where no indoor lamp lights it.
+    /// </summary>
+    /// <returns>The cloth whose layers changed, or null.</returns>
+    public static Engine_ClothBody? FollowLayers(GeometryInstance3D node)
+    {
+        if (Of(node) is not { } body || body.Layers == node.Layers)
+        {
+            return null;
+        }
+
+        body.Layers = node.Layers;
+        return body;
+    }
+
     public static void Detach(MeshInstance3D node)
     {
         Engine_ClothBody? body = Of(node);

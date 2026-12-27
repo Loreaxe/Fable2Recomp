@@ -943,6 +943,20 @@ public static partial class Engine_MdlMaterial
     /// </summary>
     public const int CutoutRenderPriority = -16;
 
+    /// <summary>
+    /// Where a faded body or coat writes the depth it keeps (entity_fade_depth, fur_shell_depth): after the world's
+    /// cutouts, before everything else that blends.
+    /// </summary>
+    /// <remarks>
+    /// On Forward+ a cutout's depth is in the pre-pass and its colour is drawn in the transparent pass. Depth written
+    /// ahead of that colour stops it, and the pixel is left black: the opaque pass drew nothing there, and the sky
+    /// skips it because the pre-pass has a surface (#198).
+    /// </remarks>
+    public const int KeptDepthRenderPriority = CutoutRenderPriority + 1;
+
+    /// <summary>A faded coat's colour shells: after their own kept depth, so only the nearest texel blends.</summary>
+    public const int FadedShellRenderPriority = KeptDepthRenderPriority + 1;
+
     /// <summary>The translucent surface's opaque pass keeps alpha GREATER 254 (ref 254 of 255).</summary>
     private const float OpaquePassAlpha = 254.5f / 255.0f;
 

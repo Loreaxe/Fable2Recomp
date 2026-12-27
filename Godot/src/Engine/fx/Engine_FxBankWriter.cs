@@ -620,23 +620,29 @@ public static class Engine_FxBankWriter
 	/// <summary>
 	/// One system (material timeline) from the model: one timed material per visual, each stating
 	/// every tag its mode resolves (the visuals hold resolved values, so nothing is left to inherit
-	/// from a neighbour), under a fresh material id. The timed materials the model does not hold —
-	/// a replaced shipped system's segments with no texture or mesh, which draw nothing and which
-	/// <see cref="Engine_FxBank"/> leaves out of <see cref="FxSystemDef.Visuals"/> — are copied from
-	/// <paramref name="file"/> as they were, in their place in the timeline, so the segment spans the
-	/// guest builds around them are the shipped ones.
+	/// from a neighbour), under a fresh material id. A key on loan of the system's first texture
+	/// (<see cref="FxVisual.BorrowedTexture"/>) is written without one, as the game has it: the guest
+	/// keeps at most four textures per system, each with its start time. The timed materials the model
+	/// does not hold are copied from <paramref name="file"/> as they were, in their place in the
+	/// timeline, so the segment spans the guest builds around them are the shipped ones: a replaced
+	/// shipped system's segments with no mesh (mode 4) or in a system with no texture at all, and the
+	/// keys before the first texture when the model starts after them (a mod's effect saved before
+	/// they were read).
 	/// </summary>
 	public static void EncodeSystem(BigEndianWriter w, FxSystemDef s, uint bankVersion, Templates t, XexSystemDef? like, byte[]? file)
 	{
 		XexSystemChild? model = like?.Children.FirstOrDefault();
 		var kept = new List<XexSystemChild>();
+		bool leadsBare = s.Visuals.Exists(v => v.BorrowedTexture);
 		if (like is not null && file is not null && like.MaterialType == s.Mode)
 		{
 			for (int i = 0; i < like.Segments.Count; i++)
 			{
 				XexSegmentRecord r = like.Segments[i];
-				bool drawn = s.Mode == 4 ? r.MeshPath.Length != 0 : r.TexPath.Length != 0;
-				if (!drawn)
+				bool held = s.Mode == 4
+					? r.MeshPath.Length != 0
+					: r.TexPath.Length != 0 || leadsBare || (s.Visuals.Count != 0 && s.Visuals[0].DelayFrames <= r.StartFrames);
+				if (!held)
 				{
 					kept.Add(like.Children[like.ChildOrder[i]]);
 				}
@@ -651,7 +657,7 @@ public static class Engine_FxBankWriter
 		{
 			// The kept ones lead: a later segment with no texture or mesh of its own inherits its
 			// predecessor's (BuildSegments' InheritTex / the MeshID fallback), so only those before
-			// the first drawn one go undrawn. The record runs through its material's trailing word.
+			// the first with one have none. The record runs through its material's trailing word.
 			int frames = i < s.Visuals.Count ? s.Visuals[i].DelayFrames : int.MaxValue;
 			while (next < kept.Count && kept[next].StartFrames <= frames)
 			{
@@ -674,7 +680,9 @@ public static class Engine_FxBankWriter
 
 			w.F32(SecondsFor(v.DelayFrames));
 			w.U32(t.FreshMaterialId(s.Id, i));
-			EncodeMaterial(w, s.Mode, v, bankVersion, model?.Material.Hdr ?? t.MaterialHeader);
+			// The texture's tag also carries these three, so a borrowing key that states one needs it.
+			bool texture = v.Displacement || v.SaturationMask || v.SoftDepthContrast != 0f || !Engine_FxBank.Borrows(s, v);
+			EncodeMaterial(w, s.Mode, v, texture, bankVersion, model?.Material.Hdr ?? t.MaterialHeader);
 			w.U32(model?.Material.TrailingId ?? t.MaterialTrailing);
 		}
 
@@ -691,7 +699,7 @@ public static class Engine_FxBankWriter
 	/// written; a set one is written as stated, Godot's own draw-time clamps (a size of 0 drawn as
 	/// 1, at most 16 trail segments) being Godot's and not the guest's.
 	/// </summary>
-	private static void EncodeMaterial(BigEndianWriter w, uint mode, FxVisual v, uint bankVersion, uint header)
+	private static void EncodeMaterial(BigEndianWriter w, uint mode, FxVisual v, bool texture, uint bankVersion, uint header)
 	{
 		var body = new BigEndianWriter(256);
 		int tags = 0;
@@ -714,7 +722,7 @@ public static class Engine_FxBankWriter
 			body.F32(stated * stated == drawn ? stated : MathF.Sqrt(MathF.Max(0f, drawn)));
 		}
 
-		if (mode is 1 or 2 or 3 && v.HasTexture && v.Texture.Length != 0)
+		if (texture && mode is 1 or 2 or 3 && v.HasTexture && v.Texture.Length != 0)
 		{
 			string path = v.Texture.Replace('/', '\\');
 			Tag(XexTag.DiffuseTexture);

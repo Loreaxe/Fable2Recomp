@@ -22,7 +22,9 @@ namespace Refii.Lighting;
 /// and the two bits interiors keep (reflection 16, entity caster 17), an indoor one takes the
 /// indoor bit and the lamp posts. World shadow masks are "everything but lamp posts and
 /// reflections", so interiors still cast into every map they did. A prop batch can span inside
-/// and outside and stays as it is.
+/// and outside: it takes the indoor bit beside its world bit as soon as one of its props is
+/// indoors, and an interior's layers once all of them are. A cloth body draws its prop's cloth
+/// surfaces, so it is always in its prop's layers.
 /// </remarks>
 public static class Engine_LightZones
 {
@@ -97,6 +99,9 @@ public static class Engine_LightZones
         public uint Zone;
         public uint StatedMask;
         public int Stagger;
+        /// <summary>The frame until which an unzoned or outdoor answer is asked again.</summary>
+        public long Until;
+        public bool Asked;
     }
 
     private static readonly List<Lit> Lights = new();
@@ -107,6 +112,8 @@ public static class Engine_LightZones
     public static int Generation { get; private set; }
     private static readonly Dictionary<uint, int> InteriorCountByEntity = new();
     private static readonly List<(GeometryInstance3D Node, uint Record, long Until)> Pending = new();
+    /// <summary>The records of each prop batch, by instance id, that stand indoors.</summary>
+    private static readonly Dictionary<ulong, HashSet<uint>> IndoorRecordsByBatch = new();
 
     /// <summary>Frames a prop waits for the walk to join its record; one that never joins stays as it is.</summary>
     private const long PropWaitFrames = 1800;
@@ -294,6 +301,9 @@ public static class Engine_LightZones
             Record = record,
             IgnoreZoning = ignoreZoning,
             Stagger = Lights.Count % LightZoneFrames,
+            // From the light, not from the start of the game: a level loaded after a longer stay in
+            // the title had every wait behind it already, and its lamps kept lighting every zone.
+            Until = _frame + PropWaitFrames,
         });
         _unresolvedLights++;
     }
@@ -313,6 +323,7 @@ public static class Engine_LightZones
         Lights.Clear();
         LightZoneByNode.Clear();
         InteriorCountByEntity.Clear();
+        IndoorRecordsByBatch.Clear();
         Generation++;
         Pending.Clear();
         _cursor = 0;
@@ -320,17 +331,83 @@ public static class Engine_LightZones
         HeroZone = Refii.Models.Engine_ClassicZones.Outdoors;
     }
 
+    /// <summary>
+    /// The guest stated the zone of <paramref name="record"/> (again): its lamps read it at the next
+    /// pump, however long they have waited and even if they took the street's for an answer.
+    /// </summary>
+    public static void AskAgain(uint record)
+    {
+        foreach (Lit lit in Lights)
+        {
+            if (lit.Record == record && !lit.IgnoreZoning)
+            {
+                lit.Asked = false;
+                _unresolvedLights++;
+            }
+        }
+    }
+
+    /// <summary>Takes the lights and waiting props of a region that leaves the scene tree, for <see cref="RestoreParked"/>.</summary>
+    public static object Park()
+    {
+        var parked = (Lights.ToArray(), Pending.ToArray());
+        Clear();
+        return parked;
+    }
+
+    /// <summary>
+    /// Puts back what <see cref="Park"/> took. Nothing builds a parked region's lamps again, so those it
+    /// left without a zone would light every zone for good, and the others would have none to report.
+    /// </summary>
+    public static void RestoreParked(object? parked)
+    {
+        if (parked is not (Lit[] lights, (GeometryInstance3D Node, uint Record, long Until)[] pending))
+        {
+            return;
+        }
+
+        foreach (Lit lit in lights)
+        {
+            if (!GodotObject.IsInstanceValid(lit.Node))
+            {
+                continue;
+            }
+
+            lit.Asked = false;
+            lit.Until = _frame + PropWaitFrames;
+            Lights.Add(lit);
+            _unresolvedLights++;
+            if (lit.Zone != 0u)
+            {
+                LightZoneByNode[lit.Node] = lit.Zone;
+            }
+        }
+
+        foreach ((GeometryInstance3D node, uint record, _) in pending)
+        {
+            Pending.Add((node, record, _frame + PropWaitFrames));
+        }
+
+        Generation++;
+    }
+
     /// <summary>Zones waiting props and sets each light's mask. Main thread, once a frame.</summary>
     public static void Pump()
     {
         bool interiorChanged = Engine_LightingFrame.CurrentInterior != _lastInterior;
-        if (!Refii.Core.Engine_GuestFrame.Changed && !interiorChanged && Pending.Count == 0 && _frame > 0)
+        bool propsWait = Pending.Count != 0 && !Engine_LightingFrame.CurrentInterior;
+        if (!Refii.Core.Engine_GuestFrame.Changed && !interiorChanged && !propsWait && _frame > 0)
         {
             return;
         }
 
         _lastInterior = Engine_LightingFrame.CurrentInterior;
         ++_frame;
+        if (interiorChanged && !_lastInterior)
+        {
+            LeaveInterior();
+        }
+
         if (Refii.Core.Engine_GuestFrame.Changed && Refii.Game.GameEntities.Current is null)
         {
             uint hero = Refii.Host.HostBridge.HeroEntityAddress();
@@ -356,7 +433,8 @@ public static class Engine_LightZones
         for (int i = Lights.Count - 1; i >= 0; i--)
         {
             Lit lit = Lights[i];
-            bool settled = lit.IgnoreZoning || IsIndoors(lit.Zone) || (lit.Zone != 0u && _frame > PropWaitFrames);
+            bool settled = lit.IgnoreZoning ||
+                (lit.Asked && (IsIndoors(lit.Zone) || (lit.Zone != 0u && _frame > lit.Until)));
             if (settled && lit.StatedMask == MaskFor(lit))
             {
                 if ((_frame + lit.Stagger) % LightZoneFrames == 0 && !GodotObject.IsInstanceValid(lit.Node))
@@ -370,8 +448,12 @@ public static class Engine_LightZones
                 Lights.RemoveAt(i);
                 continue;
             }
-            if (!settled && (_frame == 1 || (_frame + lit.Stagger) % LightZoneFrames == 0))
+            // Past its wait nothing keeps this loop running each frame for a lamp still without a
+            // zone, so its turn is the common one.
+            if (!settled && (!lit.Asked || (_frame + lit.Stagger) % LightZoneFrames == 0 ||
+                (_frame > lit.Until && _frame % LightZoneFrames == 0)))
             {
+                lit.Asked = true;
                 // Static placed lights never move between buildings; re-poll outdoor (Zone == 1)
                 // lights during initial streaming in case their CECBuilding registers late.
                 //
@@ -420,7 +502,7 @@ public static class Engine_LightZones
                     anyMaskChanged = true;
                 }
             }
-            if (!lit.IgnoreZoning && !IsIndoors(lit.Zone) && _frame <= PropWaitFrames)
+            if (!lit.IgnoreZoning && !IsIndoors(lit.Zone) && _frame <= lit.Until)
             {
                 unresolved++;
             }
@@ -456,13 +538,28 @@ public static class Engine_LightZones
     private static uint MaskFor(Lit lit) =>
         ResolveLightCullMask(lit.IgnoreZoning, lit.Zone, Engine_LightingFrame.CurrentInterior, dynamicEntitiesOnly: false);
 
+    /// <summary>
+    /// A town mounted after a cave registers its props while the sky still says cave, where no zone is
+    /// applied: those already stated are applied now, and the wait of the others starts here.
+    /// </summary>
+    private static void LeaveInterior()
+    {
+        for (int i = 0; i < Pending.Count; i++)
+        {
+            Pending[i] = (Pending[i].Node, Pending[i].Record, _frame + PropWaitFrames);
+        }
+
+        if (Active)
+        {
+            Refii.Entities.Engine_StaticWorldRegistry.ApplyStatedZones();
+        }
+    }
+
     /// <summary>Props whose record the walk has joined to an entity take their zone's layers, a slice a frame.</summary>
     private static void ZoneProps()
     {
         if (Engine_LightingFrame.CurrentInterior)
         {
-            Pending.Clear();
-            _cursor = 0;
             return;
         }
 
@@ -505,32 +602,19 @@ public static class Engine_LightZones
             return;
         }
 
-        string path = node.HasMeta(Refii.Level.Engine_PropStreamer.ModelPathMeta)
-            ? node.GetMeta(Refii.Level.Engine_PropStreamer.ModelPathMeta).AsString()
-            : string.Empty;
-
-        if (rawZone == (record & 0x7FFFFFFFu))
-        {
-            int intCount = 0;
-            if (entity != 0u && !InteriorCountByEntity.TryGetValue(entity, out intCount))
-            {
-                intCount = Refii.Host.HostBridge.GetEntityInteriorMeshes(entity).Length;
-                InteriorCountByEntity[entity] = intCount;
-            }
-            rawZone = ResolvePropZone(record, rawZone, path, intCount, Engine_LevelLights.IsLampHost(record));
-        }
+        string path = ModelPathOf(node);
+        rawZone = PropZoneOf(record, entity, rawZone, path);
 
         bool isWindowPortal = Refii.Models.Engine_GlassQuality.IsWindowPortalPath(path);
         uint layers = isWindowPortal ? ZonedWindowPortal(node.Layers) : Zoned(node.Layers, rawZone);
         if (node.Layers != layers)
         {
-            node.Layers = layers;
-            Refii.Level.Engine_StaticHiZCuller.NotifyLayersChanged(node, layers);
-            bool isStrictlyIndoor = (layers & 1u) == 0u && (layers & (IndoorMask | IndoorLampHostMask)) != 0u;
-            Refii.Level.Engine_StaticHiZCuller.MarkInterior(node, isStrictlyIndoor && (layers & IndoorMask) != 0u);
-            float instanceAmbient = isStrictlyIndoor ? Engine_LevelBakedLighting.BuildingInteriorAmbientScale : 1.0f;
-            Refii.Core.Engine_InstanceParams.Set(node, Engine_LevelBakedLighting.Param_ambient_scale, instanceAmbient);
-            Refii.Core.Engine_InstanceParams.Set(node, Engine_LevelBakedLighting.Param_surface_indoor, isStrictlyIndoor ? 1.0f : 0.0f);
+            StateLayers(node, layers);
+            if (Refii.Physics.Engine_ClothBody.FollowLayers(node) is { } cloth)
+            {
+                StateAmbient(cloth);
+            }
+
             if (node is MeshInstance3D meshNode)
             {
                 Refii.Entities.Engine_ShadowProxy.Sync(meshNode);
@@ -552,5 +636,114 @@ public static class Engine_LightZones
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// One record of a prop batch has its zone. The batch is one draw for all of its props and has
+    /// one zone: a building's once all of them stand indoors, the street's until then. A prop that
+    /// stands indoors before that is drawn apart from its batch (<see cref="StandsApart"/>): with
+    /// both zones on the whole batch, the lamps in a building lit its props in the street too.
+    /// </summary>
+    /// <param name="records">The batch's records; one without a record is outdoors.</param>
+    /// <returns>Whether the props drawn apart, or the layers they take, changed.</returns>
+    public static bool ApplyBatchZone(MultiMeshInstance3D batch, IReadOnlyCollection<uint> records, uint record, uint entity, uint rawZone)
+    {
+        if (!Active || Engine_LightingFrame.CurrentInterior || !GodotObject.IsInstanceValid(batch))
+        {
+            return false;
+        }
+
+        string path = ModelPathOf(batch);
+        uint zone = PropZoneOf(record, entity, rawZone, path);
+        if (!IsIndoors(zone) || Refii.Models.Engine_GlassQuality.IsWindowPortalPath(path))
+        {
+            return false;
+        }
+
+        ulong id = batch.GetInstanceId();
+        if (!IndoorRecordsByBatch.TryGetValue(id, out HashSet<uint>? indoors))
+        {
+            indoors = new HashSet<uint>();
+            IndoorRecordsByBatch[id] = indoors;
+        }
+
+        bool changed = indoors.Add(record);
+        if (batch.Multimesh is { } mesh && records.Count >= mesh.InstanceCount && indoors.IsSupersetOf(records))
+        {
+            uint layers = Zoned(batch.Layers, zone);
+            if (batch.Layers != layers)
+            {
+                StateLayers(batch, layers);
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>Whether <paramref name="record"/>'s prop in <paramref name="batch"/> stands in a building.</summary>
+    public static bool StandsIndoors(MultiMeshInstance3D batch, uint record) =>
+        IndoorRecordsByBatch.TryGetValue(batch.GetInstanceId(), out HashSet<uint>? indoors) && indoors.Contains(record);
+
+    /// <summary>
+    /// Whether <paramref name="record"/>'s prop stands in a building and its batch in the street's
+    /// zone, so that the prop needs a draw of its own.
+    /// </summary>
+    public static bool StandsApart(MultiMeshInstance3D batch, uint record) =>
+        (batch.Layers & (1u | Engine_LevelLights.LampHostLayerMask)) != 0u && StandsIndoors(batch, record);
+
+    /// <summary>Puts <paramref name="alone"/>, which draws <paramref name="record"/>'s prop for <paramref name="batch"/>, in that prop's zone.</summary>
+    public static void ZoneAlone(MultiMeshInstance3D batch, uint record, GeometryInstance3D alone)
+    {
+        // Any building's zone gives the same layers.
+        alone.Layers = StandsApart(batch, record) ? Zoned(batch.Layers, uint.MaxValue) : batch.Layers;
+        StateAmbient(alone);
+    }
+
+    /// <summary>Whether <paramref name="node"/> takes an interior's ambient and baked lamps.</summary>
+    public static bool IsIndoorInstance(GeometryInstance3D node) =>
+        (node.Layers & (IndoorMask | IndoorLampHostMask)) != 0u;
+
+    private static string ModelPathOf(GeometryInstance3D node) => node.HasMeta(Refii.Level.Engine_PropStreamer.ModelPathMeta)
+        ? node.GetMeta(Refii.Level.Engine_PropStreamer.ModelPathMeta).AsString()
+        : string.Empty;
+
+    private static uint PropZoneOf(uint record, uint entity, uint rawZone, string path)
+    {
+        if (rawZone != (record & 0x7FFFFFFFu))
+        {
+            return rawZone;
+        }
+
+        int intCount = 0;
+        if (entity != 0u && !InteriorCountByEntity.TryGetValue(entity, out intCount))
+        {
+            intCount = Refii.Host.HostBridge.GetEntityInteriorMeshes(entity).Length;
+            InteriorCountByEntity[entity] = intCount;
+        }
+
+        return ResolvePropZone(record, rawZone, path, intCount, Engine_LevelLights.IsLampHost(record));
+    }
+
+    /// <summary>Puts <paramref name="node"/> in <paramref name="layers"/>, with the culling and the ambient that go with them.</summary>
+    private static void StateLayers(GeometryInstance3D node, uint layers)
+    {
+        node.Layers = layers;
+        Refii.Level.Engine_StaticHiZCuller.NotifyLayersChanged(node, layers);
+        bool isStrictlyIndoor = (layers & 1u) == 0u && (layers & (IndoorMask | IndoorLampHostMask)) != 0u;
+        Refii.Level.Engine_StaticHiZCuller.MarkInterior(node, isStrictlyIndoor && (layers & IndoorMask) != 0u);
+        StateAmbient(node);
+        if (node is MultiMeshInstance3D batch)
+        {
+            Refii.Level.Engine_PropShadow.FollowLayers(batch);
+        }
+    }
+
+    /// <summary>The ambient scale and the indoor flag of a static draw.</summary>
+    private static void StateAmbient(GeometryInstance3D node)
+    {
+        Refii.Core.Engine_InstanceParams.Set(node, Engine_LevelBakedLighting.Param_ambient_scale,
+            IsIndoorInstance(node) ? Engine_LevelBakedLighting.BuildingInteriorAmbientScale : 1.0f);
+        Refii.Core.Engine_InstanceParams.Set(node, Engine_LevelBakedLighting.Param_surface_indoor, IsIndoorInstance(node) ? 1.0f : 0.0f);
     }
 }

@@ -44,7 +44,7 @@ namespace Refii.Models;
 /// no ALPHA and cuts on its own output alpha (PS 0105's alpha test, reference 16), so the body's
 /// Transparency on the shell node is a separate factor; while the body keeps its depth the chain
 /// also draws each shell's depth first (the same stages writing nothing else, render priority
-/// -128), so only the nearest surviving texel blends. At rest neither exists.
+/// KeptDepthRenderPriority), so only the nearest surviving texel blends. At rest neither exists.
 /// </remarks>
 public partial class Engine_ClassicFur : Node
 {
@@ -1002,7 +1002,7 @@ public partial class Engine_ClassicFur : Node
         var passes = new ShaderMaterial[furred.Passes.Length];
         for (int i = 0; i < passes.Length; i++)
         {
-            var pass = new ShaderMaterial { Shader = _depthShader, RenderPriority = (int)Material.RenderPriorityMin };
+            var pass = new ShaderMaterial { Shader = _depthShader, RenderPriority = Engine_MdlMaterial.KeptDepthRenderPriority };
             pass.SetShaderParameter(ShellRow, furred.Rows[i]);
             pass.SetShaderParameter("xr_spec_constants", 2u);
             pass.SetShaderParameter("xr_alpha_threshold", 16f / 255f);

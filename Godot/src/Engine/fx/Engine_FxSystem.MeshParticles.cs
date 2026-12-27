@@ -16,14 +16,22 @@ public sealed partial class Engine_FxSystem
     /// <summary>Emitters that reached BuildVisuals, and those that came back with nothing.</summary>
     public static long VisualsBuilt;
 
+    /// <summary>
+    /// A system draws with its FIRST key's render state from birth to death: the guest makes one render
+    /// material per system and copies blend, soft distance and saturation mask from that key alone
+    /// (Fable 2 TU1 sub_832467C0, sub_83245998, sub_83245768; Fable 3 TU3 sub_831D0370, sub_831C9D00,
+    /// sub_831C9AE8). Later keys do state others: the water ring's second key is ONE/INVSRCALPHA on a
+    /// texture without alpha, which drew a black square. Mesh particles keep each key's own state.
+    /// </summary>
     private void BuildVisuals(FxSystemDef sysd, float sc, float[] placeRot, List<VisualRuntime> outv)
     {
         if (sysd.Visuals.Count == 0) return;
+        FxVisual first = sysd.Visuals[0];
         foreach (FxVisual vis in sysd.Visuals)
         {
             VisualRuntime? v = BuildVisual(vis, sc, placeRot);
             if (v is null) continue;
-            (v.BlendMode, v.SatMask, v.SoftDepth) = ResolveVisualRenderState(vis);
+            (v.BlendMode, v.SatMask, v.SoftDepth) = ResolveVisualRenderState(first.HasMesh || vis.HasMesh ? vis : first);
             outv.Add(v);
         }
     }

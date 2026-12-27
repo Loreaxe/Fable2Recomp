@@ -1348,7 +1348,7 @@ public static class Engine_LevelBakedLighting
 
 		Refii.Core.Engine_InstanceParams.Set(node, Param_lightmap_colour, new Vector4(dial, dial, dial, mode));
 
-		bool isIndoorInstance = (node.Layers & (Engine_LightZones.IndoorMask | Engine_LightZones.IndoorLampHostMask)) != 0u;
+		bool isIndoorInstance = Engine_LightZones.IsIndoorInstance(node);
 		float instanceAmbient = isIndoorInstance ? BuildingInteriorAmbientScale : 1.0f;
 		Refii.Core.Engine_InstanceParams.Set(node, Param_ambient_scale, instanceAmbient);
 		Refii.Core.Engine_InstanceParams.Set(node, Param_surface_indoor, isIndoorInstance ? 1.0f : 0.0f);
@@ -1420,7 +1420,7 @@ public static class Engine_LevelBakedLighting
 			: 1f;
 
 		lightmapColour = new Vector4(dial, dial, dial, mode);
-		bool isIndoorInstance = (node.Layers & (Engine_LightZones.IndoorMask | Engine_LightZones.IndoorLampHostMask)) != 0u;
+		bool isIndoorInstance = Engine_LightZones.IsIndoorInstance(node);
 		ambientScale = isIndoorInstance ? BuildingInteriorAmbientScale : 1.0f;
 	}
 

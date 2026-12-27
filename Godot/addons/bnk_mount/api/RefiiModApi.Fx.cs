@@ -179,6 +179,7 @@ public partial class RefiiModApi
 			v.HasOrient = true;
 		}
 
+		Engine_FxBank.LendOpeningTexture(d.Systems[system], v);
 		return WriteEffect(d);
 	}
 

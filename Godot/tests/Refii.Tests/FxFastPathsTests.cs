@@ -222,6 +222,48 @@ public sealed class FxFastPathsTests
 		AssertThat(Engine_FxSystem.SkipEmitters - emitters).IsGreater(0L);
 	}
 
+	/// <summary>
+	/// The water ring (#210): its first key adds, its later keys state ONE/INVSRCALPHA. The guest makes one
+	/// render material per system from the first key, so every key of a system draws in the first one's blend.
+	/// </summary>
+	[TestCase]
+	public void ASystemKeepsItsFirstKeysBlend()
+	{
+		var bank = new FxBank { Ok = true };
+		var effect = new FxEffect { NameHash = FxBank.Fnv1Lower("ring"), Name = "ring", UpdateFrequency = 1 };
+		bank.Emitters.Add(Emitter(6f, 0.5f));
+		FxSystemDef ring = Sprites(1, 1, 0);
+		ring.LoopCount = 0; // a particle ages through every key
+		foreach (FxVisual later in ring.Visuals.Skip(1))
+		{
+			later.SrcBlend = 1;
+			later.DstBlend = 5;
+			later.SaturationMask = true;
+			later.SoftDepthContrast = 0.5f;
+		}
+
+		bank.Systems.Add(ring);
+		effect.Parts.Add(new FxEffectPart(0, 0, 1, 0));
+		bank.Effects.Add(effect);
+		Engine_FxSystem system = Built(bank, ("ring", Vector3.Zero));
+		var meshes = new Dictionary<string, Engine_FxSystem.MeshInstanceData>();
+		var drawn = new HashSet<string>();
+		for (int frame = 0; frame < 120; frame++)
+		{
+			Step(system, 1);
+			system.Assemble(Eyes[0], Vector3.Right, Vector3.Up, meshes, true, true);
+			drawn.UnionWith(Snapshot(system).Keys);
+		}
+
+		// The later keys' own textures were drawn, all in the first key's state.
+		AssertThat(drawn.Any(key => key.Contains("smoke"))).OverrideFailureMessage($"no smoke: {string.Join(", ", drawn)}").IsTrue();
+		AssertThat(drawn.Any(key => key.Contains("fade"))).OverrideFailureMessage($"no fade: {string.Join(", ", drawn)}").IsTrue();
+		foreach (string key in drawn)
+		{
+			AssertThat(key).Contains("|addone|False|0|");
+		}
+	}
+
 	/// <summary>The summary the fast paths write during a step reads the particles and changes nothing.</summary>
 	[TestCase]
 	public void TheStepSummaryChangesNoParticle()

@@ -100,6 +100,7 @@ public partial class GameWorld
 			HiZEntries = hiZEntries,
 			RuntimeLights = runtimeLights,
 			LampHosts = lampHosts,
+			LightZones = Refii.Lighting.Engine_LightZones.Park(),
 			BuildingVolumes = buildingVolumes,
 			ClassicRoofs = classicRoofs,
 			MistVolumes = mistVolumes,
@@ -112,7 +113,6 @@ public partial class GameWorld
 		}
 
 		Refii.Core.Engine_VisibilityOracle.Clear();
-		Refii.Lighting.Engine_LightZones.Clear();
 		Refii.Lighting.Engine_LevelBakedLighting.CurrentProbes = null;
 		Refii.Level.Engine_ModernMist.SetLevelVolumesRaw(null);
 		Refii.Level.Engine_BuildingVolumes.Clear();
@@ -184,6 +184,7 @@ public partial class GameWorld
 			parked.AmbientOcclusion.Container, parked.AmbientOcclusion.ScenarioKey);
 		Refii.Lighting.Engine_LevelLights.RestoreHostRecords(parked.LampHosts);
 		Refii.Lighting.Engine_LevelLights.RestoreRuntimeLightIndex(parked.RuntimeLights);
+		Refii.Lighting.Engine_LightZones.RestoreParked(parked.LightZones);
 		Refii.Level.Engine_BuildingVolumes.Restore(parked.BuildingVolumes);
 		Refii.Level.Engine_ClassicRoofs.RestoreStatic(parked.ClassicRoofs);
 		Refii.Level.Engine_ModernMist.SetLevelVolumesRaw(parked.MistVolumes);
