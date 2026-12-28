@@ -276,6 +276,44 @@ public class EngineClipAnimatorTests
         AssertThat(Math.Abs(playhead.Rate - 1.0) < 1e-4).IsTrue();
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TestTurnTheGuestEndsEarlyIsSpreadOverItsTickInsteadOfOneFrame(bool fadesOut)
+    {
+        // The hero's TurnLeft180 as the guest states it when he reaches his facing early: the pair
+        // runs 0.187 -> 0.524 in one tick, then holds on 0.524. The idle pose takes over on that same
+        // tick, so the turn is a fading runner-up from there on and freewheels.
+        const double frameSeconds = 1.0 / 60.0;
+        const int framesPerTick = 4;
+        const double turnEnd = 0.524;
+        double[] stated = { 0.116, 0.142, 0.187, turnEnd, turnEnd, turnEnd };
+        var playhead = new Engine_ClipPlayhead();
+        double largestStep = 0.0;
+
+        for (int frame = 0; frame < (stated.Length - 1) * framesPerTick; ++frame)
+        {
+            int index = 1 + (frame / framesPerTick);
+            double drawTick = 99.0 + ((frame + 1) / (double)framesPerTick);
+            double before = playhead.Time;
+            playhead.Observe(stated[index - 1], stated[index], tick: 99u + (uint)index, length: 0.567,
+                loop: false, cut: stated[index - 1] == stated[index], drawTick: drawTick);
+            bool freewheels = fadesOut && stated[index] == turnEnd;
+            double after = freewheels
+                ? playhead.Freewheel(frameSeconds, drawTick)
+                : playhead.Advance(frameSeconds, drawTick);
+
+            if (frame > 0)
+            {
+                largestStep = Math.Max(largestStep, after - before);
+            }
+        }
+
+        AssertThat(largestStep < 0.15)
+            .OverrideFailureMessage($"took {largestStep:0.000}s of the clip in one frame").IsTrue();
+        AssertThat(Math.Abs(playhead.Time - turnEnd) < 0.005)
+            .OverrideFailureMessage($"ended on {playhead.Time:0.000}s instead of {turnEnd:0.000}s").IsTrue();
+    }
+
     [TestCase]
     public void TestStaticVisemeCutsDoNotInferNonZeroPlaybackRate()
     {
