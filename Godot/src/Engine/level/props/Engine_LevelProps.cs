@@ -233,6 +233,16 @@ public static partial class Engine_LevelProps
     }
 
     /// <summary>
+    /// Whether the classic renderer draws each placement of a model on its own, as the title does
+    /// for everything but the repeated family (`sub_82223C68`). A batch is one draw with one zone
+    /// and one light group and no radiance transfer: the unbaked tables, rugs and crates of a
+    /// building drew in batches, as outdoor things, so its lamps and probes never reached them.
+    /// Fable 3 keeps its batches: its cost there is not measured.
+    /// </summary>
+    internal static bool ClassicDrawsAlone(bool classic, bool fable3, bool foliage, PropModelClass modelClass) =>
+        classic && !fable3 && !foliage && modelClass == PropModelClass.Static;
+
+    /// <summary>
     /// 3-Tier occlusion-friendly batching policy: keeps large hero buildings and bounded
     /// translucent props (&lt;= <see cref="MaxUnbatchedTranslucentCellInstances"/>) as individual
     /// <c>MeshInstance3D</c>s for accurate alpha depth sorting and tight Hi-Z occlusion, while keeping

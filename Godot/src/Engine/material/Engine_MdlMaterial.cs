@@ -136,24 +136,37 @@ public static partial class Engine_MdlMaterial
             shader.SetShaderParameter("grass", true);
             SetFacts(shader, FactGrass, true);
             shader.SetShaderParameter("has_specular", false);
+        }
 
-            // VS c45 as the classic builds it (`sub_82233570`): a ramp in model height from the
-            // header's gradient at the bottom to the top over the file box's height range.
-            if ((info.NormalGradientTop > 0f || info.NormalGradientBottom > 0f) &&
-                info.FileBoundingBox.Length >= 6 && info.FileBoundingBox[5] != info.FileBoundingBox[2])
-            {
-                float z0 = info.FileBoundingBox[2], z1 = info.FileBoundingBox[5];
-                float slope = (info.NormalGradientTop - info.NormalGradientBottom) / (z1 - z0);
-                shader.SetShaderParameter("grass_normal_gradient",
-                    new Vector3(1f, slope, info.NormalGradientBottom - (z0 * slope)));
-                SetFacts(shader, FactGrassBend, true);
-            }
+        // VS c45, the repeated family's own and not only grass: heather and bracken state it too.
+        if (info.MeshKind != 1 && NormalGradient(info) is { X: > 0f } gradient)
+        {
+            shader.SetShaderParameter("grass_normal_gradient", new Vector3(gradient.X, gradient.Y, gradient.Z));
+            SetFacts(shader, FactGrassBend, true);
         }
         if (authoredNormals)
         {
             shader.SetShaderParameter("foliage_normals", true);
             SetFacts(shader, FactFoliageNormals, true);
         }
+    }
+
+    /// <summary>
+    /// g_NormalMapGradient_Enable_Factor_Offset as `sub_82233570` builds it: a ramp in model height
+    /// from the header's gradient at the bottom to the one at the top, over the file box's height
+    /// range; all zero when the header states none.
+    /// </summary>
+    public static Vector4 NormalGradient(MdlInfo? info)
+    {
+        if (info is null || (info.NormalGradientTop <= 0f && info.NormalGradientBottom <= 0f) ||
+            info.FileBoundingBox.Length < 6 || info.FileBoundingBox[5] == info.FileBoundingBox[2])
+        {
+            return Vector4.Zero;
+        }
+
+        float z0 = info.FileBoundingBox[2], z1 = info.FileBoundingBox[5];
+        float slope = (info.NormalGradientTop - info.NormalGradientBottom) / (z1 - z0);
+        return new Vector4(1f, slope, info.NormalGradientBottom - (z0 * slope), 0f);
     }
 
     private static bool IsVegetationDrawPath(Refii.Models.MdlInfo info)
@@ -515,7 +528,11 @@ public static partial class Engine_MdlMaterial
             material.SelfIlluminationScale.ToString("R"), "|",
             info.MovementMode.ToString(), "|",
             info.WindAmplitude.ToString("R"), "|",
-            IsVegetationDrawPath(info) ? "v" : "-",
+            // The kind and the gradient are written onto the material (ApplyVegetation, the classic
+            // family): two plants sharing textures but not those are two materials.
+            IsVegetationDrawPath(info)
+                ? string.Concat("v", info.MeshKind.ToString(), info.Repeated ? "r" : "-", NormalGradient(info).ToString())
+                : "-",
             authoredNormals ? "n" : "-",
             tangentBasis ? "t" : "-",
             explicitBothSides ? "2" : "-",

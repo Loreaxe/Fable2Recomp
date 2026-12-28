@@ -713,7 +713,9 @@ public static class Engine_ClothSolver
 
     /// <summary>
     /// <c>sub_822BA0B0</c>: face normals summed onto the vertices from the cloth's own triangle
-    /// list and normalised. The guest does it at copy-out; the next step's wind term reads it.
+    /// list and normalised, (c - a) x (b - a) as the guest's own operands stand (0x822BA260): out of
+    /// the triangle's front, as the models' authored normals are. The guest does it at copy-out; the
+    /// next step's wind term reads it, on either side alike.
     /// </summary>
     public static void ComputeNormals(ClothInstance inst) => ComputeNormals(inst, inst.PosCur);
 
@@ -741,7 +743,7 @@ public static class Engine_ClothSolver
             }
 
             PhysVec4 face = PhysVec4.Cross3(
-                PhysVec4.Sub(pos[b], pos[a]), PhysVec4.Sub(pos[c], pos[a]));
+                PhysVec4.Sub(pos[c], pos[a]), PhysVec4.Sub(pos[b], pos[a]));
             normals[a] = PhysVec4.Add(normals[a], face);
             normals[b] = PhysVec4.Add(normals[b], face);
             normals[c] = PhysVec4.Add(normals[c], face);

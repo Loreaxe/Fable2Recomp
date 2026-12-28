@@ -1615,7 +1615,7 @@ public partial class Engine_ClothBody : MeshInstance3D
             {
                 SetSurfaceOverrideMaterial(s, (hidden & bit) != UInt128.Zero
                     ? Refii.Entities.Engine_HiddenClusters.CollapsedMaterial
-                    : null);
+                    : Refii.Models.Engine_ClassicTransfer.SurfaceOverride(this, s));
             }
         }
 

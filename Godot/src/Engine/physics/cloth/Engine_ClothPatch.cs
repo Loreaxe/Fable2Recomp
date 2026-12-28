@@ -74,6 +74,9 @@ public sealed class ClothPatch
         var surfaces = new List<Surface>();
         var mesh = new ArrayMesh();
         UInt128 mask = UInt128.Zero;
+        var transferDescriptors = new Godot.Collections.Array();
+        var transferTables = new Godot.Collections.Array();
+        bool anyTransfer = false;
 
         foreach (ClothPiece piece in pieces)
         {
@@ -130,9 +133,24 @@ public sealed class ClothPatch
             arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.Index] = indices;
 
+            // The classic renderer's transfer channels, as a model's own surface has them. They live
+            // in the attribute buffer, which Upload never writes.
+            bool transfer = asset.TransferDescriptor.Length != 0 &&
+                asset.TransferWeights.Length == count * 4 && asset.TransferClusters.Length == count * 4;
+            if (transfer)
+            {
+                arrays[(int)Mesh.ArrayType.Custom0] = asset.TransferWeights;
+                arrays[(int)Mesh.ArrayType.Custom3] = asset.TransferClusters;
+            }
+
+            anyTransfer |= transfer;
+            transferDescriptors.Add(transfer ? asset.TransferDescriptor : Array.Empty<int>());
+            transferTables.Add(transfer ? asset.TransferTable : Array.Empty<float>());
+
             // No compression flag: positions stay float3 and the normal/tangent block is two
             // u16 pairs per vertex, which is the layout Pack writes.
-            Refii.Core.Engine_ArrayMeshes.AddSurface(mesh, Mesh.PrimitiveType.Triangles, arrays);
+            Refii.Core.Engine_ArrayMeshes.AddSurface(
+                mesh, Mesh.PrimitiveType.Triangles, arrays, flags: Refii.Models.Engine_MdlTransfer.FormatOf(arrays));
             int added = mesh.GetSurfaceCount() - 1;
             if (piece.Material is not null)
             {
@@ -146,6 +164,12 @@ public sealed class ClothPatch
                 NormalTangentBytes = new byte[count * 8],
             });
             mask |= piece.HiddenSurfaces;
+        }
+
+        if (anyTransfer)
+        {
+            mesh.SetMeta(Refii.Models.Engine_MdlTransfer.SurfaceDescriptorsMeta, transferDescriptors);
+            mesh.SetMeta(Refii.Models.Engine_MdlTransfer.SurfaceTablesMeta, transferTables);
         }
 
         return surfaces.Count == 0 ? null : new ClothPatch(mesh, surfaces, mask);

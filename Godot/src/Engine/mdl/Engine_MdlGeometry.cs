@@ -666,7 +666,7 @@ public static class Engine_MdlGeometry
 
         if (mb.IsFoliagePath)
         {
-            return Engine_MdlFoliage.TryDecodeVertices(data, mb, out positions, out uvs, out normals);
+            return Engine_MdlFoliage.TryDecodeVertices(data, mb, out positions, out uvs, out normals, out tangents);
         }
 
         if (mb.IsEngineRigid || mb.IsEngineSkinned || mb.IsEngineTree)

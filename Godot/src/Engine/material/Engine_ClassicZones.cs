@@ -123,6 +123,12 @@ public static class Engine_ClassicZones
                 return (0u, record);
             }
         }
+        // A cloth body draws beside the model it hangs from and names nothing itself: it stands in
+        // its owner's zone. Left outdoors, bunting inside a building took none of its lamps.
+        if (node is Refii.Physics.Engine_ClothBody && node.GetParent() is GeometryInstance3D owner)
+        {
+            return Identify(owner);
+        }
         return (0u, 0u);
     }
 

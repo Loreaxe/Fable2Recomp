@@ -136,6 +136,54 @@ public static class Engine_MdlTransfer
     }
 
     /// <summary>
+    /// The transfer of a cloth block's own vertices, in the form <see cref="TryRaw"/> gives. The
+    /// guest draws a cloth from the block's vertex set, not from the record's buffer, and the two
+    /// are in different orders: the block states its own cluster offsets (a float per vertex,
+    /// written into the drawn position's w) and its own weights, the raw stream that ends it
+    /// (<c>sub_82B36E50</c> copies it into a vertex buffer as it stands). False when the block
+    /// carries no usable transfer; a Fable 3 block never does.
+    /// </summary>
+    public static bool TryRawCloth(
+        byte[] payload, MdlInfo info, MdlClothBlock block, out float[] weights, out float[] clusterOffsets)
+    {
+        weights = clusterOffsets = Array.Empty<float>();
+        uint[] d = info.ShDescriptor;
+        int count = (int)block.SimVertexCount;
+        if (d.Length < 5 || count == 0 || block.PositionWOffset <= 0 || block.RawVertexOffset <= 0)
+        {
+            return false;
+        }
+        int order = (int)d[0], channels = (int)d[1], clusters = (int)d[2], pca = (int)d[3], vectors = (int)d[4];
+        if (order * order != Coefficients || channels != 3 || clusters < 1 || pca < 1 || pca > 4 || vectors < 1 ||
+            info.ShProbeData.Length < clusters * (pca + 1) * channels * Coefficients ||
+            block.PositionWOffset + ((long)count * 4) > payload.Length ||
+            block.RawVertexOffset + ((long)count * 16 * vectors) > payload.Length)
+        {
+            return false;
+        }
+        int end = clusters * ((pca * channels + 4) / 4);
+        var w4 = new float[count * 4];
+        var offsets = new float[count * 4];
+        for (int v = 0; v < count; v++)
+        {
+            float offset = BitConverter.Int32BitsToSingle((int)MdlReader.ReadU32BE(payload, block.PositionWOffset + (v * 4)));
+            if (!(offset >= 0f && offset < end))
+            {
+                return false;
+            }
+            offsets[v * 4] = offset;
+            for (int j = 0; j < pca; j++)
+            {
+                w4[(v * 4) + j] = BitConverter.Int32BitsToSingle(
+                    (int)MdlReader.ReadU32BE(payload, block.RawVertexOffset + (v * 16 * vectors) + (j * 4)));
+            }
+        }
+        weights = w4;
+        clusterOffsets = offsets;
+        return true;
+    }
+
+    /// <summary>
     /// g_PRTConstants for one placement: per cluster, (mean . L) per channel, then the four
     /// basis dots per channel — the layout `sub_8225DC80` writes and the AMB2 vertex shader
     /// reads at the vertex's cluster offset. <paramref name="l"/> is the placement's L1

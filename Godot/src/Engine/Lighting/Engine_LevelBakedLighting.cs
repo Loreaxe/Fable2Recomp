@@ -227,6 +227,22 @@ public static class Engine_LevelBakedLighting
 	}
 
 	/// <summary>
+	/// The sample <see cref="LightEntityAt"/> keeps for a runtime entity. False when the node has
+	/// never been lit that way; true with <paramref name="lit"/> false where the field is empty.
+	/// </summary>
+	internal static bool TryRuntimeProbe(Node node, out bool lit, out Vector4 r, out Vector4 g, out Vector4 b)
+	{
+		if (!RuntimeProbes.TryGetValue(node, out RuntimeProbeCache? cache) || !cache.HasSampledAt)
+		{
+			lit = false;
+			r = g = b = default;
+			return false;
+		}
+		(lit, r, g, b) = (cache.HasProbe, cache.R, cache.G, cache.B);
+		return true;
+	}
+
+	/// <summary>
 	/// Metadata key holding WHICH bake this node carries, matching the shader's selector:
 	/// 0 none, 1 probe SH, 2 linear COLOR, 3 gamma-encoded COLOR.
 	///

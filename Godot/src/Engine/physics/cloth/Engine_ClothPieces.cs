@@ -530,6 +530,15 @@ public static class Engine_ClothPieces
                 continue;
             }
 
+            if (Engine_ClassicMaterial.Active &&
+                Engine_MdlTransfer.TryRawCloth(payload, info, block, out float[] weights, out float[] clusters))
+            {
+                asset.TransferWeights = weights;
+                asset.TransferClusters = clusters;
+                asset.TransferDescriptor = Array.ConvertAll(info.ShDescriptor, v => (int)v);
+                asset.TransferTable = info.ShProbeData;
+            }
+
             blocks.Add(new ParsedClothBlock(asset, record));
         }
 

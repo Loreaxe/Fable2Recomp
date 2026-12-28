@@ -312,6 +312,10 @@ public static class Engine_ClassicShaders
         ("VSHADER_OCEAN_WATER", new[] { "vs_s16" }),
     };
 
+    /// <summary>The repeated stage's instance bake read through Engine_ClassicMaterial.RepeatedBakeDefines.</summary>
+    internal static string RepeatedBake(string vertex) =>
+        System.Text.RegularExpressions.Regex.Replace(vertex, @"\bCOLOR\b", "XR_REPEATED_BAKE(COLOR)");
+
     private static Shader? Build(string vertexEntry, string pixelEntry, string renderMode, int pass, string defines)
     {
         string? vertex = Source(vertexEntry);
@@ -381,6 +385,11 @@ public static class Engine_ClassicShaders
         if (defines.Contains("XR_VERTEX_BAKE_FETCH", StringComparison.Ordinal))
         {
             vertex = System.Text.RegularExpressions.Regex.Replace(vertex, @"\bCOLOR\b", "xr_vertex_bake(VERTEX_ID)");
+        }
+
+        if (defines.Contains("XR_REPEATED_BAKE", StringComparison.Ordinal))
+        {
+            vertex = RepeatedBake(vertex);
         }
 
         foreach ((string prefix, string[] samplers) in ClampedVertexSamplers)

@@ -177,6 +177,8 @@ public static class Engine_ShaderFamily
     {
         1 => ShaderFamily.TreeTrunk,
         4 => ShaderFamily.Grass,
+        // Bracken, heather, bramble: kind 0, but the repeated byte puts them on the repeated path.
+        _ when info is { Repeated: true } => ShaderFamily.Scatter,
         _ => ShaderFamily.Standard,
     };
 }

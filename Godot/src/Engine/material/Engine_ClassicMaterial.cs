@@ -216,10 +216,32 @@ public static class Engine_ClassicMaterial
         "float xr_t = (float((135 >> (2 * xr_q)) & 3) + 0.5) * 0.25; " +
         "if ((c).a * xr_tree_fade <= xr_t) { discard; } (c).a = 1.0; }";
 
+    /// <summary>Whether a family's surface is drawn from both sides.</summary>
+    internal static bool DrawsBothSides(string family, IReadOnlyCollection<string> pixelTokens, bool albedoHasAlpha) =>
+        albedoHasAlpha && family switch
+        {
+            "STANDARDMATERIAL" => false,
+            "TREEMATERIAL" => !System.Linq.Enumerable.Contains(pixelTokens, "TRUNK1"),
+            _ => true,
+        };
+
+    /// <summary>
+    /// The repeated family's bake (COLOR). The title's instance stream holds the .lmp colour as
+    /// authored and its vertex stage raises it to c18.w = 2.86; our batches hold that colour already
+    /// raised to 2.2 (Engine_LevelBakedLighting.ApplyMultiMeshProbes, which the modern shader wants),
+    /// so the two together made plants about six times too dark. The 2.2 is taken off again here.
+    /// A copy standing outside a batch has no instance colour: Engine_ClassicTransfer states its
+    /// bake in the uniform (w = 1).
+    /// </summary>
+    internal const string RepeatedBakeDefines =
+        "instance uniform vec4 xr_repeated_bake = vec4(0.0);\n" +
+        "#define XR_REPEATED_BAKE(c) vec4(pow(max(xr_repeated_bake.w > 0.5 ? xr_repeated_bake.rgb : (c).rgb, vec3(0.0)), " +
+        "vec3(1.0 / 2.2)), 1.0)";
+
     /// <summary>
     /// The bank family a model draws with, by the title's own split: trees (mesh kind 1) take
-    /// TREEMATERIAL, trunk unless the record's trunk slot is filled; instanced scatter (kind 4)
-    /// takes REPEATEDMATERIAL with GRASS1; everything else the standard material.
+    /// TREEMATERIAL, trunk unless the record's trunk slot is filled; the repeated models
+    /// (header +78) take REPEATEDMATERIAL, with GRASS1 for kind 4; everything else the standard material.
     /// </summary>
     private static string FamilyFor(MdlMaterial material, MdlInfo? info, List<string> pixelTokens, List<string> vertexTokens)
     {
@@ -458,11 +480,19 @@ public static class Engine_ClassicMaterial
         // unshaded, and OPAQUE: the standard material draws in the opaque buckets, cutouts by
         // alpha test. A solid surface shows one side; a card cut out by its alpha both.
         // A standard material never changes the cull mode: the view's CCW cull stands for every
-        // draw (`sub_8221BD40`), cutouts included. Trees and scatter keep both sides.
-        string renderMode = standard || !albedoHasAlpha
+        // draw (`sub_8221BD40`), cutouts included. A tree takes the view's cull too unless its
+        // texture set names the canopy slot (`sub_82210DD0`, the flag TRUNK1 is the absence of),
+        // which no shipped tree does: a canopy over the camera shows only back faces, and is not
+        // drawn. Scatter keeps both sides (its own state setup is not read).
+        string renderMode = !DrawsBothSides(family, pixelTokens, albedoHasAlpha)
             ? "unshaded, depth_draw_opaque, cull_back"
             : "unshaded, depth_draw_opaque, cull_disabled";
-        string defines = family == "TREEMATERIAL" ? TreeDefines : string.Empty;
+        string defines = family switch
+        {
+            "TREEMATERIAL" => TreeDefines,
+            "REPEATEDMATERIAL" when !fable3 => RepeatedBakeDefines,
+            _ => string.Empty,
+        };
         Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, renderMode, 0, defines);
         if (shader is null)
         {
@@ -632,15 +662,7 @@ public static class Engine_ClassicMaterial
             // (1, (A - B) / (z1 - z0), B - z0 (A - B) / (z1 - z0), 0) — a ramp in model height
             // from B at the bottom to A at the top; all zero when neither is positive. The guest
             // takes z from its LOD-0 object's box; the file header's box is that box here.
-            Vector4 gradient = Vector4.Zero;
-            if (info is { } mesh && (mesh.NormalGradientTop > 0f || mesh.NormalGradientBottom > 0f) &&
-                mesh.FileBoundingBox.Length >= 6 && mesh.FileBoundingBox[5] != mesh.FileBoundingBox[2])
-            {
-                float z0 = mesh.FileBoundingBox[2], z1 = mesh.FileBoundingBox[5];
-                float slope = (mesh.NormalGradientTop - mesh.NormalGradientBottom) / (z1 - z0);
-                gradient = new Vector4(1f, slope, mesh.NormalGradientBottom - z0 * slope, 0f);
-            }
-            result.SetShaderParameter("vs_g_NormalMapGradient_Enable_Factor_Offset", gradient);
+            result.SetShaderParameter("vs_g_NormalMapGradient_Enable_Factor_Offset", Engine_MdlMaterial.NormalGradient(info));
         }
         if (translucent && BuildTranslucentPass(result, pixelTokens, vertex) is { } glass)
         {

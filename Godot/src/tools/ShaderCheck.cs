@@ -36,6 +36,8 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/entities/entity_saturation_mask.gdshader",
 		"res://src/Engine/entities/entity_fade_depth.gdshader",
 		"res://src/Engine/entities/entity_fade_depth_mask.gdshader",
+		"res://src/Engine/entities/classic_entity_fade_depth.gdshader",
+		"res://src/Engine/entities/classic_entity_fade_depth_mask.gdshader",
 		"res://src/Engine/entities/shadow_caster.gdshader",
 		"res://src/Engine/entities/shadow_caster_solid.gdshader",
 		"res://src/Engine/entities/shadow_caster_cutout.gdshader",

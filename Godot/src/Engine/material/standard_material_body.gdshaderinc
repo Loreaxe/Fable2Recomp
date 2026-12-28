@@ -539,6 +539,14 @@ void fragment() {
 
     bool should_discard = false;
 
+#ifndef FABLE_TRANSLUCENT
+    // The bent normal points up on both sides of a card. Godot turns NORMAL round on a back face,
+    // which pointed it at the ground on half of every plant: turned back.
+    if (FABLE_GRASS_BEND && !FRONT_FACING) {
+        NORMAL = -NORMAL;
+    }
+#endif
+
     // The tree fade, as an ordered 4x4 dither (Godot's own pattern style; the title's is a 2x2
     // alpha-to-mask). A copy past its band is wholly discarded. Not in FABLE_SOLID: a discard
     // there refuses the shared depth-only shadow material, and no culled surface has a band.
@@ -654,8 +662,13 @@ void fragment() {
     //
     // Flipped before the bake below as well, because the probe SH is evaluated for a direction
     // too and a back face was sampling the wrong lobe of it.
+    //
+    // NOT ON A BENT PLANT. Its normal points up the plant on both sides of the card (the vertex
+    // stage), as the title's does, whose repeated pixel stage never turns it. An upward normal lies
+    // almost in the plane of an upright card, so this test came out by chance and half the tufts
+    // of a meadow pointed at the ground.
     float side = 1.0;
-    if (!FABLE_FOLIAGE_NORMALS) {
+    if (!FABLE_FOLIAGE_NORMALS && !FABLE_GRASS_BEND) {
         side = fable_normal_side_precomputed(NORMAL, geom_cross, VIEW);
         NORMAL *= side;
 #if (!defined(FABLE_SPEC_NO_NORMAL_MAP) || (!defined(FABLE_LITE) && !defined(FABLE_TRANSLUCENT) && !defined(FABLE_SPEC_NO_WEATHER))) && !defined(FABLE_LITE_NM_DERIV)

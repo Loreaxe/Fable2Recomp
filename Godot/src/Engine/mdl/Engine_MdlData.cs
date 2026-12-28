@@ -318,6 +318,12 @@ public sealed class MdlInfo
     /// <summary>How the mesh moves in wind: 0 still, 1 a low plant, 2 a tree.</summary>
     public byte MovementMode { get; set; }
 
+    /// <summary>
+    /// The header's repeated byte (.mdl +78): the model is an instanced plant or scatter piece,
+    /// which the title draws with REPEATEDMATERIAL whatever its kind (`Render_RepeatedMesh_DrawLitBatch`).
+    /// </summary>
+    public bool Repeated { get; set; }
+
     /// <summary>Whether the mesh is flattened by things colliding with it.</summary>
     public bool SphereCollisions { get; set; }
 
@@ -949,6 +955,7 @@ public static class Engine_MdlData
 
         info.MeshKind = data[Block];
         info.MovementMode = data[Block + 1];
+        info.Repeated = data[Block + 2] != 0;
         info.SphereCollisions = data[Block + 3] != 0;
         info.WindAmplitude = BigEndianSingle(data, Block + 4);
         info.WindSpeed = BigEndianSingle(data, Block + 8);
@@ -958,6 +965,25 @@ public static class Engine_MdlData
         {
             info.NormalGradientTop = BigEndianSingle(data, Block + 14);
             info.NormalGradientBottom = BigEndianSingle(data, Block + 18);
+        }
+
+        // The header's box (+32), which the gradient's height ramp is measured over. Every
+        // repeated model is read here and not by Engine_MdlEngine; without the box its plants
+        // had no gradient, so upright grass cards kept level normals and took no noon sun.
+        if (info.FileBoundingBox.Length == 0)
+        {
+            var box = new float[6];
+            bool finite = true;
+            for (int k = 0; k < 6; k++)
+            {
+                box[k] = BigEndianSingle(data, 32 + (k * 4));
+                finite &= float.IsFinite(box[k]);
+            }
+
+            if (finite)
+            {
+                info.FileBoundingBox = box;
+            }
         }
     }
 

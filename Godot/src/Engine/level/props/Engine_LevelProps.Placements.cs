@@ -596,6 +596,7 @@ public static partial class Engine_LevelProps
         // to a MeshInstance3D (Engine_PropStreamer.FinishVertexBake), so under it a baked
         // placement leaves its batch — the hall's tiles were batches drawing flat ambient.
         bool classicBakedSingles = Refii.Models.Engine_ClassicMaterial.Active;
+        bool fable3Title = Refii.Core.Engine_Title.Active == Refii.Core.Engine_Title.Fable3;
 
         // FABLE 3'S ONLY PER-PLACEMENT BAKE IS THE TEXTURE, and it leaves the batch under every
         // lighting model. The .cflmp has no vertex bakes and a v47 rigid part no colour stream;
@@ -860,6 +861,7 @@ public static partial class Engine_LevelProps
                         lightHosts.Contains(block.InstanceHashes[i]));
                 forcedSingle |= classicBakedSingles && i < block.InstanceBakeKeys.Count &&
                     bakeKeys.Contains(block.InstanceBakeKeys[i]);
+                forcedSingle |= ClassicDrawsAlone(classicBakedSingles, fable3Title, block.Foliage, block.ModelClass);
                 forcedSingle |= lightmappedSingles && i < block.InstanceBakeKeys.Count &&
                     bakes!.ObjectLightmapBlobs.ContainsKey(block.InstanceBakeKeys[i]);
                 if (forcedSingle)

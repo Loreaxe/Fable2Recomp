@@ -35,6 +35,8 @@ public static class Engine_ClassicTransfer
         /// <summary>The placement's first row of the shared constants (Engine_ClassicPrtRows) and how many; 0 = none.</summary>
         public int PrtRow, PrtRows, PrtGeneration;
         public bool ReleaseHooked;
+        /// <summary>A surface is still without its pair, whose shader was compiling: the same sample is not yet done.</summary>
+        public bool Waiting;
     }
 
     private static readonly ConditionalWeakTable<MeshInstance3D, State> States = new();
@@ -51,6 +53,7 @@ public static class Engine_ClassicTransfer
     {
         ApplyTreeAmbient(geometry);
         ApplyRepeatedConstants(geometry);
+        ApplyRepeatedBake(geometry);
         if (!Engine_ClassicMaterial.Active || geometry is not MeshInstance3D node || node.Mesh is not { } mesh)
         {
             return;
@@ -89,7 +92,7 @@ public static class Engine_ClassicTransfer
             return;
         }
 
-        if (state.Overrides.Length == surfaces && state.R == r && state.G == g && state.B == b && SourcesHold(state, mesh))
+        if (!state.Waiting && state.Overrides.Length == surfaces && state.R == r && state.G == g && state.B == b && SourcesHold(state, mesh))
         {
             return;
         }
@@ -131,6 +134,7 @@ public static class Engine_ClassicTransfer
                 };
             }
         }
+        state.Waiting = false;
         for (int i = 0; i < surfaces; i++)
         {
             uint[] descriptor;
@@ -166,6 +170,7 @@ public static class Engine_ClassicTransfer
                     // Its shader is still compiling: this surface is asked again (PumpPending).
                     Engine_ClassicMaterial.AmbientPending = false;
                     Pending.Add(node);
+                    state.Waiting = true;
                     continue;
                 }
                 state.Sources[i] = shared.GetInstanceId();
@@ -385,10 +390,24 @@ public static class Engine_ClassicTransfer
         return decoded;
     }
 
-    /// <summary>The placement's probe sample (Engine_LevelBakedLighting.ProbeMetaName), its wrappers disposed.</summary>
-    private static bool ProbeOf(GodotObject node, out Vector4 r, out Vector4 g, out Vector4 b)
+    /// <summary>
+    /// The placement's probe sample (Engine_LevelBakedLighting.ProbeMetaName), its wrappers disposed.
+    /// A cloth is part of its owner's placement and is lit by the owner's sample.
+    /// </summary>
+    internal static bool ProbeOf(Node node, out Vector4 r, out Vector4 g, out Vector4 b)
     {
-        r = g = b = default;
+        // A character's sample moves with it and is kept beside the node, not on it. Read only from
+        // the metadata, every hero and villager stood in the sky's ambient, indoors too.
+        if (Refii.Lighting.Engine_LevelBakedLighting.TryRuntimeProbe(node, out bool lit, out r, out g, out b))
+        {
+            return lit;
+        }
+        if (node is Refii.Physics.Engine_ClothBody &&
+            !node.HasMeta(Refii.Lighting.Engine_LevelBakedLighting.ProbeMetaName) &&
+            node.GetParent() is { } owner)
+        {
+            node = owner;
+        }
         if (!node.HasMeta(Refii.Lighting.Engine_LevelBakedLighting.ProbeMetaName))
         {
             return false;
@@ -462,6 +481,27 @@ public static class Engine_ClassicTransfer
         batch.VisibilityRangeEnd = draw;
         batch.VisibilityRangeEndMargin = 0f;
         batch.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
+    }
+
+    private static readonly StringName RepeatedBakeName = "xr_repeated_bake";
+
+    /// <summary>
+    /// The bake of a scatter copy standing outside a batch, from the flat sample its placement
+    /// stored (Engine_LevelBakedLighting.StoreFlatBakeColour), in the encoding a batch's instance
+    /// colour has.
+    /// </summary>
+    private static void ApplyRepeatedBake(GeometryInstance3D geometry)
+    {
+        if (!Engine_ClassicMaterial.Active || geometry is not MeshInstance3D { Mesh: { } mesh } ||
+            !geometry.HasMeta(Refii.Lighting.Engine_LevelBakedLighting.ProbeMetaName) ||
+            !UsesFamily(mesh, "REPEATEDMATERIAL") ||
+            geometry.GetMeta(Refii.Lighting.Engine_LevelBakedLighting.ProbeMetaName).AsGodotArray() is not { Count: >= 3 } sample)
+        {
+            return;
+        }
+        float band = Refii.Lighting.Engine_LevelBakedLighting.ShBand0;
+        geometry.SetInstanceShaderParameter(RepeatedBakeName, new Vector4(
+            sample[0].AsVector4().X * band, sample[1].AsVector4().X * band, sample[2].AsVector4().X * band, 1f));
     }
 
     private static readonly StringName FadeName = "ps_g_FadeBeginDistanceAndRange";

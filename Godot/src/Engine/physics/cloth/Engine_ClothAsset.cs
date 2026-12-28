@@ -95,6 +95,19 @@ public sealed class ClothAsset
     /// </summary>
     public float[] TangentW { get; set; } = Array.Empty<float>();
 
+    /// <summary>
+    /// The block's own radiance transfer, for the classic renderer only: four weights per vertex,
+    /// the cluster offset per vertex (x of four floats), and the model's transfer header and table.
+    /// Empty when the model ships none or another renderer draws.
+    /// </summary>
+    public float[] TransferWeights { get; set; } = Array.Empty<float>();
+
+    public float[] TransferClusters { get; set; } = Array.Empty<float>();
+
+    public int[] TransferDescriptor { get; set; } = Array.Empty<int>();
+
+    public float[] TransferTable { get; set; } = Array.Empty<float>();
+
     /// <summary>(src, dst) pairs copied after each solve so seam duplicates stay coincident.</summary>
     public uint[] Weld { get; set; } = Array.Empty<uint>();
 

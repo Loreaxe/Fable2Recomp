@@ -80,12 +80,23 @@ public static class Engine_EntityAppearance
     /// <summary>Nodes drawing the saturation-mask overlay; read by the post-process to skip its pass.</summary>
     private static readonly HashSet<MeshInstance3D> Masked = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The overlay each node carries: 0 none, else <see cref="OverlayMask"/> | <see cref="OverlayDepth"/>.</summary>
+    /// <summary>The overlay each node carries: 0 none, else <see cref="OverlayMask"/> | <see cref="KeptDepth"/>.</summary>
     private static readonly Dictionary<MeshInstance3D, int> Overlays = new(ReferenceEqualityComparer.Instance);
 
     private const int OverlayMask = 1;
     private const int OverlayDepth = 2;
-    private static readonly ShaderMaterial?[] OverlayMaterials = new ShaderMaterial?[4];
+    private static readonly ShaderMaterial?[] OverlayMaterials = new ShaderMaterial?[8];
+
+    /// <summary>
+    /// With <see cref="OverlayDepth"/>: the depth is placed as the translated title stages place the body,
+    /// so the body's colour meets the same depth to the bit (classic_kept_depth_vertex).
+    /// </summary>
+    private const int OverlayClassic = 4;
+
+    /// <summary>The kept depth's bits for the renderer that is drawing.</summary>
+    private static int KeptDepth => KeptDepthFor(Refii.Models.Engine_ClassicMaterial.Active);
+
+    internal static int KeptDepthFor(bool classic) => classic ? OverlayDepth | OverlayClassic : OverlayDepth;
 
     /// <summary>How many entity nodes carry the saturation mask right now.</summary>
     public static int MaskedCount { get; private set; }
@@ -454,7 +465,7 @@ public static class Engine_EntityAppearance
         SyncSaturationMaskState();
         bool blended = node.Transparency > 0f && opacity >= InvisibleBelow;
         bool maskOverlay = masked && _lastSaturationMaskActive;
-        int overlay = (maskOverlay ? OverlayMask : 0) | (blended ? OverlayDepth : 0);
+        int overlay = (maskOverlay ? OverlayMask : 0) | (blended ? KeptDepth : 0);
         Overlays.TryGetValue(node, out int carried);
         if (overlay != carried)
         {
@@ -499,7 +510,7 @@ public static class Engine_EntityAppearance
     internal static ShaderMaterial? OverlayFor(MeshInstance3D node, bool blended)
     {
         Overlays.TryGetValue(node, out int carried);
-        return OverlayMaterial((carried & OverlayMask) | (blended ? OverlayDepth : 0));
+        return OverlayMaterial((carried & OverlayMask) | (blended ? KeptDepth : 0));
     }
 
     /// <summary>
@@ -535,14 +546,20 @@ public static class Engine_EntityAppearance
     /// own surfaces then pass only where they are nearest, and the cutouts behind it keep their colour (#198). The
     /// body's own cutouts come after it too (<see cref="Engine_FadedCutouts"/>). The mask alone draws with the rest.
     /// </summary>
-    private static Shader? OverlayShader(int overlay)
-    {
-        string path = overlay switch
+    internal static string OverlayShaderPath(int overlay) =>
+        overlay switch
         {
             OverlayMask => "res://src/Engine/entities/entity_saturation_mask.gdshader",
             OverlayDepth => "res://src/Engine/entities/entity_fade_depth.gdshader",
+            OverlayDepth | OverlayClassic => "res://src/Engine/entities/classic_entity_fade_depth.gdshader",
+            OverlayMask | OverlayDepth | OverlayClassic =>
+                "res://src/Engine/entities/classic_entity_fade_depth_mask.gdshader",
             _ => "res://src/Engine/entities/entity_fade_depth_mask.gdshader",
         };
+
+    private static Shader? OverlayShader(int overlay)
+    {
+        string path = OverlayShaderPath(overlay);
         Shader? shader = GD.Load<Shader>(path);
         if (shader is not null &&
             !Refii.Models.Engine_ClassicMaterial.Active &&

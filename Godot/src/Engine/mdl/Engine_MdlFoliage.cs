@@ -321,11 +321,12 @@ public static class Engine_MdlFoliage
 
     public static bool TryDecodeVertices(
         byte[] data, MdlMeshBuffer mb,
-        out float[] positions, out float[] uvs, out float[]? normals)
+        out float[] positions, out float[] uvs, out float[]? normals, out float[]? tangents)
     {
         positions = Array.Empty<float>();
         uvs = Array.Empty<float>();
         normals = null;
+        tangents = null;
 
         int stride = mb.FoliageVertexStride == 0 ? 48 : mb.FoliageVertexStride;
         if (stride is not (20 or 36 or 48))
@@ -344,7 +345,9 @@ public static class Engine_MdlFoliage
 
         if (stride == 48)
         {
+            // The last 16 bytes are the tangent, handedness in w (unit length, square to the normal).
             normals = new float[mb.VertexCount * 3];
+            tangents = new float[mb.VertexCount * 4];
             for (uint v = 0; v < mb.VertexCount; ++v)
             {
                 int p = mb.VertexOffset + (int)(v * 48);
@@ -356,6 +359,10 @@ public static class Engine_MdlFoliage
 
                 uvs[v * 2] = ReadF32(data, p + 24);
                 uvs[(v * 2) + 1] = ReadF32(data, p + 28);
+                for (int k = 0; k < 4; ++k)
+                {
+                    tangents[(v * 4) + k] = ReadF32(data, p + 32 + (k * 4));
+                }
             }
 
             return true;

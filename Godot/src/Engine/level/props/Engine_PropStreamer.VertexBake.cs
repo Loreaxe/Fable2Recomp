@@ -781,6 +781,14 @@ public partial class Engine_PropStreamer
             long t4 = System.Diagnostics.Stopwatch.GetTimestamp();
             Refii.Lighting.Engine_LevelBakedLighting.ApplyInstanceLighting(
                 instance, RegionLighting(), staticProp: true);
+            // The cloth is a draw of its own, and the classic renderer lights a draw only once it
+            // is attached: a prop's cloth never was, and drew with the sky's ambient alone.
+            if (attachedCloth && Refii.Models.Engine_ClassicMaterial.Active &&
+                Refii.Physics.Engine_ClothBody.Of((MeshInstance3D)instance) is { } propCloth)
+            {
+                Refii.Lighting.Engine_LevelBakedLighting.ApplyInstanceLighting(
+                    propCloth, RegionLighting(), staticProp: true);
+            }
             if (instance is MeshInstance3D splitCandidate &&
                 !attachedCloth &&
                 !Engine.IsEditorHint() &&
