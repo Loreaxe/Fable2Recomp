@@ -353,6 +353,65 @@ public sealed class Fable3LevelsSanctuaryPerfTests
         AssertThat(park.ParkedCount).IsEqual(0);
     }
 
+    private static StaticLightingContainer BakedLight(ulong key) => new()
+    {
+        Quality = BakeQualityTier.Medium,
+        CellsX = 1,
+        CellsY = 1,
+        CellsZ = 1,
+        BrickCount = 1,
+        PoolSideBricks = 1,
+        BoundsMin = Vector3.Zero,
+        BoundsSize = Vector3.One,
+        IndirectionRgba8 = new byte[4],
+        IndoorRgb9E5 = new uint[64],
+        NightRgb9E5 = new uint[64],
+        SkyRgb9E5 = new uint[64],
+        DirRgba8 = new byte[256],
+        LightKeys = new[] { key },
+    };
+
+    /// <summary>
+    /// Town to Sanctuary and back: the Sanctuary brings its own baked light, and the town must stand
+    /// in its own again, not in the Sanctuary's.
+    /// </summary>
+    [TestCase]
+    public void BakedLight_GoesAndComesBackWithTheParkedRegion()
+    {
+        StaticLightingContainer town = BakedLight(1UL);
+        StaticLightingContainer sanctuary = BakedLight(2UL);
+        try
+        {
+            Engine_LevelStaticLighting.SetCurrentForTest(town);
+            Engine_LevelStaticLighting.ParkedVolume parkedTown = Engine_LevelStaticLighting.DetachCurrentForPark();
+            AssertThat(Engine_LevelStaticLighting.Current).IsNull();
+
+            Engine_LevelStaticLighting.SetCurrentForTest(sanctuary);
+            Engine_LevelStaticLighting.ParkedVolume parkedSanctuary = Engine_LevelStaticLighting.DetachCurrentForPark();
+            Engine_LevelStaticLighting.RestoreParked(parkedTown);
+            AssertThat(ReferenceEquals(Engine_LevelStaticLighting.Current, town)).IsTrue();
+
+            // A region parked before its bake was ready comes back with none, not with the other's.
+            Engine_LevelStaticLighting.RestoreParked(parkedSanctuary with { Container = null });
+            AssertThat(Engine_LevelStaticLighting.Current).IsNull();
+        }
+        finally
+        {
+            Engine_LevelStaticLighting.SetCurrentForTest(null);
+        }
+    }
+
+    /// <summary>Every baked set that is one per process has to be taken, put back and released by the parking.</summary>
+    [TestCase]
+    public void Parking_TakesPutsBackAndReleasesTheBakedLight()
+    {
+        string source = RepoSourceHelper.ReadRepoFile(
+            "Godot/src/game/GameWorld.Parking.cs");
+        AssertThat(source).Contains("Engine_LevelStaticLighting.DetachCurrentForPark()");
+        AssertThat(source).Contains("Engine_LevelStaticLighting.RestoreParked(parked.StaticLighting)");
+        AssertThat(source).Contains("Engine_LevelStaticLighting.ReleaseParked(parked.StaticLighting)");
+    }
+
     [TestCase]
     public void GameRegionPark_FastTravelFromSanctuaryDiscardsStaleGameplayWithoutEvictingSanctuary()
     {

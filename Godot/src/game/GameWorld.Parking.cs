@@ -43,6 +43,8 @@ public partial class GameWorld
 			Refii.Lighting.Engine_LevelShadowMaps.DetachCurrentForPark();
 		(Refii.Lighting.StaticAoContainer? Container, string ScenarioKey) ao =
 			Refii.Lighting.Engine_LevelAmbientOcclusion.DetachCurrentForPark();
+		Refii.Lighting.Engine_LevelStaticLighting.ParkedVolume staticLighting =
+			Refii.Lighting.Engine_LevelStaticLighting.DetachCurrentForPark();
 
 		object? runtimeLights = Refii.Lighting.Engine_LevelLights.ParkRuntimeLightIndex();
 		object? lampHosts = Refii.Lighting.Engine_LevelLights.ParkHostRecords();
@@ -96,6 +98,7 @@ public partial class GameWorld
 			ObjectAtlas = objectAtlas,
 			ShadowMaps = shadowMaps,
 			AmbientOcclusion = ao,
+			StaticLighting = staticLighting,
 			IndirectFoliage = indirectFoliage,
 			HiZEntries = hiZEntries,
 			RuntimeLights = runtimeLights,
@@ -182,6 +185,7 @@ public partial class GameWorld
 			parked.ShadowMaps.Container, parked.ShadowMaps.ScenarioKey);
 		Refii.Lighting.Engine_LevelAmbientOcclusion.RestoreParked(
 			parked.AmbientOcclusion.Container, parked.AmbientOcclusion.ScenarioKey);
+		Refii.Lighting.Engine_LevelStaticLighting.RestoreParked(parked.StaticLighting);
 		Refii.Lighting.Engine_LevelLights.RestoreHostRecords(parked.LampHosts);
 		Refii.Lighting.Engine_LevelLights.RestoreRuntimeLightIndex(parked.RuntimeLights);
 		Refii.Lighting.Engine_LightZones.RestoreParked(parked.LightZones);
@@ -278,6 +282,7 @@ public partial class GameWorld
 		Refii.Level.Engine_GpuIndirectFoliage.DiscardParkedBatches(parked.IndirectFoliage);
 		Refii.Lighting.Engine_LevelShadowMaps.ReleaseParkedContainer(parked.ShadowMaps.Container);
 		Refii.Lighting.Engine_LevelAmbientOcclusion.ReleaseParkedContainer(parked.AmbientOcclusion.Container);
+		Refii.Lighting.Engine_LevelStaticLighting.ReleaseParked(parked.StaticLighting);
 		if (parked.Region is not null && GodotObject.IsInstanceValid(parked.Region))
 		{
 			Refii.Lighting.Engine_LevelLights.ForgetLightsUnder(parked.Region);

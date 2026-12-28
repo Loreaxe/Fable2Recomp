@@ -2021,6 +2021,89 @@ public static class Engine_LevelStaticLighting
 		}
 	}
 
+	/// <summary>The baked light of a region that is out of the scene tree, and what is known about its file.</summary>
+	public sealed record ParkedVolume(
+		StaticLightingContainer? Container,
+		string ActiveScenarioKey,
+		string LoadedScenarioKey,
+		BakeQualityTier LoadedQuality,
+		bool FromPrebaked,
+		bool UpToDate);
+
+	/// <summary>
+	/// Takes the baked light of the region that is being parked and leaves none standing. Without this
+	/// the next region's volume replaces it, and the parked region comes back lit by another level's.
+	/// Main thread.
+	/// </summary>
+	public static ParkedVolume DetachCurrentForPark()
+	{
+		ParkedVolume parked;
+		lock (ActiveScenarioGate)
+		{
+			parked = new ParkedVolume(
+				_current, _activeScenarioKey, _loadedGiScenarioKey,
+				_loadedGiQuality, _loadedGiFromPrebaked, _loadedGiUpToDate);
+			_activeScenarioKey = string.Empty;
+			_loadedGiScenarioKey = string.Empty;
+		}
+
+		_current = null;
+		if (parked.Container is not null && !Engine_AppRoot.IsTestHost)
+		{
+			ApplyShaderClear();
+			Engine_LevelLights.RefreshAllLightScales();
+		}
+
+		return parked;
+	}
+
+	/// <summary>
+	/// Puts a parked region's baked light back, from the textures it already has, in place of whatever
+	/// the region that has just left was using. Main thread.
+	/// </summary>
+	public static void RestoreParked(ParkedVolume? parked)
+	{
+		if (parked?.Container is not { } container)
+		{
+			Clear();
+			lock (ActiveScenarioGate)
+			{
+				// A bake of this region that is still running may yet deliver.
+				_activeScenarioKey = parked?.ActiveScenarioKey ?? string.Empty;
+			}
+			return;
+		}
+
+		lock (ActiveScenarioGate)
+		{
+			_activeScenarioKey = parked.ActiveScenarioKey;
+			_loadedGiScenarioKey = parked.LoadedScenarioKey;
+			_loadedGiQuality = parked.LoadedQuality;
+			_loadedGiFromPrebaked = parked.FromPrebaked;
+			_loadedGiUpToDate = parked.UpToDate;
+		}
+
+		if (Engine_AppRoot.IsTestHost)
+		{
+			_current = container;
+			return;
+		}
+
+		PublishContainerOnMainThread(container);
+	}
+
+	/// <summary>Releases the baked light of a parked region that is discarded instead of mounted again.</summary>
+	public static void ReleaseParked(ParkedVolume? parked)
+	{
+		if (parked?.Container is { } container)
+		{
+			ReleasePayloadArrays(container);
+			ReleaseRuntimeTextures(container);
+		}
+	}
+
+	internal static void SetCurrentForTest(StaticLightingContainer? container) => _current = container;
+
 	private static void ReleaseRuntimeTextures(StaticLightingContainer c)
 	{
 		// Let RefCounted drop the Texture3D wrappers safely once replaced on RenderingServer.
@@ -2148,6 +2231,18 @@ public static class Engine_LevelStaticLighting
 			container.RuntimeLightGrid1Tex = _fallback3dRgba16f;
 		}
 
+		ReleasePayloadArrays(container);
+		PublishContainerOnMainThread(container);
+	}
+
+	/// <summary>Makes a container whose textures are already made the current one, for the shaders too.</summary>
+	private static void PublishContainerOnMainThread(StaticLightingContainer container)
+	{
+		// The arrays are gone by now: the grid's texture says whether the container has one.
+		bool hasLightGrid = container.RuntimeLightGrid0Tex is not null &&
+			!ReferenceEquals(container.RuntimeLightGrid0Tex, _fallback3dRgba16f);
+		int poolVoxelsEdge = container.PoolSideBricks * BrickDim;
+
 		StaticLightingContainer? prev = _current;
 		_current = container;
 		if (prev is not null && !ReferenceEquals(prev, container))
@@ -2155,7 +2250,6 @@ public static class Engine_LevelStaticLighting
 			ReleasePayloadArrays(prev);
 			ReleaseRuntimeTextures(prev);
 		}
-		ReleasePayloadArrays(container);
 
 		Engine_BakedLightTable.BindBakedContainer(container);
 		RenderingServer.GlobalShaderParameterSet(ParamIndirection, container.RuntimeIndirectionTex);

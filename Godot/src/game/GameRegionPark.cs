@@ -34,6 +34,7 @@ public sealed class GameRegionPark
 		public ImageTexture? ObjectAtlas { get; init; }
 		public (StaticShadowMapContainer? Container, string ScenarioKey) ShadowMaps { get; init; }
 		public (StaticAoContainer? Container, string ScenarioKey) AmbientOcclusion { get; init; }
+		public Engine_LevelStaticLighting.ParkedVolume? StaticLighting { get; init; }
 		public Engine_GpuIndirectFoliage.ParkedBatches? IndirectFoliage { get; init; }
 		public Engine_StaticHiZCuller.ParkedEntries? HiZEntries { get; init; }
 		public object? RuntimeLights { get; init; }
