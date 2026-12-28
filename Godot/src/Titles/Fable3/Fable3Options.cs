@@ -1251,6 +1251,7 @@ public partial class Fable3Options : Fable3ListScreen
 			Fable3Elements.TagText(asked.Tag) is { } question
 			? question
 			: Fable3Elements.Latest(QueryRoot + ".Group.QueryBox.Text")?.StatedTextValue ?? string.Empty;
+		text = Fable3SaveLimitWords.Question(text, Fable3Elements.TagText(Fable3SaveLimitWords.Tag));
 		const string title = "";
 		var prompts = new List<Fable3ScreenPage.Prompt>(2);
 		foreach ((string button, string authored) in new[] { ("A", "GUI_YES"), ("B", "GUI_NO") })

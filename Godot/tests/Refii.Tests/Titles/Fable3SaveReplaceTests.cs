@@ -40,6 +40,53 @@ public class Fable3SaveReplaceTests
 		AssertThat(Fable3SaveReplace.IsLimitQuery(State(2, 1, 10, true), 10)).IsFalse();
 	}
 
+	private const string GamesLine = "All 5 slots are used. Go to the Xbox Dashboard to delete one.";
+
+	[TestCase]
+	public void TheGamesLineAboutFiveSlotsAndTheXboxIsSaidInOurWords()
+	{
+		Refii.Core.Engine_Title was = Refii.Core.Engine_Title.Active;
+		try
+		{
+			Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable3;
+			// The game wraps the line itself, so a break where the book has a blank is the same line.
+			string question = Fable3SaveLimitWords.Question(GamesLine.Replace(" Go", "\nGo"), GamesLine);
+			string box = Fable3SaveLimitWords.Box(GamesLine, GamesLine);
+			AssertThat(question).IsNotEqual(box);
+			foreach (string said in new[] { question, box })
+			{
+				AssertThat(said.Contains("10", StringComparison.Ordinal)).OverrideFailureMessage(said).IsTrue();
+				AssertThat(said.Contains("REFII_", StringComparison.Ordinal)).OverrideFailureMessage(said).IsFalse();
+				AssertThat(said.Contains("Xbox", StringComparison.Ordinal)).OverrideFailureMessage(said).IsFalse();
+			}
+		}
+		finally
+		{
+			Refii.Core.Engine_Title.Active = was;
+		}
+	}
+
+	[TestCase]
+	public void EveryOtherTextIsLeftAsItIs()
+	{
+		AssertThat(Fable3SaveLimitWords.Question("Start a new game?", GamesLine)).IsEqual("Start a new game?");
+		AssertThat(Fable3SaveLimitWords.Box("Sign in?", GamesLine)).IsEqual("Sign in?");
+		AssertThat(Fable3SaveLimitWords.Box(GamesLine, null)).IsEqual(GamesLine);
+		const string mods = "Every slot is used, says a mod.";
+		AssertThat(Fable3SaveLimitWords.Question(mods, mods)).IsEqual(mods);
+	}
+
+	[TestCase]
+	public void BothPlacesThatShowTheLineAskForOurWords()
+	{
+		AssertThat(RepoSourceHelper.ReadRepoFile("Godot/src/Titles/Fable3/Fable3Options.cs")
+			.Contains("Fable3SaveLimitWords.Question(", StringComparison.Ordinal)).IsTrue();
+		AssertThat(RepoSourceHelper.ReadRepoFile("Godot/src/Engine/ui/Engine_UiSystemBoxes.cs")
+			.Contains("Active.SystemBoxText(", StringComparison.Ordinal)).IsTrue();
+		AssertThat(RepoSourceHelper.ReadRepoFile("Godot/src/Titles/Fable3/Fable3Title.cs")
+			.Contains("Fable3SaveLimitWords.Box(", StringComparison.Ordinal)).IsTrue();
+	}
+
 	[TestCase]
 	public void ANewGameNeedsTheSavesOverTheLimitPlusOneSetAside()
 	{

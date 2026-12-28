@@ -76,6 +76,12 @@ public abstract class Engine_TitleGame
 	public virtual bool PresentsHostBoxes => false;
 
 	/// <summary>
+	/// A system message box's text as it is drawn: the game's, or the title's own words for a line that is
+	/// not true here (Fable 3's number of save slots).
+	/// </summary>
+	public virtual string SystemBoxText(string text) => text;
+
+	/// <summary>
 	/// Mod abilities are priced in guild seals (abilities.json <c>seals</c>, Fable 3's progression) rather than
 	/// by the game's experience table (<c>costLike</c>, Fable 2's). An ability with no price this title reads
 	/// is not declared to it.

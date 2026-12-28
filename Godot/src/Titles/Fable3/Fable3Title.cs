@@ -79,6 +79,9 @@ public sealed class Fable3Title : Engine_TitleGame
 	/// <summary>Fable3Boxes presents the host's questions and notices and a mod's menu box in Fable 3's own box look.</summary>
 	public override bool PresentsHostBoxes => true;
 
+	public override string SystemBoxText(string text) =>
+		Fable3SaveLimitWords.Box(text, Fable3Elements.TagText(Fable3SaveLimitWords.Tag));
+
 	public override int TargetedBy(uint entity) => Fable3Targeting.TargetedBy(entity);
 
 	/// <summary>Whose menu a host menu or box is: this machine's player, 2 on an online joiner, else 1.</summary>

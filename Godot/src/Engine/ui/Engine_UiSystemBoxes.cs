@@ -91,6 +91,7 @@ public static class Engine_UiSystemBoxes
 		}
 
 		_asked = box.Id;
+		box = box with { Text = Refii.Core.Engine_TitleGame.Active.SystemBoxText(box.Text) };
 		Godot.GD.Print($"[system-box] the guest's box {box.Id} for user {box.User} waits: '{box.Title}', " +
 			$"{box.Buttons.Count} button(s) '{string.Join("' | '", box.Buttons)}', focus {box.Focus}, flags {box.Flags:X}");
 
