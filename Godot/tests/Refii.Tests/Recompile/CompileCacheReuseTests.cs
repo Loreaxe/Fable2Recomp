@@ -225,4 +225,20 @@ public sealed class CompileCacheReuseTests
         File.WriteAllText(other, "DAMAGED");
         AssertThat(install.Open().Find(install.Other)).IsNull();
     }
+
+    /// <summary>
+    /// The ReXGlue headers a player's module is compiled against carry no build time: with one, every new package
+    /// had the launcher rebuild the whole game module though nothing it reads had changed.
+    /// </summary>
+    [TestCase]
+    public void TheStagedSdkHeadersCarryNoBuildTime()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        string relative = Path.Combine("rexglue-net", "shadow", "rexglue-sdk", "CMakeLists.txt");
+        while (folder != null && !File.Exists(Path.Combine(folder.FullName, relative))) folder = folder.Parent;
+        AssertThat(folder).IsNotNull();
+        string script = File.ReadAllText(Path.Combine(folder!.FullName, relative));
+        AssertThat(script.Contains("string(TIMESTAMP", StringComparison.OrdinalIgnoreCase)).IsFalse();
+        AssertThat(script.Contains("REXGLUE_BUILD_TIMESTAMP", StringComparison.Ordinal)).IsTrue();
+    }
 }

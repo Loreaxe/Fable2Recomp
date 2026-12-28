@@ -528,6 +528,21 @@ function Refii._wrap_camera()
 		SACCamera.CalculateXY = Refii._sac_calculate_xy
 	end
 
+	-- DealWithCollision also slides PreBoundCamPos sideways when a wall stands on the side the hero strafes to,
+	-- and the next update turns the view to it: the mouse's camera keeps its own position, and still moves in
+	-- close as the shipped pass answers.
+	if type(SACCamera) == "table" and type(SACCamera.DealWithCollision) == "function" and
+			SACCamera.DealWithCollision ~= Refii._sac_deal_with_collision then
+		local shipped = SACCamera.DealWithCollision
+		Refii._sac_deal_with_collision = function(self, pos, focus, ...)
+			local kept = self.PreBoundCamPos
+			local new_focus, new_pos, collided = shipped(self, pos, focus, ...)
+			if self == RefiiMouseLookCamera then self.PreBoundCamPos = kept end
+			return new_focus, new_pos, collided
+		end
+		SACCamera.DealWithCollision = Refii._sac_deal_with_collision
+	end
+
 	-- The mouse's aim turns with the view: Godot's host aim forward (RefiiHostAimX/Y/Z) becomes the aim
 	-- camera's direction, bounded by AngleLimit, its position carried about the collision head; the pivot
 	-- and RefiiHostAimApplied are stated back to mouse_look.cpp.
@@ -640,6 +655,7 @@ do
 	A.Shaped = A.Shaped or setmetatable({}, { __mode = "k" })
 	A.Wrapped = A.Wrapped or setmetatable({}, { __mode = "k" })
 	A.Empty = {}
+	A.MousePitch = {}
 	A.LevelKeys = { "StringLength", "CageRadius", "MaxCageRadius", "SlotWidth", "SlotDepthNear", "SlotDepthFar", "TrackAmount", "HeightOffset", "FocalOffset" }
 	A.TuneFields = {
 		pitch_speed = "HeightAdjustSpeed", pitch_max = "HeightOffsetUpperBound", pitch_min = "HeightOffsetLowerBound",
@@ -831,6 +847,11 @@ do
 				local state = A.State(self.Player)
 				local pitch = state ~= nil and state.pitch or nil
 				if pitch == nil or (not pitch.shared and not A.OneHero(self.Player)) then
+					-- The shipped body eases ManualHeightOffset to 0 over 20 updates after every use
+					-- (stringandcagecamera.lua GetHeight), which suits a stick: the mouse's camera keeps its pitch.
+					pitch = self == RefiiMouseLookCamera and A.MousePitch or nil
+				end
+				if pitch == nil then
 					return get_height(self, current_pos, centre, cage_radius, ...)
 				end
 				local held = self.ManualHeightOffset

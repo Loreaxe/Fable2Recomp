@@ -598,7 +598,7 @@ public static class AndroidPhoneCompiler
     /// file the compiler read, nothing new an include could find first, and every native symbol the module
     /// binds still exported. Any doubt is false, and the launcher offers a build as before.</returns>
     /// <remarks>A bundle's identity changes far more often than this: bundle.json lists every native
-    /// library's hash, sdk-generated/include/rex/version.h holds the build's timestamp, and the bundle
+    /// library's hash, sdk-generated/include/rex/version.h names the SDK's version, and the bundle
     /// carries thousands of headers no unit reads. None of the 23 bundles compared had a tool change.</remarks>
     public static bool StillCurrent(Result built, BundleManifest apk, string nativeDirectory, Refii.Core.Engine_Title? title)
     {

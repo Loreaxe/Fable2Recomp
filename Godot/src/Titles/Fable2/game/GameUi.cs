@@ -9219,6 +9219,12 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		});
 
+		// The manager's map is read BEFORE the follow: the guest often builds a page where the last one
+		// stood, and last time's map still gives that address the old screen. The dye page then took
+		// itself for Items, asked for the wrong screen's rows and stood with every category grey.
+		Engine_UiModel.InGameScreens? manager = HostBridge.GetInGameScreens();
+		_screenOwners = manager?.Owned;
+
 		// Standing the screens comes first; the report below fires only when the live set itself
 		// changed, so a stable screen does not fill the log.
 		if (!HostBridge.FrontEndGuiIsUp)
@@ -9236,9 +9242,7 @@ public partial class GameUi : Node, IGameTitleUi
 		// claim. The pause menu's presentation is created once at game entry and never freed,
 		// so it is in the list below from the first frame of play; only this says whether the
 		// player is actually in it.
-		Engine_UiModel.InGameScreens? manager = HostBridge.GetInGameScreens();
 		Engine_UiModel.InGameScreen? screen = manager?.Current;
-		_screenOwners = manager?.Owned;
 		if (screen != _inGameScreen)
 		{
 			_inGameScreen = screen;

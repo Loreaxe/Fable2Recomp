@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using Godot;
+using Refii.Core;
 using Refii.Ui;
 
 namespace Refii.Game;
@@ -557,13 +558,7 @@ public partial class GameDebugServer
 
 		System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
 		Image image = window.GetTexture().GetImage();
-		// AN HDR-2D VIEWPORT HOLDS LINEAR LIGHT, whatever the display: the PNG takes the sRGB
-		// encode (values past 1 clip). Skipped on an HDR display before, every shot there was
-		// linear bytes read as sRGB, ~6x too dark at night. A non-HDR viewport is sRGB already.
-		if (window.UseHdr2D && image.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf or Image.Format.Rgba8)
-		{
-			image.LinearToSrgb();
-		}
+		Engine_WindowPicture.ToSrgb(image, window.UseHdr2D);
 
 		Error error = image.SavePng(path);
 		return new Dictionary<string, object?>

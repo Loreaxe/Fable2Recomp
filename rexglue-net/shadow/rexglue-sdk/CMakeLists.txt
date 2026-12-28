@@ -256,8 +256,21 @@ set(REXGLUE_FLOOR_VERSION
 rex_version_channel(REXGLUE_VERSION_CHANNEL VERSION "${REXGLUE_FULL_VERSION}")
 
 # Generate version header -- must run after REX_PLATFORM is set
-# Timestamp is set at configure time -- intentionally not updated on every rebuild
-string(TIMESTAMP REXGLUE_BUILD_TIMESTAMP "%Y%m%d_%H%M")
+# The SDK commit's date (UTC), not the clock: version.h ships in bin/recompile/include and is an
+# input of every player's game module, so a clock here made each new package rebuild the module.
+set(REXGLUE_BUILD_TIMESTAMP "unknown")
+if(_rex_git_exe)
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E env TZ=UTC0
+                ${_rex_git_exe} log -1 --format=%cd --date=format-local:%Y%m%d_%H%M
+        WORKING_DIRECTORY "${_rex_version_git_dir}"
+        OUTPUT_VARIABLE _rex_commit_date
+        ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _rex_commit_date_rc)
+    if(_rex_commit_date_rc EQUAL 0 AND _rex_commit_date MATCHES "^[0-9]+_[0-9]+$")
+        set(REXGLUE_BUILD_TIMESTAMP "${_rex_commit_date}")
+    endif()
+endif()
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/rex/version.h.in
     ${CMAKE_CURRENT_BINARY_DIR}/include/rex/version.h

@@ -222,6 +222,30 @@ public class ModCameraTests
     }
 
     [TestCase]
+    public void TheMouseCameraKeepsItsPitchAndHeadingInFable3()
+    {
+        string? root = RepoRoot();
+
+        if (root == null)
+        {
+            return;
+        }
+
+        string core = Read(root, "Godot", "src", "Titles", "Fable3", "Fable3CoreLua.cs");
+        int from = core.IndexOf("SACCamera.GetHeight = function(", StringComparison.Ordinal);
+        AssertThat(from > 0).IsTrue();
+        int mouse = core.IndexOf("pitch = self == RefiiMouseLookCamera and A.MousePitch or nil", from, StringComparison.Ordinal);
+        int shipped = core.IndexOf("return get_height(", from, StringComparison.Ordinal);
+        AssertThat(mouse > from && shipped > mouse).IsTrue();
+        AssertThat(core.Contains("A.MousePitch = {}", StringComparison.Ordinal)).IsTrue();
+
+        int kept = core.IndexOf("local kept = self.PreBoundCamPos", StringComparison.Ordinal);
+        int called = core.IndexOf("shipped(self, pos, focus, ...)", StringComparison.Ordinal);
+        int restored = core.IndexOf("if self == RefiiMouseLookCamera then self.PreBoundCamPos = kept end", StringComparison.Ordinal);
+        AssertThat(kept > 0 && called > kept && restored > called).IsTrue();
+    }
+
+    [TestCase]
     public void HiddenPartsAreKeptPerHandle()
     {
         Engine_HiddenParts.Clear();

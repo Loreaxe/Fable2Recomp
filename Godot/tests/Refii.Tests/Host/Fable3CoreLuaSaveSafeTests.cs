@@ -25,6 +25,7 @@ public class Fable3CoreLuaSaveSafeTests
 	{
 		("local save = shipped(...)", "CameraManager.GetSaveTable: builds a table (cameramanager.lua 208-213), no call"),
 		("local r1, r2, r3 = shipped(self, ...)", "RangedCombatCamera:UpdateCurrentDirection: the camera update; rangedcombatcamera.lua has no yield"),
+		("local new_focus, new_pos, collided = shipped(self, pos, focus, ...)", "SACCamera:DealWithCollision: the camera update; stringandcagecamera.lua has no yield"),
 		("local r1, r2, r3 = shipped(self, player, ...)", "CameraManager:OnLevelLoad (409-417): cameramanager.lua's one yield is IsEntityVisibleOnAnyScreen (458), not reached"),
 		("local x, y, z = fn(N(e))", "Refii._queries' XYZ: fn is Refii.position / facing / velocity, natives"),
 		("return Leave(key, before, fn(...))", "Refii._run_as_player_frames: the body a save written before the acting records holds a parked frame of, kept byte for byte and never called (TheOldRunAsPlayerBodyIsKeptForOldSaves); Refii.run_as_player itself tail-calls fn"),
