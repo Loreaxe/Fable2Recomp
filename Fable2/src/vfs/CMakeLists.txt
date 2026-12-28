@@ -177,6 +177,8 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     # The shopkeeper, the previewed item, the pending weapons and the experience counter's
     # visibility, stated from the calls that set them.
     ${REFII_VFS_ROOT}/src/hooks/shop_keeper_stated.cpp
+    # A loaded trader's shop, put back to the one its goods came from.
+    ${REFII_VFS_ROOT}/src/hooks/trader_shop_restore.cpp
     ${REFII_VFS_ROOT}/src/hooks/preview_item_stated.cpp
     ${REFII_VFS_ROOT}/src/hooks/page_fills_stated.cpp
     ${REFII_VFS_ROOT}/src/hooks/minimap_page_stated.cpp

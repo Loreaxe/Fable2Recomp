@@ -15403,6 +15403,11 @@
 0x82452F38 = { name = "rex_CECRewardGiver_TryGiveReward" }
 0x827AF5A0 = { name = "rex_CECShopkeeper_BuyPrice" }
 0x827AF6F8 = { name = "rex_CECShopkeeper_SellPrice" }
+# A loaded trader keeps the shop its goods came from (Fable2/src/vfs/src/hooks/trader_shop_restore.cpp, #221): CECShop's
+# post-load step (vf12), its reader of a ShopDataList entry (r3 the shop, r4 a ref), and the database's list walk.
+0x828E68D8 = { name = "rex_CECShop_PostLoad" }
+0x828E5F38 = { name = "rex_CECShop_ReadShopData" }
+0x829FBC40 = { name = "rex_GDBEntry_ListFields" }
 # Shared mod events (mod_events.cpp): the chest's Open and its open action's update, the shopkeeper's buy and sell.
 0x8253D358 = { name = "rex_CECChest_Open" }
 0x82867DF8 = { name = "rex_CAction_OpenChest_Update" }
