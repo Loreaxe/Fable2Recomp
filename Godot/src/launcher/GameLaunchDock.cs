@@ -79,6 +79,9 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		public ProgressBar CardProgress = null!;
 		public readonly List<TitleCardOverflowAction> OverflowActions = new();
 		public TitleCardActionKind CurrentAction = TitleCardActionKind.None;
+
+		/// <summary>Which face the action button wears: the install one or the plain one; null before the first.</summary>
+		public bool? InstallFace;
 	}
 
 	private readonly Dictionary<Engine_Title, CardWidgets> _cards = new();
@@ -380,6 +383,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			StylePopup(w.OverflowButton.GetPopup(), bodySize);
 
 			ApplyPrimaryButtonStyle(w.ActionButton, ctaSize);
+			w.InstallFace = false;
 		}
 	}
 
@@ -429,7 +433,12 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			}
 
 			bool isInstallStyle = state.Action == TitleCardActionKind.Install;
-			ApplyCardPrimaryFace(w.ActionButton, isInstallStyle);
+			if (w.InstallFace != isInstallStyle)
+			{
+				// Only on a change: this runs at every refresh, and each face is four new styleboxes.
+				ApplyCardPrimaryFace(w.ActionButton, isInstallStyle);
+				w.InstallFace = isInstallStyle;
+			}
 
 			w.StatusLabel.Text = state.StatusText;
 			w.StatusLabel.TooltipText = state.StatusText;

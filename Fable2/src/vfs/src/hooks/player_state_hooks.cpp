@@ -78,6 +78,7 @@
 #include "core/player_store_rule.h"
 #include "core/refii_mod.h"
 #include "core/refii_mod_events.h"
+#include "core/save_owed_create.h"
 #include "core/save_refused.h"
 #include "hooks/entity_save_takeout.h"
 #include "hooks/entity_save_wrap.h"
@@ -87,6 +88,7 @@
 #include "hooks/visit_record.h"
 #include "vfs_hooks_private.h"
 
+PPC_EXTERN_FUNC(__imp__rex_lhSaveManager_CreateSave);
 PPC_EXTERN_FUNC(__imp__rex_lhSaveManager_WritePackage);
 PPC_EXTERN_FUNC(__imp__rex_lhSaveManager_WriteHeroPackage);
 PPC_EXTERN_FUNC(__imp__rex_lhSaveManager_LoadFromDevice);
@@ -234,6 +236,54 @@ void RefreshPlayerTwoAchievements(PPCContext& ctx, uint8_t* base, const char* wh
 
 }  // namespace
 
+namespace {
+
+refii::saves::OwedCreate g_owed_create;
+
+/// Runs the save create (r3 the manager; the user is the signed-in one, which it reads itself); whether the
+/// save is there. `refused`: whether it was the disk that refused it.
+bool CreateSave(PPCContext& ctx, uint8_t* base, bool& refused) {
+  const uint32_t manager = ctx.r3.u32;
+  refii::saves::ForgetRefusals();
+  __imp__rex_lhSaveManager_CreateSave(ctx, base);
+  refused = RefiiContentTakeSaveFailure() != 0;
+  const bool made = (ctx.r3.u32 & 0xFFu) != 0u && !refused;
+  g_owed_create.Created(refii::mods::LoadU32(base, refii::guest::Address(kSignedInUser)), made, LhText(base, manager));
+  return made;
+}
+
+/// Before player one's package (`name_at` the LHString it is to go to): the create that was refused
+/// (core/save_owed_create.h). False, the player told, when there is still no save the package may go to.
+bool PayOwedCreate(PPCContext& ctx, uint8_t* base, uint32_t manager, uint32_t name_at) {
+  if (!g_owed_create.Owes(refii::mods::LoadU32(base, refii::guest::Address(kSignedInUser)), LhText(base, manager))) {
+    return true;
+  }
+  PPCContext work = refii::mods::Frame(ctx);
+  work.r3.u64 = manager;
+  bool refused = false;
+  const bool made = CreateSave(work, base, refused);
+  const std::string name = LhText(base, manager);
+  if (made && name == LhText(base, name_at)) {
+    REXLOG_INFO("Refii saves: made the new hero's save '{}' that was refused before", name);
+    return true;
+  }
+  REXLOG_WARN("Refii saves: '{}' is NOT written: the new hero's save {} '{}'", LhText(base, name_at),
+              made ? "is" : "still cannot be made, the manager names", name);
+  refii::mods::PostEvent(refii::saves::kHostSaveRefusedKind, {});
+  return false;
+}
+
+}  // namespace
+
+// A new game's save (TU1 sub_82445050 / disc sub_824E8648, from the front end's commit alone: `bl` TU1
+// 0x823797FC). Refused, it answers 0, names no save and the commit goes on. The player hears of it at the
+// first save in the game, which makes up for it; the front end is on its way out here.
+REX_EXTERN(rex_lhSaveManager_CreateSave) {
+  REX_FUNC_PROLOGUE();
+  bool refused = false;
+  (void)CreateSave(ctx, base, refused);
+}
+
 // The full write: r4 the package's name, r5 the player number, r7 whether failquestsave.bin is written
 // too (WriteSave's second file: `mr r29,r7` 0x824457FC / disc 0x824E8DF4). TU1 0x824457E8. Our entity
 // sections go into the store before it is written beside the package (hooks/entity_save_wrap.h).
@@ -243,6 +293,11 @@ REX_EXTERN(rex_lhSaveManager_WritePackage) {
   const uint32_t name_at = ctx.r4.u32;
   const uint32_t player = ctx.r5.u32;
   const bool fail_quest = (ctx.r7.u32 & 0xFFu) != 0u;
+  if (player == 1u && !PayOwedCreate(ctx, base, ctx.r3.u32, name_at)) {
+    ctx.r3.u64 = 0u;
+    Written(ctx, base, name_at, player, false);
+    return;
+  }
   if (player == 1u) {
     // The world is in this package: player two's household as it stands goes with it.
     PPCContext stash = ctx;
@@ -289,6 +344,11 @@ REX_EXTERN(rex_lhSaveManager_WriteHeroPackage) {
       RaiseSaveWritten(ctx, base, target, player, false);
       return;
     }
+  }
+  if (player == 1u && !PayOwedCreate(ctx, base, manager, name_at)) {
+    ctx.r3.u64 = 0u;
+    Written(ctx, base, name_at, player, false);
+    return;
   }
   refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WriteHeroPackage(ctx, base);

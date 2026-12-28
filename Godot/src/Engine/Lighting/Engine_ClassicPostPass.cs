@@ -220,7 +220,8 @@ public sealed class Engine_ClassicPostPass
         text.Append("layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n");
         text.Append(sprite
             ? "layout(rgba16f, set = 0, binding = 0) uniform restrict image2D xr_target;\n"
-            : "layout(rgba16f, set = 0, binding = 0) uniform restrict writeonly image2D xr_target;\n");
+            : "layout(rgba16f, set = 0, binding = 0) uniform restrict " +
+                (store.Contains("imageLoad(xr_target", StringComparison.Ordinal) ? string.Empty : "writeonly ") + "image2D xr_target;\n");
         text.Append("layout(set = 0, binding = 1, std430) restrict readonly buffer XrConstants { vec4 v[]; } xr_constants;\n");
         text.Append("layout(set = 0, binding = 2, std430) restrict readonly buffer XrState { float v[]; } xr_state;\n");
         if (sprite)

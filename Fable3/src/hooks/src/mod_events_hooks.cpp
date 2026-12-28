@@ -21,6 +21,7 @@
 
 #include "core/payload_bridge.h"
 #include "core/mod_values.h"
+#include "core/save_owed_create.h"
 #include "core/save_refused.h"
 #include "gui_statements.h"
 #include "interaction_guiworld.h"
@@ -845,11 +846,86 @@ void RaiseSaveWritten(uint8_t* base, uint32_t name, int32_t player, bool ok) {
 
 }  // namespace
 
+namespace {
+
+/// The user who started the game: player one on this machine, who a couch partner is not.
+const refii::guest::Addr kSaveStartUser{0x832DF7BCu};
+
+refii::saves::OwedCreate g_owed_create;
+
+/// Runs the save create for `user`; whether the save is there. The player is told of a refused one.
+/// `refused`, when given: whether it was the disk that refused it.
+bool CreateSave(PPCContext& ctx, uint8_t* base, bool* refused = nullptr) {
+  const uint32_t manager = ctx.r3.u32;
+  const uint32_t user = ctx.r4.u32;
+  const bool partner = user != Word(base, kSaveStartUser);
+  refii::saves::ForgetRefusals();
+  __imp__rex_lhSaveManager_CreateSave(ctx, base);
+  const bool answered = (ctx.r3.u32 & 0xFFu) != 0u;
+  const bool failure = RefiiContentTakeSaveFailure() != 0;
+  const bool made = answered && !failure;
+  if (failure) {
+    refii::mods::PostEvent(partner ? refii::saves::kHostNewHeroRefusedKind : refii::saves::kHostSaveRefusedKind, {});
+  }
+  if (refused != nullptr) {
+    *refused = failure;
+  }
+  if (!partner) {
+    g_owed_create.Created(user, made, CharString(base, manager));
+  }
+  return made;
+}
+
+/// Before player one's package (`user` its user, `name` the CCharString* it is to go to): the create that
+/// was refused. False when there is still no save the package may go to.
+bool PayOwedCreate(PPCContext& ctx, uint8_t* base, uint32_t manager, uint32_t name, uint32_t user) {
+  if (!g_owed_create.Owes(user, CharString(base, manager))) {
+    return true;
+  }
+  PPCContext work = Frame(ctx);
+  work.r3.u64 = manager;
+  work.r4.u64 = user;
+  bool refused = false;
+  if (!CreateSave(work, base, &refused)) {
+    REXLOG_WARN("Refii saves: the new hero's save still cannot be made; '{}' is NOT written without it",
+                CharString(base, name));
+    if (!refused) {
+      refii::mods::PostEvent(refii::saves::kHostSaveRefusedKind, {});  // no free slot: not the disk, but not saved
+    }
+    return false;
+  }
+  const std::string made = CharString(base, manager);
+  if (made != CharString(base, name)) {
+    REXLOG_WARN("Refii saves: the new hero's save is '{}', not '{}'; the next save goes there", made,
+                CharString(base, name));
+    refii::mods::PostEvent(refii::saves::kHostSaveRefusedKind, {});
+    return false;
+  }
+  REXLOG_INFO("Refii saves: made the new hero's save '{}' that was refused before", made);
+  return true;
+}
+
+}  // namespace
+
+// A new hero's save (r3 manager, r4 the user; TU3 sub_822F85A8 / disc sub_822F4D00): the couch partner who
+// joins without one, a new game. Refused, it answers 0 and names no save (the manager's +4 / +0 are set
+// only after the package was made, 0x822F8868 / 0x822F887C), and neither caller tells. A new game's is made
+// up for at the next save (core/save_owed_create.h). The join does not look at the answer
+// (`bl` 0x8245AA84, `li r6,1` 0x8245AA88): player two's writer then finds no name (0x822F9130, SaveGame
+// 0x822F8C80), so that hero is never saved in the session and no writer runs that could say so. The player
+// is told here, a partner with words of its own.
+REX_EXTERN(rex_lhSaveManager_CreateSave) { (void)CreateSave(ctx, base); }
+
 // save_written. The full package writer and the hero-only one (r3 manager, r4 CCharString* the
 // package, r5 the guest player whose hero it saves; r3 1 written, 0 failed), after each.
 REX_EXTERN(rex_lhSaveManager_WritePackage) {
   const uint32_t name = ctx.r4.u32;
   const int32_t player = refii::fable3::SessionPlayerOfWrite(ctx.r5.u32, refii_bridge_player_owned());
+  if (!PayOwedCreate(ctx, base, ctx.r3.u32, name, ctx.r6.u32)) {
+    ctx.r3.u64 = 0u;
+    RaiseSaveWritten(base, name, player, false);
+    return;
+  }
   refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WritePackage(ctx, base);
   const bool ok = refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u);
@@ -875,6 +951,11 @@ REX_EXTERN(rex_lhSaveManager_WriteHeroPackage) {
       return;
     }
   }
+  if (g_saving_player_two == 0 && !PayOwedCreate(ctx, base, ctx.r3.u32, name, ctx.r6.u32)) {
+    ctx.r3.u64 = 0u;
+    RaiseSaveWritten(base, name, player, false);
+    return;
+  }
   refii::fable3::t_temporary_hero.Begin();
   refii::saves::ForgetRefusals();
   __imp__rex_lhSaveManager_WriteHeroPackage(ctx, base);
@@ -896,17 +977,6 @@ REX_EXTERN(rex_lhSaveManager_WritePlayerTwo) {
   ++g_saving_player_two;
   __imp__rex_lhSaveManager_WritePlayerTwo(ctx, base);
   --g_saving_player_two;
-}
-
-// A new hero's save (r3 manager, r4 the user; TU3 sub_822F85A8 / disc sub_822F4D00): the couch partner who
-// joins without one, a new game. Refused, it answers 0 and names no save (the manager's +4 / +0 are set
-// only after the package was made, 0x822F8868 / 0x822F887C), and the join does not look at the answer
-// (`bl` 0x8245AA84, `li r6,1` 0x8245AA88). Player two's writer then finds no name (0x822F9130, SaveGame 0x822F8C80), so that
-// hero is never saved in the session and no writer runs that could say so. The player is told here.
-REX_EXTERN(rex_lhSaveManager_CreateSave) {
-  refii::saves::ForgetRefusals();
-  __imp__rex_lhSaveManager_CreateSave(ctx, base);
-  (void)refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u, refii::saves::kHostNewHeroRefusedKind);
 }
 
 // ---------------------------------------------------------------------------------------------

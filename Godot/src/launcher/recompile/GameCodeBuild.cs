@@ -4312,6 +4312,38 @@ public static class GameCodeBuild
 			? Path.Combine(cacheOverride, "logs", "refii-launcher.log")
 			: LauncherPaths.GetLauncherLogPath();
 
+	/// <summary>The most the build log grows to before it starts over: several complete builds of both games.</summary>
+	internal const long LogLimitBytes = 16L * 1024 * 1024;
+
+	/// <summary>
+	/// Starts the log over once it is larger than <paramref name="limit"/>. Its newest part, no more than the
+	/// limit, stays beside it as ".1" in place of the one before, so the two never hold more than about twice that.
+	/// </summary>
+	internal static void RollLog(string path, long limit = LogLimitBytes)
+	{
+		try
+		{
+			var log = new FileInfo(path);
+			if (!log.Exists || log.Length <= limit)
+			{
+				return;
+			}
+
+			using (FileStream from = log.OpenRead())
+			using (FileStream to = File.Create(path + ".1"))
+			{
+				from.Seek(-limit, SeekOrigin.End);
+				from.CopyTo(to);
+			}
+
+			File.Delete(path);
+		}
+		catch (Exception)
+		{
+			// A log that cannot be moved is no reason to stop a build.
+		}
+	}
+
 	private static void FlushLogBufferLocked()
 	{
 		if (s_logBuffer == null || s_logBuffer.Length == 0 || string.IsNullOrEmpty(s_logBufferPath))
@@ -4327,6 +4359,7 @@ public static class GameCodeBuild
 				Directory.CreateDirectory(directory);
 			}
 
+			RollLog(s_logBufferPath);
 			File.AppendAllText(s_logBufferPath, s_logBuffer.ToString());
 		}
 		catch (Exception)
@@ -4374,6 +4407,7 @@ public static class GameCodeBuild
 					Directory.CreateDirectory(directory);
 				}
 
+				RollLog(path);
 				File.AppendAllText(path, formatted);
 			}
 			catch (Exception)

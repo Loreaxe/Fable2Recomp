@@ -59,7 +59,36 @@ public class SaveRefusedTests
 		int call = hooks.IndexOf("  __imp__rex_lhSaveManager_CreateSave(ctx, base);", System.StringComparison.Ordinal);
 		AssertThat(call).IsGreater(0);
 		AssertThat(hooks[(call - 60)..call]).Contains("ForgetRefusals();");
-		AssertThat(hooks[call..(call + 160)]).Contains("ReallyWritten(");
+		AssertThat(hooks[call..(call + 160)]).Contains("RefiiContentTakeSaveFailure()");
+	}
+
+	/// <summary>
+	/// A package written after a refused create has no SaveUID.bin and cannot be loaded: the writers of both
+	/// titles run the create first (core/save_owed_create.h, tools/tests/save_owed_create_test.cpp).
+	/// </summary>
+	[TestCase]
+	public void TheWritersOfBothTitlesMakeUpForARefusedCreateFirst()
+	{
+		foreach (string hooks in new[]
+		{
+			Text("Fable2", "src", "vfs", "src", "hooks", "player_state_hooks.cpp"),
+			Text("Fable3", "src", "hooks", "src", "mod_events_hooks.cpp"),
+		})
+		{
+			AssertThat(hooks).Contains("REX_EXTERN(rex_lhSaveManager_CreateSave) {");
+			foreach (string writer in new[] { "WritePackage", "WriteHeroPackage" })
+			{
+				int hook = hooks.IndexOf($"REX_EXTERN(rex_lhSaveManager_{writer}) {{", System.StringComparison.Ordinal);
+				int call = hooks.IndexOf($"  __imp__rex_lhSaveManager_{writer}(ctx, base);", System.StringComparison.Ordinal);
+				AssertThat(hook).IsGreater(0);
+				AssertThat(hooks[hook..call]).Contains("!PayOwedCreate(");
+			}
+		}
+
+		foreach (string config in new[] { "Fable2TU1", "Fable2" })
+		{
+			AssertThat(Text("Fable2", "versions", config, "refii_config.toml")).Contains("rex_lhSaveManager_CreateSave");
+		}
 	}
 
 	/// <summary>

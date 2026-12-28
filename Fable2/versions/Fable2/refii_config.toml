@@ -10820,6 +10820,7 @@
 0x823401B0 = { name = "rex_lhWorld_ActivateLayer" }
 0x823404A0 = { name = "rex_lhWorld_DeactivateLayer" }
 0x824E93A8 = { name = "rex_lhSaveManager_WriteSave" }
+0x824E8648 = { name = "rex_lhSaveManager_CreateSave" }
 0x824E8DE0 = { name = "rex_lhSaveManager_WritePackage" }
 0x824E9020 = { name = "rex_lhSaveManager_WriteHeroPackage" }
 0x824EA150 = { name = "rex_lhSaveManager_LoadFromDevice" }

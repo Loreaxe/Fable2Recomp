@@ -54,7 +54,12 @@ public partial class Engine_PostFxEffect
 
     private static readonly (string Name, string Value)[] NoFixups = System.Array.Empty<(string, string)>();
 
-    private const string CompositeStore = "vec4(xr_srgb_decode(clamp((c).rgb, 0.0, 1.0)), 1.0)";
+    /// <summary>
+    /// The composite is written over the scene colour, whose alpha the engine hands to FSR 2 and 3.1 as the reactive
+    /// mask (get_internal_texture_reactive): it stays as the scene left it. 1 there is "no history" for every pixel.
+    /// </summary>
+    private const string CompositeStore =
+        "vec4(xr_srgb_decode(clamp((c).rgb, 0.0, 1.0)), imageLoad(xr_target, xr_pixel).a)";
 
     private Engine_ClassicPostPass? _cDownscale4;
     private Engine_ClassicPostPass? _cLuminance;
