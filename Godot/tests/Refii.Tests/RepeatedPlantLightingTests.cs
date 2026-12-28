@@ -31,6 +31,12 @@ public sealed class RepeatedPlantLightingTests
             Write(data, 32 + (i * 4), box[i]);
         }
 
+        float[] sphere = { 0.1f, -0.1f, 0.25f, 0.4f };
+        for (int i = 0; i < 4; i++)
+        {
+            Write(data, 16 + (i * 4), sphere[i]);
+        }
+
         data[76] = kind;
         data[77] = 1;
         data[78] = repeated ? (byte)1 : (byte)0;
@@ -57,6 +63,16 @@ public sealed class RepeatedPlantLightingTests
         AssertThat(gradient.X).IsEqual(1f);
         AssertThat(gradient.Z).IsEqualApprox(0.5f, 1e-5f);
         AssertThat((0.5f * gradient.Y) + gradient.Z).IsEqualApprox(1f, 1e-5f);
+    }
+
+    /// <summary>A far tree's card is sized by it; without it the mesh's box stood in, half as large again.</summary>
+    [TestCase]
+    public void TheHeadersSphereIsReadForAModelTheStrictReaderRefuses()
+    {
+        float[] sphere = Info(2, false).FileBoundingSphere;
+        AssertThat(sphere.Length).IsEqual(4);
+        AssertThat(sphere[2]).IsEqual(0.25f);
+        AssertThat(sphere[3]).IsEqual(0.4f);
     }
 
     [TestCase]

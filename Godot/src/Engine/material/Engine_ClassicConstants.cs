@@ -311,6 +311,17 @@ public static class Engine_ClassicConstants
         }
     }
 
+    /// <summary>A stage's rows as the graphics card holds them, for the debug channel: reads it back. Null before the first upload.</summary>
+    public static Image? ReadUploaded(bool pixel)
+    {
+        ImageTexture? texture;
+        lock (Gate)
+        {
+            texture = (pixel ? _pixel : _vertex).Texture;
+        }
+        return texture is null ? null : RenderingServer.Texture2DGet(texture.GetRid());
+    }
+
     /// <summary>Rows handed out and live, for the debug channel.</summary>
     public static int LiveRows
     {

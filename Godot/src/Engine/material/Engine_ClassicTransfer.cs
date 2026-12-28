@@ -221,6 +221,10 @@ public static class Engine_ClassicTransfer
     public static Material? SurfaceOverride(MeshInstance3D node, int surface) =>
         States.TryGetValue(node, out State? state) && surface < state.Overrides.Length ? state.Overrides[surface] : null;
 
+    /// <summary>The placement's first row of the shared transfer constants, how many it has, and whether a pair still waits for its shader.</summary>
+    public static (int Row, int Rows, bool Waiting) RowsOf(MeshInstance3D node) =>
+        States.TryGetValue(node, out State? state) ? (state.PrtRow, state.PrtRows, state.Waiting) : default;
+
     /// <summary>Instances whose AMB2 pair waited for its shader's parse (Engine_ClassicShaders.Settled).</summary>
     private static readonly HashSet<MeshInstance3D> Pending = new();
     private static readonly List<MeshInstance3D> Retrying = new();

@@ -488,7 +488,7 @@ public partial class GameDebugServer : Node
 						"menu", "action", "call", "lua", "call-result", "poke", "heap", "heapcensus",
 						"probe", "guestlog", "mark", "uirecord", "metrics", "input-record", "input-replay",
 						"wait", "log", "shot", "flicker", "press", "hold", "key", "mouse", "input", "pads", "gdb", "achievements",
-						"gpuprofile", "capture", "hang", "worldicons",
+						"gpuprofile", "capture", "hang", "worldicons", "node",
 					},
 				};
 	}

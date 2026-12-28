@@ -211,6 +211,9 @@ public static class Engine_ClassicShaders
     private sealed class ComposedAt
     {
         public volatile bool Ready;
+
+        /// <summary>The server shader exists. <see cref="Ready"/> alone is also set when the upload was cancelled.</summary>
+        public volatile bool Made;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Shader, ComposedAt> Composed = new();
@@ -238,16 +241,49 @@ public static class Engine_ClassicShaders
         }
     }
 
-    /// <summary>Compiles the shader on this thread if the pool has not yet (waiting for it if it is compiling now).</summary>
-    public static void Settle(Shader shader)
+    /// <summary>
+    /// Returns when the shader is compiled, waiting for it if it is not yet. A worker's upload runs in
+    /// the main thread's next upload turn, two a frame, so a shader that is already made is not asked
+    /// for again: a level's ground asks once per layer (2741 at Bower Lake, 10 ms each).
+    /// </summary>
+    public static void Settle(Shader shader) => Settle(shader, Upload);
+
+    /// <summary>As above, <paramref name="upload"/> running the work where the server shader may be made.</summary>
+    internal static void Settle(Shader shader, Action<Action> upload)
     {
-        Refii.Core.Engine_ServerSyncs.RunGpuUpload(64L * 1024L, () => _ = shader.GetRid());
+        ComposedAt? at;
         lock (Composed)
         {
-            if (Composed.TryGetValue(shader, out ComposedAt? at))
-            {
-                at.Ready = true;
-            }
+            Composed.TryGetValue(shader, out at);
+        }
+        if (at is { Made: true })
+        {
+            return;
+        }
+        upload(() => Make(shader, at));
+        if (at is not null)
+        {
+            at.Ready = true;
+        }
+    }
+
+    private static void Upload(Action work) => Refii.Core.Engine_ServerSyncs.RunGpuUpload(64L * 1024L, work);
+
+    private static void Make(Shader shader, ComposedAt? at)
+    {
+        _ = shader.GetRid();
+        if (at is not null)
+        {
+            at.Made = true;
+        }
+    }
+
+    /// <summary>A shader as <see cref="Build"/> leaves it before its compile, for the tests.</summary>
+    internal static void TrackForTest(Shader shader)
+    {
+        lock (Composed)
+        {
+            Composed.AddOrUpdate(shader, new ComposedAt());
         }
     }
 
@@ -261,7 +297,7 @@ public static class Engine_ClassicShaders
         }
         if (OS.GetThreadCallerId() != OS.GetMainThreadId())
         {
-            Refii.Core.Engine_ServerSyncs.RunGpuUpload(64L * 1024L, () => _ = shader.GetRid());
+            Upload(() => Make(shader, at));
             at.Ready = true;
             return;
         }
@@ -271,7 +307,7 @@ public static class Engine_ClassicShaders
             await CompileSlots.WaitAsync().ConfigureAwait(false);
             try
             {
-                Refii.Core.Engine_ServerSyncs.RunGpuUpload(64L * 1024L, () => _ = shader.GetRid());
+                Upload(() => Make(shader, at));
             }
             finally
             {
@@ -302,7 +338,8 @@ public static class Engine_ClassicShaders
     /// Vertex stages whose textures the title binds clamped and linear, with the samplers they
     /// declare. The landscape's height and normal maps (`Render_TextureConstantSetup_INFERRED`,
     /// bindings 311 and 359) and its paint map (`sub_8221FC40`, binding 342) all take
-    /// g_Address2DMode (2, clamp) and dword_83316FC0; so does the water's mask. Repeating, the
+    /// g_Address2DMode (2, clamp) and dword_83316FC0; so does the water's mask, and so do the far-tree
+    /// cards' two haze tables (the end of `sub_821C4A40`, 0x8220C1B0). Repeating, the
     /// last row and column of a heightfield blended with the first: a region's far edge rose
     /// into walls of the opposite edge's heights.
     /// </summary>
@@ -310,6 +347,7 @@ public static class Engine_ClassicShaders
     {
         ("VSHADER_LANDSCAPEMATERIAL", new[] { "vs_s16", "vs_s17", "vs_s18" }),
         ("VSHADER_OCEAN_WATER", new[] { "vs_s16" }),
+        ("VSHADER_TREEBILLBOARD", TreeAtmosphereSamplers),
     };
 
     /// <summary>The repeated stage's instance bake read through Engine_ClassicMaterial.RepeatedBakeDefines.</summary>

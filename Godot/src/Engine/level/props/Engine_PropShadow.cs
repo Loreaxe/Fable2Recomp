@@ -151,6 +151,10 @@ public static class Engine_PropShadow
 		return Refii.Core.Engine_ServerSyncs.InstanceColor(batch, index);
 	}
 
+	/// <summary>The batch's instance colours as its build recorded them, or null; never a readback.</summary>
+	public static Color[]? BuiltColors(MultiMesh batch) =>
+		StatedColors.TryGetValue(batch.GetInstanceId(), out Color[]? colors) ? colors : null;
+
 	/// <summary>Whether the build recorded this batch at all (whatever its count now).</summary>
 	public static bool HasRecord(MultiMesh batch) => Stated.ContainsKey(batch.GetInstanceId());
 

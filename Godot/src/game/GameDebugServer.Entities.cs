@@ -179,6 +179,12 @@ public partial class GameDebugServer
 				});
 			}
 
+			case "node":
+			{
+				// What draws a thing and how it is lit (GameDebugServer.Nodes.cs).
+				return Ok(DescribeNodes(root, GetTree().Root, GetViewport()));
+			}
+
 			case "cloth":
 			{
 				// Every live cloth body: what it stands in for, its cost and its state.

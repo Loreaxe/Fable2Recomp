@@ -79,6 +79,26 @@ public class ClassicShaderFetchTests
         AssertThat(Compiles("\tvec2 xr_dx0 = dFdx(r0.xy), xr_dy0 = dFdy(r0.xy);\n" +
             "\tr1.xyz = xr_getGradients(xr_dx0, xr_dy0).xzy;\n")).IsTrue();
 
+    /// <summary>
+    /// The far-tree cards read the haze tables in the vertex stage, which the title binds clamped:
+    /// repeating, a card straight away from the sun took half its haze from the table's sunward end.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TheFarTreeCardsReadTheHazeTablesClamped()
+    {
+        if (!Engine_ClassicShaders.Available)
+        {
+            GD.Print("[test] no translated shaders: the cards' haze samplers are not checked");
+            return;
+        }
+        string code = Engine_ClassicShaders.Compose("VSHADER_TREEBILLBOARD", "PSHADER_TREEBILLBOARD", "unshaded", 0, string.Empty)!.Code;
+        foreach (string sampler in new[] { "vs_s16", "vs_s17" })
+        {
+            AssertThat(code).Contains("uniform sampler2D " + sampler + " : hint_default_black, filter_linear, repeat_disable;");
+        }
+    }
+
     [TestCase]
     public void TheSecondViewsTwinTakesEveryFormOfFetch()
     {

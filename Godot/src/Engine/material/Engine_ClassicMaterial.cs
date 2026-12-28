@@ -162,6 +162,26 @@ public static class Engine_ClassicMaterial
     /// <summary>A classic material's composed render mode (its blend, cull and depth states), or empty.</summary>
     public static string RenderModeOf(ShaderMaterial material) =>
         material.HasMeta(RenderModeMeta) ? material.GetMeta(RenderModeMeta).AsString() : string.Empty;
+    /// <summary>
+    /// A classic material in one line, for a reader: family, the pair's tokens and entries (the
+    /// vertex entry is empty where the pair fell back to its one-light stage), render mode, and
+    /// whether it is a light-group variant or still compiling. Empty for any other material.
+    /// </summary>
+    public static string Describe(ShaderMaterial material)
+    {
+        if (!material.HasMeta(PixelTokensMeta) || !material.HasMeta(VertexTokensMeta))
+        {
+            return string.Empty;
+        }
+        string family = material.GetMeta(FamilyMeta, "STANDARDMATERIAL").AsString();
+        string Entry(string stage, StringName tokens) =>
+            Find(stage, family, material.GetMeta(tokens).AsString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        string vertex = material.HasMeta(VertexEntryMeta) ? material.GetMeta(VertexEntryMeta).AsString() : Entry("VSHADER", VertexTokensMeta);
+        return $"{family} [{material.GetMeta(PixelTokensMeta).AsString()}] ps={Entry("PSHADER", PixelTokensMeta)} vs={vertex} " +
+            $"mode=[{RenderModeOf(material)}]{(material.HasMeta(GroupVariantMeta) ? " group" : "")}" +
+            $"{(material.Shader is { } shader && !Engine_ClassicShaders.Settled(shader) ? " compiling" : "")}";
+    }
+
     private static readonly StringName FamilyMeta = "xenos_family";
     /// <summary>The bank family a classic material was built for (TREEMATERIAL, ...).</summary>
     public static StringName FamilyMetaName => FamilyMeta;

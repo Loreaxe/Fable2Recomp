@@ -74,14 +74,14 @@ public partial class Engine_ClassicBillboards : Node
         public int Signature;
         /// <summary>The capture's ambient and tree lanes, as the last card rebuild took them.</summary>
         public Vector4 CaptureAmbient, CaptureStatedX, CaptureStatedY;
-        /// <summary>The source and stated ambient <see cref="CaptureAmbient"/> was taken from.</summary>
-        public GeometryInstance3D? AmbientFrom;
-        public Vector4 AmbientHeld;
         public MeshInstance3D? Draw;
         /// <summary>The kind's model in each view's atlas.</summary>
         public readonly Impostor?[] Impostors = new Impostor?[Engine_ClassicViews.Max];
         public int Row;
         public int CellIndex = -1;
+        /// <summary>Frames captured, and when the kind first came into range and last came back into it.</summary>
+        public long Captures;
+        public Moment? First, Since;
     }
 
     /// <summary>A kind's model standing in one atlas, with the instance uniforms it was last given.</summary>
@@ -326,6 +326,12 @@ public partial class Engine_ClassicBillboards : Node
                 kind.CellIndex = -1;
                 continue;
             }
+            if (kind.CellIndex < 0)
+            {
+                kind.Since = Now(kind);
+                kind.First ??= kind.Since;
+            }
+            kind.Captures++;
             kind.CellIndex = _visible.Count;
             _visible.Add(kind);
         }
@@ -662,17 +668,7 @@ public partial class Engine_ClassicBillboards : Node
             return false;
         }
         _shaderTried = true;
-        // The tier's far cut, per placement: the cards stand from 0.75 F to the cull, and the
-        // stage draws every card of the model whatever its distance.
-        // The cards' camera uniforms belong to the view (split screen's second view reads its own).
-        string defines =
-            "instance uniform float xr_billboard_cull = 1.0e9;\n" +
-            "#define XR_BEFORE_OUTPUT(c) if (distance(v_texcoord0.xyz, xr_const(xr_ps_constants, 19).xyz) >= xr_billboard_cull) { discard; }\n" +
-            Engine_ClassicShaders.ViewParam("vs_g_CameraPos", false, Engine_ClassicRegisters.Vs.HostBillboardEye) + "\n" +
-            Engine_ClassicShaders.ViewParam("vs_g_CameraZVector", false, Engine_ClassicRegisters.Vs.HostBillboardForward) + "\n" +
-            Engine_ClassicShaders.ViewSampler("ps_g_DiffuseTextureSampler");
-        _shader = Engine_ClassicShaders.Compose(VertexEntry, PixelEntry,
-            "unshaded, depth_draw_opaque, cull_disabled, shadows_disabled, fog_disabled", 0, defines);
+        _shader = CardShader(string.Empty);
         // Before the translator carried the record's radius the stage read w = 1.
         if (_shader is null || !_shader.Code.Contains("CUSTOM0.x", StringComparison.Ordinal))
         {
@@ -681,6 +677,22 @@ public partial class Engine_ClassicBillboards : Node
             return false;
         }
         return true;
+    }
+
+    /// <summary>The card stage; <paramref name="show"/>: a statement on the output <c>c</c> before the cut (the debug channel's), or empty.</summary>
+    private static Shader? CardShader(string show)
+    {
+        // The tier's far cut, per placement: the cards stand from 0.75 F to the cull, and the
+        // stage draws every card of the model whatever its distance.
+        // The cards' camera uniforms belong to the view (split screen's second view reads its own).
+        string defines =
+            "instance uniform float xr_billboard_cull = 1.0e9;\n" +
+            "#define XR_BEFORE_OUTPUT(c) if (distance(v_texcoord0.xyz, xr_const(xr_ps_constants, 19).xyz) >= xr_billboard_cull) { discard; }" + show + "\n" +
+            Engine_ClassicShaders.ViewParam("vs_g_CameraPos", false, Engine_ClassicRegisters.Vs.HostBillboardEye) + "\n" +
+            Engine_ClassicShaders.ViewParam("vs_g_CameraZVector", false, Engine_ClassicRegisters.Vs.HostBillboardForward) + "\n" +
+            Engine_ClassicShaders.ViewSampler("ps_g_DiffuseTextureSampler");
+        return Engine_ClassicShaders.Compose(VertexEntry, PixelEntry,
+            "unshaded, depth_draw_opaque, cull_disabled, shadows_disabled, fog_disabled", 0, defines);
     }
 
     /// <summary>The capture's row: the frame's constants with the capture's exposure and eye.</summary>
@@ -765,43 +777,57 @@ public partial class Engine_ClassicBillboards : Node
     }
 
     /// <summary>
-    /// The capture's VS c28: the PRT ambient of the placement the type's slot was made for
-    /// (`sub_82221FE8` 0x822220C8 hands the item obj+0x274 / obj+0x1B0, the placement's own
-    /// environment, and the capture keeps it; 0x82222008 swaps only the light binding to the
-    /// global lights). Here the kind's first registered placement; a batch's copy carries its
-    /// environment as its instance colour (xr_tree_ambient.w 2), which the capture node lacks.
+    /// The capture's VS c28, the PRT ambient. The title takes that of the one placement the type's
+    /// slot was made for (`sub_82221FE8` 0x822220C8 hands the item obj+0x274 / obj+0x1B0, the
+    /// placement's own environment, and the capture keeps it; 0x82222008 swaps only the light
+    /// binding to the global lights). Which placement that is depends on the order they stream in,
+    /// and here many state no environment at all: the first of them taken for the whole kind
+    /// captured every card of it unlit. So the mean over the kind's placements that do state one,
+    /// whatever their order. A batch's copies carry theirs as instance colours
+    /// (xr_tree_ambient.w 2), which the capture node lacks.
     /// </summary>
     private static Vector4 CaptureAmbient(Kind kind)
     {
+        Vector3 sum = Vector3.Zero;
+        int stated = 0;
         foreach (GeometryInstance3D source in kind.Sources)
         {
-            if (!GodotObject.IsInstanceValid(source) || !source.IsInsideTree())
+            if (!GodotObject.IsInstanceValid(source) || !source.IsInsideTree() ||
+                !Engine_ClassicTransfer.TreeAmbientOf(source, out Vector4 ambient))
             {
                 continue;
             }
-            if (!Engine_ClassicTransfer.TreeAmbientOf(source, out Vector4 ambient))
+            if (ambient.W <= 1.5f)
             {
-                return Vector4.Zero;
+                Take(new Vector3(ambient.X, ambient.Y, ambient.Z));
+                continue;
             }
-            if (ReferenceEquals(source, kind.AmbientFrom) && ambient == kind.AmbientHeld)
+            // The build's own record only: a colour read back from the server is a synchronous trip.
+            if (source is MultiMeshInstance3D { Multimesh: { UseColors: true } batch } &&
+                Refii.Level.Engine_PropShadow.BuiltColors(batch) is { } colours)
             {
-                return kind.CaptureAmbient;
-            }
-            kind.AmbientFrom = source;
-            kind.AmbientHeld = ambient;
-            if (ambient.W > 1.5f)
-            {
-                // A batch's colours are written once, at its build (ApplyMultiMeshProbes).
-                if (source is not MultiMeshInstance3D { Multimesh: { UseColors: true, InstanceCount: > 0 } batch })
+                foreach (Color colour in colours)
                 {
-                    return Vector4.Zero;
+                    Take(new Vector3(colour.R * ambient.X, colour.G * ambient.Y, colour.B * ambient.Z));
                 }
-                Color first = Refii.Level.Engine_PropShadow.InstanceColor(batch, 0);
-                return new Vector4(first.R * ambient.X, first.G * ambient.Y, first.B * ambient.Z, 1f);
             }
-            return ambient;
         }
-        return Vector4.Zero;
+        if (stated == 0)
+        {
+            return Vector4.Zero;
+        }
+        sum /= stated;
+        return new Vector4(sum.X, sum.Y, sum.Z, 1f);
+
+        // Black is a copy the probe field has no cell for (ApplyMultiMeshProbes), not a dark place.
+        void Take(Vector3 value)
+        {
+            if (value.IsFinite() && (value.X > 0f || value.Y > 0f || value.Z > 0f))
+            {
+                sum += value;
+                stated++;
+            }
+        }
     }
 
     /// <summary>
@@ -871,6 +897,14 @@ public partial class Engine_ClassicBillboards : Node
     /// </summary>
     private ShaderMaterial? CaptureMaterial(ShaderMaterial own)
     {
+        // A batch's light group stands on the mesh all its copies share (Engine_ClassicLitInstances),
+        // so which variant is there depends on when this is asked. The title captures under the
+        // global lights (`sub_82221FE8` 0x82222008): the material the variant was made from.
+        if (own.HasMeta(Engine_ClassicMaterial.GroupVariantMeta) &&
+            own.GetMeta(Engine_ClassicMaterial.GroupSourceMeta).Obj is ShaderMaterial source)
+        {
+            own = source;
+        }
         if (!own.HasMeta(Engine_ClassicMaterial.ClassicMeta))
         {
             return null;

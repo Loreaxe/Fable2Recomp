@@ -29,6 +29,34 @@ public partial class Engine_ClassicImpostorMips : CompositorEffect
     /// <summary>What the billboards sample; empty until the first frame that captured.</summary>
     public Texture2Drd Texture { get; } = new();
 
+    /// <summary>Captures mipped, and targets made (one per atlas size), for the debug channel.</summary>
+    public (long Renders, long Targets) Counts => (System.Threading.Volatile.Read(ref _renders), System.Threading.Volatile.Read(ref _targets));
+
+    /// <summary>
+    /// Mip 0 read back, for the debug channel; null before the first capture. Texture2Drd.GetImage
+    /// cannot: Godot's Image wants a mip chain down to one texel and the title's stops at four.
+    /// Waits for the render thread. Main thread.
+    /// </summary>
+    public Image? ReadTop()
+    {
+        byte[]? data = null;
+        Vector2I size = default;
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            if (_rd is not null && _target.IsValid)
+            {
+                size = _targetSize;
+                data = _rd.TextureGetData(_target, 0);
+            }
+        }));
+        RenderingServer.ForceSync();
+        int top = size.X * size.Y * 8;  // RGBA16F
+        return data is null || top == 0 || data.Length < top
+            ? null
+            : Image.CreateFromData(size.X, size.Y, false, Image.Format.Rgbah, data[..top]);
+    }
+
+    private long _renders, _targets;
     private RenderingDevice? _rd;
     private Rid _shader, _pipeline, _linear, _target;
     private Vector2I _targetSize;
@@ -80,7 +108,8 @@ public partial class Engine_ClassicImpostorMips : CompositorEffect
         {
             Width = (uint)size.X, Height = (uint)size.Y, Mipmaps = Mips,
             Format = RenderingDevice.DataFormat.R16G16B16A16Sfloat,
-            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit,
+            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit |
+                RenderingDevice.TextureUsageBits.CanCopyFromBit,  // read back by the debug channel only
         }, new RDTextureView());
         ulong bytes = 0;
         for (int mip = 0; mip < Mips; mip++)
@@ -95,6 +124,7 @@ public partial class Engine_ClassicImpostorMips : CompositorEffect
                 RenderingDevice.TextureSliceType.Slice2D);
         }
         _targetSize = size;
+        System.Threading.Interlocked.Increment(ref _targets);
         Rid rid = _target;
         Texture2Drd texture = Texture;
         Callable.From(() => texture.TextureRdRid = rid).CallDeferred();
@@ -122,6 +152,7 @@ public partial class Engine_ClassicImpostorMips : CompositorEffect
         }
         var size = new Vector2I((int)format.Width, (int)format.Height);
         EnsureTarget(size);
+        System.Threading.Interlocked.Increment(ref _renders);
         // Mip 0 sampled from the capture's colour at its own texel centres (a render buffer is not
         // copyable), each further mip the box of the one above.
         Span<Rid> rids = stackalloc Rid[2];

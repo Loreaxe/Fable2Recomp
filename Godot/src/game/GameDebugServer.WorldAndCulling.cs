@@ -1528,6 +1528,18 @@ public partial class GameDebugServer
 					}
 				}
 
+				// `farTrees`: true, or a path for the captured atlas (.exr): what the far trees' cards
+				// are drawn from, alone, since it reads the graphics card back. Ask twice, half a second
+				// apart: the first call draws the cards into pictures of their own, the second reads them.
+				if (root.TryGetProperty("farTrees", out JsonElement ft) && ft.ValueKind is JsonValueKind.True or JsonValueKind.String)
+				{
+					return Ok(new Dictionary<string, object?>
+					{
+						["farTrees"] = Refii.Models.Engine_ClassicBillboards.Instance?.Describe(
+							ft.ValueKind == JsonValueKind.String ? ft.GetString() : null),
+					});
+				}
+
 				static Dictionary<string, object?> Registers(bool pixel, (string Name, int Register, int Count)[] list)
 				{
 					var block = new Dictionary<string, object?>();

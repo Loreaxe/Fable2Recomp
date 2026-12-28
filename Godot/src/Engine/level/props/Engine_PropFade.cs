@@ -121,6 +121,30 @@ public static class Engine_PropFade
 		Refii.Entities.Engine_ShadowTwinDither.Band(node, fadeOut.X);
 	}
 
+	/// <summary>The band and arrival a node was last given, for a reader; false when it has no band. No render-thread wait.</summary>
+	public static bool TryBandOf(GeometryInstance3D node, out Vector4 fadeIn, out Vector4 fadeOut, out Vector3 centre, out float alpha)
+	{
+		bool banded = States.TryGetValue(node, out Held? held) && held.Banded;
+		(fadeIn, fadeOut, centre) = banded ? (held!.FadeIn, held.FadeOut, held.Centre) : default;
+		alpha = held?.Alpha ?? 1f;
+		return banded;
+	}
+
+	/// <summary>What the tree and body stages keep of a copy at <paramref name="distance"/> under a band (their own terms).</summary>
+	public static float BandFactor(Vector4 fadeIn, Vector4 fadeOut, float distance)
+	{
+		float kept = 1f;
+		if (fadeOut.Y > 0f)
+		{
+			kept *= MathF.Pow(Math.Clamp((fadeOut.X - distance) * fadeOut.Y, 0f, 1f), fadeOut.Z);
+		}
+		if (fadeIn.Y > 0f)
+		{
+			kept *= MathF.Pow(Math.Clamp((distance - fadeIn.X) * fadeIn.Y, 0f, 1f), fadeIn.Z);
+		}
+		return kept;
+	}
+
 	private static void StateAlpha(GeometryInstance3D node, float alpha)
 	{
 		node.SetInstanceShaderParameter(Alpha, alpha);

@@ -967,6 +967,24 @@ public static class Engine_MdlData
             info.NormalGradientBottom = BigEndianSingle(data, Block + 18);
         }
 
+        // The header's sphere (+16). Every shipped tree is read here too: without it a far tree's
+        // card took the half diagonal of the mesh's box, 1.46 times the large oak's own radius.
+        if (info.FileBoundingSphere.Length == 0)
+        {
+            var sphere = new float[4];
+            bool finite = true;
+            for (int k = 0; k < 4; k++)
+            {
+                sphere[k] = BigEndianSingle(data, 16 + (k * 4));
+                finite &= float.IsFinite(sphere[k]);
+            }
+
+            if (finite)
+            {
+                info.FileBoundingSphere = sphere;
+            }
+        }
+
         // The header's box (+32), which the gradient's height ramp is measured over. Every
         // repeated model is read here and not by Engine_MdlEngine; without the box its plants
         // had no gradient, so upright grass cards kept level normals and took no noon sun.

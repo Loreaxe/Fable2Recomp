@@ -176,8 +176,14 @@ public partial class Engine_TreeCards : Node
         return (choice.Turn, choice.PerFrame, choice.StartScale);
     }
 
-    /// <summary>This process's choice (`tree_billboards`). Any thread.</summary>
-    public static bool On => Chosen.Value.On;
+    /// <summary>
+    /// Whether these cards draw: this process's choice (`tree_billboards`), and never under Classic,
+    /// whose own far trees (Refii.Models.Engine_ClassicBillboards) stand in the same places. Any thread.
+    /// </summary>
+    public static bool On => Draws(Chosen.Value.On, Engine_RendererMode.ClassicActive);
+
+    /// <summary><see cref="On"/> for these settings. Pure.</summary>
+    internal static bool Draws(bool chosen, bool classic) => chosen && !classic;
 
     /// <summary>`tree_billboard_start_scale` as this process reads it, held to [1, 8]. Any thread.</summary>
     public static float StartScaleChosen => Chosen.Value.StartScale;

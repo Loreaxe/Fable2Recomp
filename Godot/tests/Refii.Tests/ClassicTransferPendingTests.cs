@@ -112,6 +112,13 @@ public sealed class ClassicTransferPendingTests
             AssertThat(ReferenceEquals(second.GetSurfaceOverrideMaterial(0),
                 Engine_ClassicTransfer.SurfaceOverride(second, 0))).IsTrue();
             AssertThat(Engine_ClassicTransfer.PendingCount).IsEqual(0);
+
+            // The debug channel's `node` op tells the pair and the row apart from the plain material.
+            using var request = System.Text.Json.JsonDocument.Parse("{\"near\":[0,0,0],\"count\":200}");
+            string said = Engine_Json.SerializeGraph(Refii.Game.GameDebugServer.DescribeNodes(request.RootElement, second, null),
+                typeof(System.Collections.Generic.Dictionary<string, object?>));
+            GD.Print("[test] " + said);
+            AssertThat(said).Contains("AMB2").Contains("ps=").Contains("\"waiting\":false");
         }
         finally
         {

@@ -27,6 +27,18 @@ public sealed class TreeCardTests
         AssertThat(Engine_TreeCardMaths.CardFade(0f, cull, 60f)).IsEqual(0f);
     }
 
+    /// <summary>
+    /// Classic has its own far trees (Engine_ClassicBillboards): with these drawn as well, their
+    /// picture, lit once at the load and without the title's haze, covered them.
+    /// </summary>
+    [TestCase]
+    public void TheseCardsNeverDrawOverClassicsOwn()
+    {
+        AssertThat(Engine_TreeCards.Draws(chosen: true, classic: true)).IsFalse();
+        AssertThat(Engine_TreeCards.Draws(chosen: true, classic: false)).IsTrue();
+        AssertThat(Engine_TreeCards.Draws(chosen: false, classic: false)).IsFalse();
+    }
+
     [TestCase]
     public void TreeFarReachTrimsTheCardsOnlyWhenNearer()
     {

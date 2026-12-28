@@ -445,6 +445,53 @@ public static class Engine_ClassicLitInstances
         }
     }
 
+    /// <summary>How a node is lit, for a reader: what it names, its zone, its groups' lights and the lights that reach its bounds and are left out.</summary>
+    public readonly record struct Lit(
+        uint Entity, uint Record, uint Zone, bool Unpaired, List<(int Row, List<Engine_ClassicLights.Light> Lights)> Groups,
+        List<Engine_ClassicLights.Light> LeftOut);
+
+    /// <summary><see cref="Lit"/> of <paramref name="node"/>, or null when it is not lit per instance. Main thread.</summary>
+    public static Lit? DescribeOf(GeometryInstance3D node, Aabb worldBounds)
+    {
+        lock (_entries)
+        {
+            if (!_entries.TryGetValue(node.GetInstanceId(), out Entry? entry))
+            {
+                return null;
+            }
+            (uint entity, uint record) = Engine_ClassicZones.Identify(node);
+            var groups = new List<(int, List<Engine_ClassicLights.Light>)>();
+            var taken = new HashSet<int>();
+            for (int g = 0; g < entry.Groups; g++)
+            {
+                var lights = new List<Engine_ClassicLights.Light>();
+                if (_sharedByRow.TryGetValue(entry.Rows[g], out SharedRow? shared))
+                {
+                    foreach (int index in shared.Lights)
+                    {
+                        taken.Add(index);
+                        if (_byIndex.TryGetValue(index, out Engine_ClassicLights.Light light))
+                        {
+                            lights.Add(light);
+                        }
+                    }
+                }
+                groups.Add((entry.Rows[g], lights));
+            }
+            var leftOut = new List<Engine_ClassicLights.Light>();
+            foreach (Engine_ClassicLights.Light light in _byIndex.Values)
+            {
+                Vector3 nearest = light.Position.Clamp(worldBounds.Position, worldBounds.End);
+                if (!taken.Contains(light.Index) && (light.Type == Engine_ClassicLights.Light.Directional ||
+                    nearest.DistanceSquaredTo(light.Position) <= light.Radius * light.Radius))
+                {
+                    leftOut.Add(light);
+                }
+            }
+            return new Lit(entity, record, Engine_ClassicZones.Of(entity, record), entry.Unpaired, groups, leftOut);
+        }
+    }
+
     /// <summary>
     /// Fable 3: the shader key counts (points, spots, every light of the draw's mask, before the
     /// cap) and the block count of the instance's group on its last assignment; false when it
