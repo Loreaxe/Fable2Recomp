@@ -319,6 +319,7 @@ struct Flattener {
         uint32_t mask;
         bool replica;
         float alpha;
+        uint32_t side = 0u;
     };
 
     void Emit(const Frame& frame) {
@@ -346,7 +347,7 @@ struct Flattener {
         }
         leaf[3] = Bits(frame.weight);
         const uint32_t role_flags = (Byte(base, frame.node + 40u) != 0u ? 1u : 0u) | (frame.additive ? 2u : 0u) |
-                                    (frame.replica ? 8u : 0u) | stated.role;
+                                    (frame.replica ? 8u : 0u) | frame.side | stated.role;
         leaf[4] = refii::hostcore::PackAnimLeafFlags(role_flags, stated.priority, stated.track);
         leaf[5] = stated.uid;
         leaf[6] = stated.ramp_in_bits;
@@ -370,12 +371,12 @@ struct Flattener {
             }
             const auto push = [&](uint32_t child, float w, float imp, bool additive, uint32_t mask) {
                 if (depth < 64 && Plausible(child)) {
-                    stack[depth++] = Frame{child, w, imp, additive, mask, frame.replica, frame.alpha};
+                    stack[depth++] = Frame{child, w, imp, additive, mask, frame.replica, frame.alpha, frame.side};
                 }
             };
             const auto push_at = [&](uint32_t child, float w, float imp, float alpha) {
                 if (depth < 64 && Plausible(child)) {
-                    stack[depth++] = Frame{child, w, imp, frame.additive, frame.mask, true, GuardAlpha(alpha)};
+                    stack[depth++] = Frame{child, w, imp, frame.additive, frame.mask, true, GuardAlpha(alpha), frame.side};
                 }
             };
             switch (Word(base, frame.node + 24u)) {
@@ -441,7 +442,14 @@ struct Flattener {
                     push(Word(base, frame.node + 28u), frame.weight, frame.importance, frame.additive, frame.node);
                     break;
                 case 5u:
-                    push(Word(base, frame.node + 32u), frame.weight, frame.importance, true, frame.mask);
+                    // The pose at +32, then its reference at +28, each marked with its side.
+                    for (uint32_t i = 0; i < 2u; ++i) {
+                        const uint32_t child = Word(base, frame.node + (i == 0u ? 32u : 28u));
+                        if (depth < 64 && Plausible(child)) {
+                            stack[depth++] = Frame{child, frame.weight, frame.importance, true, frame.mask,
+                                                   frame.replica, frame.alpha, i == 0u ? 64u : 128u};
+                        }
+                    }
                     break;
                 case 6u: {
                     // TU3: A +28 at alpha +40, B +32 at alpha +44, by +36 as a crossfade.
@@ -1867,8 +1875,57 @@ int CheckP2F3EntityAnimHelpers() {
     return 0;
 }
 
+/// A layer that is a difference (kind 5) states both of its clips, each marked with its side, and at the
+/// layer's weight; the body under it carries neither mark.
+int CheckDifferenceLayer(int32_t build) {
+    gBuild = build;
+    SyntheticMemory mem;
+    uint32_t next = 0x50000000u;
+    const auto node = [&](uint32_t kind, float weight, uint32_t first, uint32_t second) {
+        const uint32_t at = next;
+        next += 0x40u;
+        for (uint32_t i = 0; i < 0x40u; ++i) mem.Put8(at + i, 0u);
+        mem.PutF(at + 16u, weight);
+        mem.Put32(at + 24u, kind);
+        mem.Put32(at + 28u, first);
+        mem.Put32(at + 32u, second);
+        return at;
+    };
+    constexpr uint32_t kBody = 11u, kReference = 12u, kPose = 13u;
+    const uint32_t difference = node(5u, 0.5f, node(0u, 1.0f, kReference, 0u), node(0u, 1.0f, kPose, 0u));
+    const uint32_t root = node(3u, 1.0f, difference, node(0u, 1.0f, kBody, 0u));
+
+    uint32_t out[8u * anim::kLeafWords]{};
+    anim::Flattener<SyntheticMemory> walk{mem, out, 8u};
+    walk.Walk(root, 1.0f, 1.0f);
+    uint32_t seen = 0u;
+    for (uint32_t i = 0; i < walk.leaves; ++i) {
+        const uint32_t* leaf = out + i * anim::kLeafWords;
+        const uint32_t marks = leaf[4] & (2u | 64u | 128u);
+        float weight = 0.0f;
+        std::memcpy(&weight, &leaf[3], 4u);
+        const bool good = leaf[0] == kBody        ? marks == 0u && weight == 1.0f
+                          : leaf[0] == kPose      ? marks == (2u | 64u) && weight == 0.5f
+                          : leaf[0] == kReference ? marks == (2u | 128u) && weight == 0.5f
+                                                  : false;
+        if (!good) {
+            std::fprintf(stderr, "anim_state_test: difference layer: clip %u marked %u at weight %f\n", leaf[0], marks,
+                         static_cast<double>(weight));
+            return 1;
+        }
+        seen |= 1u << leaf[0];
+    }
+    if (walk.leaves != 3u || seen != ((1u << kBody) | (1u << kPose) | (1u << kReference))) {
+        std::fprintf(stderr, "anim_state_test: difference layer: %u leaves, clips %X, wanted the body, the pose and "
+                             "its reference\n", walk.leaves, seen);
+        return 1;
+    }
+    return 0;
+}
+
 int main() {
     if (CheckP2F3EntityAnimHelpers() != 0) return 1;
+    if (CheckDifferenceLayer(0) != 0 || CheckDifferenceLayer(1) != 0) return 1;
     // TU3 first, the build this synthetic guest is; then the disc's rules over the same worlds.
     if (RunBuild(0) != 0) return 1;
     return RunBuild(1);

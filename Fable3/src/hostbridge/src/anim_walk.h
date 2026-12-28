@@ -79,6 +79,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "anim_batch_cache.h"
 #include "guest_span.h"
@@ -411,6 +412,7 @@ struct Flattener {
         uint32_t mask;
         bool replica;  // the leaf's times are a replica extrapolation at `alpha`
         float alpha;
+        uint32_t side = 0u;  // which side of a difference node this is, 0 for neither
     };
 
     void Emit(const Frame& frame, const NodeHead<Memory>& head) {
@@ -439,7 +441,7 @@ struct Flattener {
         }
         leaf[3] = Bits(frame.weight);
         const uint32_t role_flags = (tail.Byte(40u) != 0u ? 1u : 0u) | (frame.additive ? 2u : 0u) |
-                                    (frame.replica ? 8u : 0u) | stated.role;
+                                    (frame.replica ? 8u : 0u) | frame.side | stated.role;
         leaf[4] = refii::hostcore::PackAnimLeafFlags(role_flags, stated.priority, stated.track);
         leaf[5] = stated.uid;
         leaf[6] = stated.ramp_in_bits;
@@ -463,13 +465,14 @@ struct Flattener {
             }
             const auto push = [&](uint32_t child, float w, float imp, bool additive, uint32_t mask) {
                 if (depth < 64 && Plausible(child)) {
-                    stack[depth++] = Frame{child, w, imp, additive, mask, frame.replica, frame.alpha};
+                    stack[depth++] = Frame{child, w, imp, additive, mask, frame.replica, frame.alpha, frame.side};
                 }
             };
             // A TU3 replica kind's child, at the alpha the node states.
             const auto push_at = [&](uint32_t child, float w, float imp, float alpha) {
                 if (depth < 64 && Plausible(child)) {
-                    stack[depth++] = Frame{child, w, imp, frame.additive, frame.mask, true, ReceiptAlpha(alpha)};
+                    stack[depth++] = Frame{child, w, imp, frame.additive, frame.mask, true, ReceiptAlpha(alpha),
+                                           frame.side};
                 }
             };
             const NodeHead<Memory> head(memory, frame.node);
@@ -537,7 +540,18 @@ struct Flattener {
                     push(head.Word(28u), frame.weight, frame.importance, frame.additive, frame.node);
                     break;
                 case 5u:
-                    push(head.Word(32u), frame.weight, frame.importance, true, frame.mask);
+                    // A difference: the pose at +32 less the reference at +28, both taken at the node's own
+                    // weight, and the result is marked as one to add (sub_82229C90, 0x8222A85C; the
+                    // disc's sub_8222AEF8, 0x8222BAB8). Both sides are stated, as on Fable 2: the pose
+                    // alone is a whole body, and drawn as a layer it covers what lies under it.
+                    for (const auto& [at, side] : {std::pair{32u, refii::hostcore::kRefiiAnimLeafDeltaPose},
+                                                   std::pair{28u, refii::hostcore::kRefiiAnimLeafDeltaReference}}) {
+                        const uint32_t child = head.Word(at);
+                        if (depth < 64 && Plausible(child)) {
+                            stack[depth++] = Frame{child, frame.weight, frame.importance, true, frame.mask,
+                                                   frame.replica, frame.alpha, side};
+                        }
+                    }
                     break;
                 case 6u: {
                     if (!tu3) {
