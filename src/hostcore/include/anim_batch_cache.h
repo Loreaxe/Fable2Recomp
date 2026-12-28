@@ -26,6 +26,9 @@ inline constexpr uint8_t kRefiiPoseDeltaStatusFacialTruncated = 1u << 2;
 inline constexpr uint8_t kRefiiPoseDeltaStatusInvalidRig = 1u << 3;
 
 inline constexpr uint32_t kRefiiAnimLeafFlagsMask = 0xFFu;
+/// The two sides of a difference node: the pose it adds, and the reference that pose is taken against.
+inline constexpr uint32_t kRefiiAnimLeafDeltaPose = 64u;
+inline constexpr uint32_t kRefiiAnimLeafDeltaReference = 128u;
 inline constexpr uint32_t kRefiiAnimLeafPriorityShift = 8u;
 inline constexpr uint32_t kRefiiAnimLeafPriorityMask = 0xFFFFu;
 inline constexpr uint32_t kRefiiAnimLeafTrackShift = 24u;

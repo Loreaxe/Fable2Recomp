@@ -20,7 +20,7 @@ using Refii.Models;
 [TestSuite]
 public class MdlVersion47Tests
 {
-	private const string Fable3Game =
+	private static readonly string Fable3Game = ShippedGameFiles.GameFolder("Fable3") ??
 		"/home/loreaxe/Fable 2/refii-clean/refii/out/package/Fable Return to Albion/assets/Fable3/game";
 
 	private sealed record PartExpect(

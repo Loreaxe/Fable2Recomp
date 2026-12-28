@@ -25,14 +25,10 @@ public class WarmupMusicTests
     [TestCase]
     public void TestBnkFileSystemMountHasMenuInterlude()
     {
-        string dataRoot = @"F:\Documents\programming\refii\Godot\build\x86_64\assets\game";
-        if (!Directory.Exists(dataRoot))
-        {
-            dataRoot = Engine_GameData.Resolve();
-        }
-
+        string dataRoot = ShippedGameFiles.GameFolder("Fable2") ?? Engine_GameData.Resolve();
         if (string.IsNullOrEmpty(dataRoot) || !Directory.Exists(dataRoot))
         {
+            System.Console.WriteLine("TestBnkFileSystemMountHasMenuInterlude: no Fable 2 game data present; skipped");
             return;
         }
 

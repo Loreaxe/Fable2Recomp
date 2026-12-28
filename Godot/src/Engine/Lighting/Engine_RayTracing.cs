@@ -45,7 +45,7 @@ public static class Engine_RayTracing
 	public const int DenoiserOidn = 2;
 	public const int DenoiserOidnTemporal = 3;
 
-	/// <summary>The engine's <c>Viewport.Scaling3DMode</c> values this game uses while tracing. 6 is DLSS and is never written.</summary>
+	/// <summary>The engine's <c>Viewport.Scaling3DMode</c> values this game uses. 6 is DLSS and is never written.</summary>
 	public const int ScalingBilinear = 0;
 	public const int ScalingFsr3 = 7;
 
@@ -152,7 +152,11 @@ public static class Engine_RayTracing
 			string.Empty);
 	}
 
-	public const string ClassicReason = "Ray tracing needs the Modern look. The Classic look draws with the original game's own shaders.";
+	/// <summary>Under the traced picture's upscaler and scale while ray tracing is off: where the ordinary ones are.</summary>
+	public const string RasterUpscalerNote =
+		"For ray tracing only. Without it, choose the upscaler on the Display tab.";
+
+	public const string ClassicReason = "Ray tracing needs the Modern look. The Classic Godot look draws with the original game's own shaders.";
 
 	/// <summary>The sentence shown beside a greyed-out switch, or under one that needs a restart. Empty when nothing is to be said.</summary>
 	public static string Reason(Availability availability) => availability.State switch
@@ -201,7 +205,10 @@ public static class Engine_RayTracing
 		Settings settings = Settings.FromValues(values);
 		if (!settings.PathTracing)
 		{
-			return "Turn on ray tracing first.";
+			return string.Equals(key, UpscalerKey, StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(key, ScaleKey, StringComparison.OrdinalIgnoreCase)
+				? RasterUpscalerNote
+				: "Turn on ray tracing first.";
 		}
 
 		return string.Equals(key, UpscalerKey, StringComparison.OrdinalIgnoreCase) && settings.Denoiser == "temporal"

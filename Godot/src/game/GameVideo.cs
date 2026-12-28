@@ -32,6 +32,39 @@ public partial class GameVideo : Node
 	public static bool PlayedWithin(ulong frames) =>
 		_lastPlayingFrame != 0 && Engine.GetProcessFrames() - _lastPlayingFrame < frames;
 
+	/// <summary>
+	/// A film covers the whole window. The guest holds the world for it as it does for a menu, so
+	/// <see cref="GameIdlePower"/> asks this before it takes a held world for a menu nobody touches.
+	/// </summary>
+	public static bool FilmUp { get; private set; }
+
+	/// <summary>
+	/// A film covers the whole window and has more than a moment left to run, so the 3D scene behind it
+	/// is not drawn (<see cref="Refii.Video.Engine_FilmScene"/>, read by <see cref="GameWorld"/>).
+	/// </summary>
+	public static bool HidesScene { get; private set; }
+
+	/// <summary>Film pictures decoded of the movie on screen.</summary>
+	private int _framesTaken;
+
+	/// <summary>
+	/// States <see cref="HidesScene"/> for this frame. The window's 3D pass follows in the same call: a
+	/// film that is skipped goes away this frame, and the scene must be there in it.
+	/// </summary>
+	private void StateSceneHidden()
+	{
+		FilmUp = _decoder is not null && _view.Visible && OnVideoLayer();
+		bool hidden = _decoder is not null && Refii.Video.Engine_FilmScene.Hidden(
+			_view.Visible, OnVideoLayer(), _decoder.FrameCount - _framesTaken, _decoder.FrameSeconds, GameWorld.CoverHeld);
+		if (hidden == HidesScene)
+		{
+			return;
+		}
+
+		HidesScene = hidden;
+		GameWorld.DriveWindowPass(GetViewport());
+	}
+
 	/// <summary>How many movies have played to the end this session.</summary>
 	public int MoviesFinished { get; private set; }
 
@@ -93,9 +126,11 @@ public partial class GameVideo : Node
 		_decoder = null;
 		_view.Visible = false;
 		_backdrop.Visible = false;
+		StateSceneHidden();
 		StopSound();
 		++MoviesSkipped;
 
+		GD.Print($"[game-video] pace: {_pace}");
 		uint retired = wasAhead ? 0u : HostBridge.FinishMovie();
 		GD.Print(wasAhead
 			? $"[game-video] skipped ({reason}); pre-played startup video cleared"
@@ -435,6 +470,7 @@ public partial class GameVideo : Node
 		}
 
 		_wasEmbedded = embedded;
+		StateSceneHidden();
 	}
 
 	private bool _wasEmbedded;
@@ -584,6 +620,8 @@ public partial class GameVideo : Node
 
 		Allocate(_decoder);
 		StartSound();
+		_pace = default;
+		_framesTaken = 0;
 		_frameClock = 0.0;
 		_skipMouseArmed = false;
 		_skipAArmed = false;
@@ -729,6 +767,7 @@ public partial class GameVideo : Node
 		_frameClock += delta;
 		if (_frameClock < _decoder.FrameSeconds)
 		{
+			_pace.Note(0, delta);
 			PumpSound();
 			return;
 		}
@@ -763,6 +802,10 @@ public partial class GameVideo : Node
 
 			++decoded;
 		}
+
+		_framesTaken += decoded;
+
+		_pace.Note(decoded, delta);
 
 		// Before any of the endings below disposes the decoder: the last frames' sound is
 		// still queued in it.
@@ -818,6 +861,7 @@ public partial class GameVideo : Node
 			ReportLoop();
 
 			_decoder.Rewind();
+			_framesTaken = 0;
 			_frameClock = 0.0;
 			return;
 		}
@@ -835,6 +879,7 @@ public partial class GameVideo : Node
 
 			// Tell the guest, or it never advances: its startup sequence blocks until every
 			// movie has played, and it would otherwise decide that from its own Bink decode.
+			GD.Print($"[game-video] pace: {_pace}");
 			uint retired = wasAhead ? 0u : HostBridge.FinishMovie();
 			GD.Print(wasAhead
 				? "[game-video] finished pre-played startup video"
@@ -891,6 +936,9 @@ public partial class GameVideo : Node
 	}
 
 	private int _shownFrames;
+
+	/// <summary>How evenly the film on screen ran, said in one line when it ends.</summary>
+	private Refii.Video.Engine_FilmPace _pace;
 
 	/// <summary>
 	/// Says WHY a movie went round again, the first time each movie does it — the rect the
@@ -1005,7 +1053,11 @@ public partial class GameVideo : Node
 		_material.SetShaderParameter("chroma_b", _chromaU);
 	}
 
-	public override void _ExitTree() => _decoder?.Dispose();
+	public override void _ExitTree()
+	{
+		HidesScene = FilmUp = false;
+		_decoder?.Dispose();
+	}
 
 	private readonly System.Collections.Generic.List<byte[]> _ahead = new();
 	private bool _startingAhead;

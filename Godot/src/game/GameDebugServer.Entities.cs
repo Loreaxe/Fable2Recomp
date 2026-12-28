@@ -79,6 +79,15 @@ public partial class GameDebugServer
 					});
 				}
 
+				if (root.TryGetProperty("record", out JsonElement recordPath) && recordPath.ValueKind == JsonValueKind.String)
+				{
+					// `{"op":"entity","record":"path.csv","frames":900,"metres":15}`: every character near the camera, per frame.
+					int frames = root.TryGetProperty("frames", out JsonElement wantFrames) && wantFrames.TryGetInt32(out int f) ? f : 600;
+					float metres = root.TryGetProperty("metres", out JsonElement wantMetres) && wantMetres.TryGetSingle(out float m) ? m : 15f;
+					string? refused = GameEntities.Current?.BeginMotionRecord(recordPath.GetString() ?? string.Empty, frames, metres);
+					return Ok(new Dictionary<string, object?> { ["recording"] = refused == string.Empty, ["error"] = refused });
+				}
+
 				if (address == 0u)
 				{
 					return Ok(new Dictionary<string, object?> { ["animators"] = GameEntities.Current?.DescribeAnimators() });

@@ -62,6 +62,13 @@ public sealed class Engine_ClipPlayhead
 	private double _stamp;
 	private double _length;
 	private bool _loop;
+	private double _sameReadTick;
+
+	/// <summary>
+	/// The guest holds the clip: its pair was read again, unchanged, two ticks after it was stated or
+	/// later. A pair that is only late (one tick), or was not read at all, is not held.
+	/// </summary>
+	public bool Held => Started && _sameReadTick - _stamp >= 2.0;
 
 	/// <summary>Re-times taken (first sights and cuts excluded); run total, for the debug channel.</summary>
 	public static long Restarts;
@@ -89,9 +96,11 @@ public sealed class Engine_ClipPlayhead
 	{
 		if (Started && previous == _statedPrevious && current == _current)
 		{
+			_sameReadTick = tick;
 			return;
 		}
 
+		_sameReadTick = 0.0;
 		_length = length;
 		_loop = loop && length > 0.0;
 		double rawPrevious = previous;
@@ -188,7 +197,15 @@ public sealed class Engine_ClipPlayhead
 			return Time;
 		}
 
-		Time += Rate / TicksPerSecond * Refii.Core.Engine_DrawAdvance.Ticks(seconds, Refii.Entities.Engine_DrawnFrame.NowUsec, drawTick);
+		// A HELD CLIP STANDS. The reference stops MaxLeadTicks into a pair that is not renewed; the
+		// playhead must stop with it. Run on at the last rate it left the reference, was snapped back at
+		// RestartSeconds and ran on again: standing people jerked about twice a second for as long as the
+		// guest held them (the crowd at Murgo's stall, ~240 snaps each in one scene).
+		if (!Held || drawTick - (_stamp - 1.0) < MaxLeadTicks)
+		{
+			Time += Rate / TicksPerSecond * Refii.Core.Engine_DrawAdvance.Ticks(seconds, Refii.Entities.Engine_DrawnFrame.NowUsec, drawTick);
+		}
+
 		double error = Gap(Reference(drawTick) - Time);
 		Error = error;
 		if (System.Math.Abs(error) > RestartSeconds)

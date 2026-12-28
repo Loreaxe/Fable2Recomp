@@ -34,6 +34,8 @@ public sealed class Fable3Title : Engine_TitleGame
 	/// </summary>
 	public override bool MorphedModelsKeepCloth => true;
 
+	public override bool ScreenRunsItself => Fable3EndScreens.CreditsUp;
+
 	/// <summary>An online joiner, as the payload states it from the game's own Network.IsClient each tick.</summary>
 	public override bool OnlineClient => Refii.Host.HostBridge.PlayerOwned() == 2u;
 

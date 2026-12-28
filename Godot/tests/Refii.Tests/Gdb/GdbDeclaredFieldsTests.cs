@@ -223,10 +223,9 @@ public class GdbDeclaredFieldsTests
     public void ShippedGlobalsDecalTexturesSlot4PreservedAcrossRoundTrip()
     {
         byte[]? bytes = GdbContainerRoundTripTests.ReadShippedGlobals();
-        const string devGlobals = @"C:\Users\Miki\Documents\fable\Fable Return to Albion\assets\Fable2\game\data\globals\globals.gdb";
-        if (bytes is null && File.Exists(devGlobals))
+        if (bytes is null && ShippedGameFiles.Find("Fable2", "data", "Globals", "globals.gdb") is { } globals)
         {
-            bytes = File.ReadAllBytes(devGlobals);
+            bytes = File.ReadAllBytes(globals);
         }
 
         if (bytes is null)

@@ -67,12 +67,7 @@ public partial class GameWorld
 		}
 		if (_cachedRootViewport is { } rootViewport)
 		{
-			bool disable3D = !WindowDraws3D(
-				ShouldEnableSceneRendering(HasActiveWorld, CoverHeld, ReadyForWarmupAndSettle), GameSplitView.Active);
-			if (rootViewport.Disable3D != disable3D)
-			{
-				rootViewport.Disable3D = disable3D;
-			}
+			DriveWindowPass(rootViewport);
 		}
 		UpdateGuestLoadFreeze();
 		Refii.Core.Engine_ServerSyncs.LoadCoverActive = CoverHeld;
@@ -88,6 +83,21 @@ public partial class GameWorld
 			Refii.Core.Engine_CullingAudit.Tick(
 				delta, _camera, _region, _entities,
 				inputPaused: GameDevMenu.BlocksInput || !GameInput.DevicesLive);
+		}
+	}
+
+	/// <summary>
+	/// Turns the window's own 3D pass on or off, by what is on screen now. Asked every frame, and by
+	/// <see cref="GameVideo"/> in the frame a film covers or uncovers the scene.
+	/// </summary>
+	public static void DriveWindowPass(Viewport window)
+	{
+		bool sceneSeen = ShouldEnableSceneRendering(HasActiveWorld, CoverHeld, ReadyForWarmupAndSettle) &&
+			!GameVideo.HidesScene;
+		bool disable3D = !WindowDraws3D(sceneSeen, GameSplitView.Active);
+		if (window.Disable3D != disable3D)
+		{
+			window.Disable3D = disable3D;
 		}
 	}
 

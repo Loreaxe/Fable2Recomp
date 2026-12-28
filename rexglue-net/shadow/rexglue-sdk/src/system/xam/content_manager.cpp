@@ -89,7 +89,7 @@ static int content_device_id_ = 0;
 // then its name; it is taken away as .<name>.done, and the package it replaces waits as
 // .<name>.replaced. A copy without the marker is from an older build and may be half a copy: it never
 // replaces a save that is more complete (JudgeCopy), and what it replaces, or it itself, is kept
-// as .<name>.kept-<n>.
+// as .<name>.kept-<n>. A deleted package goes by way of .<name>.done too (RemovePackage).
 // A write the disk refused is also reported: the close fails, and RefiiContentTakeSaveFailure tells the
 // titles' save writers, which tell the player.
 static const char* kPendingDirName = "refii-pending";
@@ -479,6 +479,17 @@ static bool KeepAside(const std::filesystem::path& what, const std::filesystem::
   return false;
 }
 
+// Makes the name `.done` free. What cannot be deleted there would block every later save of that name.
+static std::filesystem::path FreeDone(const std::filesystem::path& package_path) {
+  std::error_code ec;
+  const auto done = PendingSibling(PendingPath(package_path), ".done");
+  std::filesystem::remove_all(done, ec);
+  if (std::filesystem::exists(done, ec)) {
+    KeepAside(done, package_path, "something deleted before could not be removed");
+  }
+  return done;
+}
+
 // The copy is no longer wanted. It goes under another name first, so that a session that ends while it
 // is being deleted never leaves half a copy to be put back. False when it is still there and will
 // be put back.
@@ -488,8 +499,7 @@ static bool EndPending(const std::filesystem::path& package_path) {
   if (!std::filesystem::exists(pending, ec)) {
     return true;
   }
-  const auto done = PendingSibling(pending, ".done");
-  std::filesystem::remove_all(done, ec);
+  const auto done = FreeDone(package_path);
   if (RenamePatiently(pending, done)) {
     SyncPath(pending.parent_path());
     std::filesystem::remove_all(done, ec);
@@ -567,8 +577,7 @@ static bool RestorePending(const std::filesystem::path& package_path, const char
     return true;
   }
   if (std::filesystem::exists(pending / kDoneMarkerName, ec)) {
-    std::filesystem::remove_all(PendingSibling(pending, ".done"), ec);
-    return RenamePatiently(pending, PendingSibling(pending, ".done"));
+    return RenamePatiently(pending, FreeDone(package_path));
   }
   if (std::filesystem::exists(pending / kCreatedMarkerName, ec)) {
     std::filesystem::remove_all(package_path, ec);
@@ -609,6 +618,41 @@ static bool RestorePending(const std::filesystem::path& package_path, const char
   REXSYS_WARN("Content package {}: {}; put back to the state it opened in",
               rex::path_to_utf8(package_path), why);
   return true;
+}
+
+// Deletes a package and what waits for it. One rename takes it out of the listed folder under the name that
+// owns nothing, so a session that ends part-way leaves the whole package or none. `.replaced` goes before it
+// (without it no listing puts a copy back), the copy after it (until then it can still make a package whole).
+// A rename the host refuses changes nothing. Only where the saves are on another disk are the files deleted
+// in place; a session that ends in that can still leave half a package.
+// A session that ends just before the rename leaves the old state listed, to be put back whole. One that
+// ends after it can leave the copy: ListContent drops it while `.done` is there. Past that it stays until a
+// new package gets the name; the guest cannot open it, XamContentCreate opens only a package that exists.
+// True when there was a package; `ec` says whether it could not be deleted.
+static bool RemovePackage(const std::filesystem::path& package_path, std::error_code& ec) {
+  std::lock_guard<std::recursive_mutex> lock(g_pending_mutex);
+  std::error_code ignored;
+  const auto pending = PendingPath(package_path);
+  NotBeingWritten(package_path);
+  std::filesystem::remove_all(PendingSibling(pending, ".replaced"), ignored);
+  const bool had_package = std::filesystem::exists(package_path, ignored);
+  if (had_package) {
+    std::filesystem::create_directories(pending.parent_path(), ignored);
+    const auto done = FreeDone(package_path);
+    if (RenamePatiently(package_path, done, ec)) {
+      SyncPath(pending.parent_path());
+      SyncPath(package_path.parent_path());
+      std::filesystem::remove_all(done, ignored);
+    } else if (OnTwoDisks(package_path, done, ec)) {
+      ec.clear();
+      std::filesystem::remove_all(package_path, ec);
+    }
+    if (ec) {
+      return true;
+    }
+  }
+  EndPending(package_path);
+  return had_package;
 }
 
 static constexpr const char* kLeftOpen = "the last session ended part-way through writing it";
@@ -880,6 +924,7 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(uint32_t device
   {
     std::error_code ec;
     constexpr std::string_view kReplaced = ".replaced";
+    constexpr std::string_view kDone = ".done";
     const auto type_dir = PendingPath(package_root / "x").parent_path();
     for (const auto& info : rex::filesystem::ListFiles(type_dir)) {
       const std::string name = rex::path_to_utf8(info.name);
@@ -889,6 +934,16 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(uint32_t device
         if (!std::filesystem::exists(package_path, ec)) {
           RestorePending(package_path, kLeftOpen);
         }
+      } else if (name.size() > kDone.size() + 1 && name.front() == '.' && name.ends_with(kDone)) {
+        // Of a session that ended while it deleted. A copy that has neither its package nor `.replaced`
+        // beside it was the deleted package's; one of a package that is only out of reach stays.
+        std::lock_guard<std::recursive_mutex> lock(g_pending_mutex);
+        const auto package_path = package_root / rex::to_path(name.substr(1, name.size() - 1 - kDone.size()));
+        if (std::filesystem::is_directory(package_root, ec) && !std::filesystem::exists(package_path, ec) && !ec &&
+            !std::filesystem::exists(PendingSibling(PendingPath(package_path), kReplaced), ec) && !ec) {
+          EndPending(package_path);
+        }
+        std::filesystem::remove_all(type_dir / info.name, ec);
       } else if (std::filesystem::exists(type_dir / info.name / kCreatedMarkerName, ec) &&
                  !GetBeingWritten(package_root / info.name)) {
         RestorePending(package_root / info.name, kLeftOpen);  // A new package that was never finished.
@@ -1224,13 +1279,10 @@ X_RESULT ContentManager::DeleteContent(uint64_t xuid, const XCONTENT_AGGREGATE_D
   }
 
   auto package_path = ResolvePackagePath(xuid, data);
-  if (data.content_type != XContentType::kMarketplaceContent) {
-    EndPending(package_path);
-    std::error_code ignored;
-    std::filesystem::remove_all(PendingSibling(PendingPath(package_path), ".replaced"), ignored);
-  }
   std::error_code ec;
-  auto dir_removed = std::filesystem::remove_all(package_path, ec);
+  const bool dir_removed = data.content_type != XContentType::kMarketplaceContent
+                               ? RemovePackage(package_path, ec)
+                               : std::filesystem::remove_all(package_path, ec) > 0;
   if (ec) {
     return X_ERROR_ACCESS_DENIED;
   }
@@ -1241,7 +1293,7 @@ X_RESULT ContentManager::DeleteContent(uint64_t xuid, const XCONTENT_AGGREGATE_D
   std::error_code ec2;
   bool header_removed = std::filesystem::remove(header_path, ec2);
 
-  if (dir_removed > 0 || header_removed) {
+  if (dir_removed || header_removed) {
     return X_ERROR_SUCCESS;
   }
   return X_ERROR_FILE_NOT_FOUND;
@@ -1289,19 +1341,15 @@ X_RESULT ContentManager::UnmountAndDeleteContent(uint64_t xuid,
 
   // Delete phase: remove package directory and .header file
   auto package_path = ResolvePackagePath(xuid, data);
-  if (data.content_type != XContentType::kMarketplaceContent) {
-    EndPending(package_path);
-    std::error_code ignored;
-    std::filesystem::remove_all(PendingSibling(PendingPath(package_path), ".replaced"), ignored);
-    NotBeingWritten(package_path);
-  }
 
   uint64_t used_xuid = (data.xuid != uint64_t(-1) && data.xuid != 0) ? uint64_t(data.xuid) : xuid;
   auto header_path =
       ResolvePackageHeaderPath(data.file_name(), used_xuid, data.title_id, data.content_type);
 
   std::error_code ec;
-  auto dir_removed = std::filesystem::remove_all(package_path, ec);
+  const bool dir_removed = data.content_type != XContentType::kMarketplaceContent
+                               ? RemovePackage(package_path, ec)
+                               : std::filesystem::remove_all(package_path, ec) > 0;
   if (ec) {
     return X_ERROR_ACCESS_DENIED;
   }
@@ -1309,7 +1357,7 @@ X_RESULT ContentManager::UnmountAndDeleteContent(uint64_t xuid,
   std::error_code ec2;
   bool header_removed = std::filesystem::remove(header_path, ec2);
 
-  if (dir_removed > 0 || header_removed) {
+  if (dir_removed || header_removed) {
     return X_ERROR_SUCCESS;
   }
   return X_ERROR_FILE_NOT_FOUND;

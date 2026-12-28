@@ -152,21 +152,21 @@ public static partial class RuntimeCVarsGodot
         new("taa", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Temporal anti-aliasing: accumulates jittered frames, which removes shimmer that "
             + "no other method does, at the price of softness and some ghosting in motion. "
-            + "Not applied with FSR 2.2, which is temporal anti-aliasing itself.",
+            + "Not applied with FSR 2.2 or FSR 3.1, which are temporal anti-aliasing themselves.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("render_scaler", DisplayCategory, RuntimeCVarType.String, "bilinear",
             "How the 3D world is scaled to the window when it renders below 100%. FSR 1.0 "
-            + "sharpens each frame on its own; FSR 2.2 accumulates detail over frames and, at "
-            + "Native, is anti-aliasing at full resolution. Nearest is a crisp pixel scale. "
+            + "sharpens each frame on its own; FSR 2.2 and FSR 3.1 accumulate detail over frames and, at "
+            + "Native, are anti-aliasing at full resolution. Nearest is a crisp pixel scale. "
             + "Off by default: the game reaches its frame rate at native resolution.",
-            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,nearest|Nearest",
+            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,fsr3|FSR 3.1,nearest|Nearest",
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("fsr_quality", DisplayCategory, RuntimeCVarType.String, "custom",
             "FSR's quality mode: the resolution the 3D world renders at before FSR scales "
             + "it up, as AMD defines each mode. Custom uses render_scale_percent. Only read "
-            + "when render_scaler is FSR 1.0 or FSR 2.2; FSR 1.0 at Native does nothing.",
+            + "when render_scaler is an FSR mode; FSR 1.0 at Native does nothing.",
             "custom|Custom (render_scale_percent),native|Native (100%),"
             + "ultra_quality|Ultra Quality (77%),quality|Quality (67%),"
             + "balanced|Balanced (59%),performance|Performance (50%),"
@@ -174,7 +174,7 @@ public static partial class RuntimeCVarsGodot
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("fsr_sharpness", DisplayCategory, RuntimeCVarType.Double, "0.2",
-            "Sharpening for FSR 1.0 and FSR 2.2: 0 is the sharpest, and sharpness halves "
+            "Sharpening for FSR 1.0, FSR 2.2 and FSR 3.1: 0 is the sharpest, and sharpness halves "
             + "with each whole step up to 2. 0.2 is Godot's default.",
             Capabilities: SettingCapabilities.ForwardPlus),
 

@@ -116,6 +116,10 @@ public sealed class Fable2Title : Engine_TitleGame
 
 	public override bool? GuestVibrationEnabled => Engine_UiVibrationOptions.GuestEnabled();
 
+	public override bool ScreenRunsItself => GameUi.CreditsUp;
+
+	public override bool ScreenIsPlayed => GamePubGames.Showing.Length != 0;
+
 	public override bool LocalCoop => CoopSession.LocalCoop;
 
 	public override bool OnlineClient => CoopSession.IsClient;

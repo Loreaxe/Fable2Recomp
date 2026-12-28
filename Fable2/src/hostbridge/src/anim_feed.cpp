@@ -483,6 +483,7 @@ static uint32_t EntityAnimStateWalk(uint8_t* base, uint32_t entity, uint32_t* ou
         float weight;
         bool additive;
         uint32_t mask;  // the nearest type-4 mask node above this one, 0 when none
+        uint32_t delta;  // the side of the type-5 difference node above this one, 0 when none
     };
     Frame stack[64];
     bool overlay_list = false;
@@ -548,7 +549,7 @@ static uint32_t EntityAnimStateWalk(uint8_t* base, uint32_t entity, uint32_t* ou
     const auto flatten = [&](uint32_t root, float weight, uint32_t priority, uint32_t track, uint32_t uid,
                              bool is_winner = false, bool is_runner = false) {
         int depth = 0;
-        stack[depth++] = Frame{root, weight, false, 0u};
+        stack[depth++] = Frame{root, weight, false, 0u, 0u};
         int steps = 0;
         while (depth > 0 && leaves < max_leaves && ++steps < 512) {
             const Frame frame = stack[--depth];
@@ -568,7 +569,7 @@ static uint32_t EntityAnimStateWalk(uint8_t* base, uint32_t entity, uint32_t* ou
             const uint32_t type = read_be32_buf(nb, 20u);
             const auto push = [&](uint32_t child, float w, bool add, uint32_t mask) {
                 if (depth < 64 && plausible(child)) {
-                    stack[depth++] = Frame{child, w, add, mask};
+                    stack[depth++] = Frame{child, w, add, mask, frame.delta};
                 }
             };
             switch (type) {
@@ -603,7 +604,7 @@ static uint32_t EntityAnimStateWalk(uint8_t* base, uint32_t entity, uint32_t* ou
                     // Bits 4 & 5 (16 & 32): explicit winner and runner flags from the guest's pick.
                     const uint32_t role_flags = (nb[36] != 0u ? 1u : 0u) | (frame.additive ? 2u : 0u) |
                                                 (overlay_list ? 4u : 0u) | (net_extrapolate ? 8u : 0u) |
-                                                (is_winner ? 16u : 0u) | (is_runner ? 32u : 0u);
+                                                (is_winner ? 16u : 0u) | (is_runner ? 32u : 0u) | frame.delta;
                     out[4] = refii::hostcore::PackAnimLeafFlags(role_flags, priority, track);
                     out[5] = uid;
                     out[6] = ramp_in_bits;
@@ -720,8 +721,17 @@ static uint32_t EntityAnimStateWalk(uint8_t* base, uint32_t entity, uint32_t* ou
                 case 5u:
                     // `Engine_Animation_EvalBlendNode` (`0x822DC980` at `0x822DD404`):
                     // Type-5 is the Delta Subtraction node (`pose(+28) (-) ref(+24)` via `0x82B72F50`),
-                    // which sets `*out_is_additive = 1`.
-                    push(read_be32_buf(nb, 28u), frame.weight, true, frame.mask);
+                    // which sets `*out_is_additive = 1`. Both sides are stated: the pose alone is a whole
+                    // body, not the difference, and drawn as a layer it replaced what lay under it.
+                    // No tree nests one difference in another (the only makers are the ranged weapon's
+                    // stance, 0x8285CF04, and `Spinner.Spin`, 0x829436E4), so the nearest one is enough.
+                    for (const auto& [at, side] : {std::pair{28u, refii::hostcore::kRefiiAnimLeafDeltaPose},
+                                                   std::pair{24u, refii::hostcore::kRefiiAnimLeafDeltaReference}}) {
+                        const uint32_t child = read_be32_buf(nb, at);
+                        if (depth < 64 && plausible(child)) {
+                            stack[depth++] = Frame{child, frame.weight, true, frame.mask, side};
+                        }
+                    }
                     break;
                 default:
                     break;

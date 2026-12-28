@@ -416,7 +416,8 @@
 0x8242F060 = { name = "rex_lhEntity_UseInventoryItem" }
 # Mod events, the world batch (Fable3/src/hooks/src/mod_events_hooks.cpp): experience's Modify (component 189,
 # pool, f1) and its spend loop (component, vector of six costs); the save manager's WriteSave (mgr, CCharString*
-# file), the package writers (mgr, CCharString* name, ...) and player two's bracket; the inventory's
+# file), the package writers (mgr, CCharString* name, ...), player two's bracket and the create of a new
+# hero's save (mgr, user); the inventory's
 # AddOneOfRecord (out, inventory, record, notify, ...); the expression start (performer, {word, record}, ...);
 # the stats' morality and Primal (stats, f1); the time manager's Update (mgr, f1); the load-level mode's Start
 # (mode); the crime record's Add (crime, criminal, victim, type, ...); the pause mode's apply and remove (mode).
@@ -426,6 +427,7 @@
 0x822F9318 = { name = "rex_lhSaveManager_WritePackage" }
 0x822F9608 = { name = "rex_lhSaveManager_WriteHeroPackage" }
 0x822F9108 = { name = "rex_lhSaveManager_WritePlayerTwo" }
+0x822F85A8 = { name = "rex_lhSaveManager_CreateSave" }
 
 # Player two on the shared profile (Fable3/src/hooks/src/character_binding_hooks.cpp): the drop-in join's
 # hero setup (pad's user, ...), its qualify step for each listed save (manager, result, CCharString* save,

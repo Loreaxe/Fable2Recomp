@@ -50,6 +50,7 @@ static std::atomic<bool> g_two_disks{false};      // refii-pending on one, the s
 static std::atomic<bool> g_no_rights{false};      // a disk that knows no rights
 static std::atomic<int> g_failing_fsync{0};       // the n-th from now says the data is lost
 static std::atomic<int> g_fsyncs{0};
+static std::atomic<int> g_killed_by_rename{0};    // the n-th rename from now that works is the last thing done
 
 static std::atomic<bool> g_sidecar_renamed{false};  // when somebody comes to read the sidecar's .tmp
 
@@ -81,7 +82,11 @@ extern "C" int rename(const char* from, const char* to) noexcept {
     errno = EXDEV;
     return -1;
   }
-  return real(from, to);
+  const int result = real(from, to);
+  if (result == 0 && g_killed_by_rename > 0 && --g_killed_by_rename == 0) {
+    kill(getpid(), SIGKILL);
+  }
+  return result;
 }
 extern "C" int fsync(int file) {
   static auto* real = reinterpret_cast<int (*)(int)>(dlsym(RTLD_NEXT, "fsync"));
@@ -312,6 +317,26 @@ class Console {
   std::unique_ptr<rex::Runtime> runtime;
   std::unique_ptr<ContentManager> manager;
 };
+
+// Runs `what` in a child process that is killed right after its n-th rename. False when it got to its end.
+template <typename What>
+bool KilledByRename(int n, What&& what) {
+  const pid_t child = fork();
+  if (child == 0) {
+    g_killed_by_rename = n;
+    what();
+    _exit(0);
+  }
+  REQUIRE(child > 0);
+  int status = 0;
+  waitpid(child, &status, 0);
+  return WIFSIGNALED(status);
+}
+
+Files Whole(Files files) {
+  files[".refii-whole"] = "";
+  return files;
+}
 
 }  // namespace
 
@@ -749,6 +774,182 @@ TEST_CASE("save safety: the program is killed at any moment of a save", "[save_s
     UNSCOPED_INFO(times << " x " << found);
   }
   CHECK(seen["a"] + seen["b"] == kRounds + 1);
+}
+
+TEST_CASE("save safety: a delete the last session did not finish is finished", "[save_safety]") {
+  Console c;
+  c.Put(Save('a'));
+  auto rest = Save('b');
+  rest.erase("mainsave.bin");
+  c.PutCopy(rest, ".Hero004.done");
+  CHECK(c.Load("Hero004") == "not listed");
+  CHECK(c.Left().empty());
+  CHECK(c.Load() == "a");
+}
+
+TEST_CASE("save safety: a deleted save takes its copy along", "[save_safety]") {
+  Console c;
+  c.Put(Save('b'));
+  c.PutCopy(Save('a'));
+  SECTION("by one rename") {}
+  SECTION("in place, the saves being on another disk") { g_two_disks = true; }
+  const auto deleted = c.manager->DeleteContent(1, Console::Data());
+  g_two_disks = false;
+  CHECK(deleted == X_ERROR_SUCCESS);
+  CHECK(c.Load() == "not listed");
+  CHECK(c.Left().empty());
+}
+
+TEST_CASE("save safety: the program is killed at any moment of a delete", "[save_safety]") {
+  // As above, for a hero the player deletes: the next session finds the whole save or none.
+  Console c;
+  int64_t whole_us = 0;
+  std::map<std::string, int> seen;
+  constexpr int kRounds = 150;
+  for (int round = 0; round <= kRounds; ++round) {
+    fs::remove_all(c.Title());
+    c.Put(Save('a'));
+    const auto start = std::chrono::steady_clock::now();
+    const pid_t child = fork();
+    if (child == 0) {
+      c.manager->DeleteContent(1, Console::Data());
+      _exit(0);
+    }
+    REQUIRE(child > 0);
+    if (round > 0) {
+      usleep(static_cast<useconds_t>(whole_us * round / kRounds));
+      kill(child, SIGKILL);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (round == 0) {
+      whole_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                     std::chrono::steady_clock::now() - start)
+                     .count();
+    }
+    ++seen[c.Load()];
+    CHECK(c.Left().empty());
+  }
+  for (const auto& [found, times] : seen) {
+    UNSCOPED_INFO(times << " x " << found);
+  }
+  CHECK(seen["a"] + seen["not listed"] == kRounds + 1);
+}
+
+TEST_CASE("save safety: a deleted save does not come back from its copies", "[save_safety]") {
+  // Killed after each rename of the delete, and again after each rename of the listing after it.
+  // The first rename takes the package away: from there on the hero is deleted.
+  bool replaced = false, copy = false;
+  SECTION("a replaced state and a copy") { replaced = copy = true; }
+  SECTION("a replaced state") { replaced = true; }
+  SECTION("a copy") { copy = true; }
+  Console c;
+  const auto list = [&] { c.manager->ListContent(1, 1, XContentType::kSavedGame); };
+  int kills = 0;
+  bool delete_killed = true;
+  for (int first = 1; delete_killed; ++first) {
+    bool list_killed = true;
+    for (int second = 1; list_killed; ++second) {
+      fs::remove_all(c.Title());
+      c.Put(Save('b'));
+      if (copy) {
+        c.PutCopy(Whole(Save('a')));
+      }
+      if (replaced) {
+        c.PutCopy(Save('b'), ".Hero003.replaced");
+      }
+      delete_killed =
+          KilledByRename(first, [&] { c.manager->DeleteContent(1, Console::Data()); });
+      kills += delete_killed;
+      list_killed = KilledByRename(second, list);
+      INFO("delete killed after rename " << first << ", listing after rename " << second);
+      CHECK(c.Load() == "not listed");
+      CHECK(c.Left().empty());
+    }
+  }
+  CHECK(kills > 0);
+}
+
+TEST_CASE("save safety: a new save after an unfinished delete, without a listing", "[save_safety]") {
+  Console c;
+  c.Put(Save('b'));
+  c.PutCopy(Whole(Save('a')));
+  c.PutCopy(Save('b'), ".Hero003.replaced");
+  REQUIRE(KilledByRename(1, [&] { c.manager->DeleteContent(1, Console::Data()); }));
+  REQUIRE_FALSE(fs::exists(c.Package()));
+  REQUIRE(fs::exists(c.Pending() / "Hero003"));
+  REQUIRE(c.Create("Hero003"));
+  CHECK(c.WriteSave(Save('b', 300000)));
+  CHECK(c.Close());
+  CHECK(c.Load() == "b");
+  CHECK(ReadFolder(c.Package()) == Save('b', 300000));
+  CHECK(c.Left().empty());
+}
+
+TEST_CASE("save safety: a new save of a deleted one's name keeps its own copy", "[save_safety]") {
+  Console c;
+  c.PutCopy(Save('b', 300000), ".Hero003.done");
+  auto torn = Save('b');
+  torn.erase("mainsave.bin");
+  c.PutCopy(Whole(Save('a')));
+  SECTION("the new save is there, part-written") { c.Put(torn); }
+  SECTION("its put-back was cut short") {
+    fs::create_directories(c.Package().parent_path());
+    c.PutCopy(torn, ".Hero003.replaced");
+  }
+  CHECK(c.Load() == "a");
+  CHECK(c.Left().empty());
+}
+
+TEST_CASE("save safety: a copy stays while its save is out of reach", "[save_safety]") {
+  Console c;
+  c.PutCopy(Save('b'), ".Hero003.done");
+  c.PutCopy(Whole(Save('a')));
+  fs::create_directory_symlink(c.root / "not there", c.Package().parent_path());
+  CHECK(c.Load() == "not listed");
+  CHECK(ReadFolder(c.Pending() / "Hero003") == Whole(Save('a')));
+}
+
+TEST_CASE("save safety: a deleted save that cannot be removed does not block its name", "[save_safety]") {
+  Console c;
+  c.Put(Save('a'));
+  fs::create_directories(c.Package() / "sub");
+  std::ofstream(c.Package() / "sub" / "file") << "x";
+  fs::permissions(c.Package() / "sub", fs::perms::owner_read | fs::perms::owner_exec);
+  CHECK(c.manager->DeleteContent(1, Console::Data()) == X_ERROR_SUCCESS);
+  CHECK(c.Load() == "not listed");
+  for (char letter : {'b', 'a', 'b'}) {
+    REQUIRE((fs::exists(c.Package()) ? c.Open() : c.Create("Hero003")));
+    CHECK(c.WriteSave(Save(letter)));
+    CHECK(c.Close());
+    CHECK(c.Load() == std::string(1, letter));
+  }
+  CHECK(c.manager->DeleteContent(1, Console::Data()) == X_ERROR_SUCCESS);
+  CHECK(c.Load() == "not listed");
+  for (const auto& entry : fs::recursive_directory_iterator(c.Pending())) {
+    if (entry.path().filename() == "sub") {
+      fs::permissions(entry.path(), fs::perms::owner_all);  // so that the test can clean up
+    }
+  }
+}
+
+TEST_CASE("save safety: a refused delete changes nothing", "[save_safety]") {
+  Console c;
+  c.Put(Save('b'));
+  c.PutCopy(Whole(Save('a')));
+  SECTION("the saves are read only") {
+    ReadOnly saves(c.Package().parent_path());
+    CHECK(c.manager->DeleteContent(1, Console::Data()) == X_ERROR_ACCESS_DENIED);
+  }
+  SECTION("the folder of the copies is read only") {
+    ReadOnly copies(c.Pending());
+    CHECK(c.manager->DeleteContent(1, Console::Data()) == X_ERROR_ACCESS_DENIED);
+  }
+  CHECK(ReadFolder(c.Package()) == Save('b'));
+  CHECK(ReadFolder(c.Pending() / "Hero003") == Whole(Save('a')));
+  CHECK(c.manager->DeleteContent(1, Console::Data()) == X_ERROR_SUCCESS);
+  CHECK(c.Load() == "not listed");
+  CHECK(c.Left().empty());
 }
 
 #endif  // Linux

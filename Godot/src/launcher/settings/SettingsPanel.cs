@@ -383,9 +383,9 @@ public partial class SettingsPanel : VBoxContainer
 		return pill;
 	}
 
-	internal const string ClassicLookOptionText = "Classic (Original) (Experimental)";
+	internal const string ClassicLookOptionText = "Classic Godot (Experimental)";
 	internal const string ClassicLookExperimentalTooltip =
-		"Classic shaders are currently broken; Modern is recommended.";
+		"Some colours are still wrong; Modern is recommended. Fable 2 only: Fable 3 starts in Modern (Fable).";
 
 	internal static bool IsExperimentalLook(string? look) =>
 		string.Equals(look, "classic", StringComparison.OrdinalIgnoreCase);
@@ -631,7 +631,8 @@ public partial class SettingsPanel : VBoxContainer
 			lookLabel.TooltipText =
 				"Modern (Fable) uses remastered PBR lighting & materials with Fable 2's stylized tonemapper.\n" +
 				"Modern (Filmic) uses remastered PBR lighting & materials with an ACES filmic curve.\n" +
-				"Classic (Original) (Experimental) attempts to restore the original 2008 lighting and shaders (currently broken; Modern is recommended).";
+				"Classic Godot (Experimental) draws with Fable 2's own 2008 lighting and shaders, translated to run in Godot. " +
+				ClassicLookExperimentalTooltip;
 			lookRow.AddChild(lookLabel);
 
 			_lookExperimentalBadge = MakeExperimentalBadge(ClassicLookExperimentalTooltip);
@@ -1226,7 +1227,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		double val = RuntimeSettingsModel.ParseDouble(current, definition.DefaultValue);
 		bool isFsrFixedScale = definition.Name == "render_scale_percent" &&
-			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" &&
+			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" or "fsr3" &&
 			_model.GetValueOrDefault("fsr_quality", "custom").Trim().Trim('"') != "custom";
 
 		var slider = new HSlider

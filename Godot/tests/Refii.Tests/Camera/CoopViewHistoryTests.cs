@@ -73,8 +73,8 @@ public class CoopViewHistoryTests
 			"buffers.HasTexture(TaaContext, TaaHistory)",
 			"buffers.ClearContext(TaaContext);");
 		AssertThat(effect.Contains("private static readonly StringName TaaContext = \"taa\";", StringComparison.Ordinal)).IsTrue();
-		// FSR 2: the view's own sharpness, set again, configures its buffers once; nothing it draws changes.
-		AssertThat(effect.Contains("view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2)\n\t\t{\n\t\t\tRenderingServer.ViewportSetFsrSharpness(view.GetViewportRid(), view.FsrSharpness);", StringComparison.Ordinal)).IsTrue();
+		// FSR 2 and 3.1: the view's own sharpness, set again, configures its buffers once; nothing it draws changes.
+		AssertThat(effect.Contains("(view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 ||\n\t\t\t(int)view.Scaling3DMode == Engine_RayTracing.ScalingFsr3))\n\t\t{\n\t\t\tRenderingServer.ViewportSetFsrSharpness(view.GetViewportRid(), view.FsrSharpness);", StringComparison.Ordinal)).IsTrue();
 
 		string lighting = Read(root, "Godot", "src", "Engine", "Lighting", "Engine_LevelLighting.cs");
 		AssertThat(lighting.Contains("effects.Add(new Engine_TemporalHistoryEffect());", StringComparison.Ordinal)).IsTrue();

@@ -187,6 +187,15 @@ public abstract class Engine_TitleGame
 	/// </summary>
 	public virtual bool FrontEndTitleReady => false;
 
+	/// <summary>
+	/// The screen over the held world runs by itself and asks for nothing: a credits roll. Whoever watches it
+	/// touches nothing (<see cref="Refii.Game.GameIdlePower"/>).
+	/// </summary>
+	public virtual bool ScreenRunsItself => false;
+
+	/// <summary>The screen over the held world is a game of its own, not a menu: a table game.</summary>
+	public virtual bool ScreenIsPlayed => false;
+
 	/// <summary>Two players share this machine's screen.</summary>
 	public virtual bool LocalCoop => false;
 

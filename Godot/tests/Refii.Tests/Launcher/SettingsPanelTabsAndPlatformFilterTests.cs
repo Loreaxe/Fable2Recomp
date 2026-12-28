@@ -215,7 +215,7 @@ public sealed class SettingsPanelTabsAndPlatformFilterTests
 		AssertThat(Refii.Launcher.SettingsPanel.IsExperimentalLook("custom")).IsFalse();
 		AssertThat(Refii.Launcher.SettingsPanel.IsExperimentalLook(null)).IsFalse();
 
-		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookOptionText).Contains("Experimental");
-		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookExperimentalTooltip).Contains("broken");
+		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookOptionText).IsEqual("Classic Godot (Experimental)");
+		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookExperimentalTooltip).Contains("Modern is recommended");
 	}
 }

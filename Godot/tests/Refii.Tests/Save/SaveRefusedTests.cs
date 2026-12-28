@@ -31,7 +31,8 @@ public class SaveRefusedTests
 	public void TheWritersOfBothTitlesAskAndTheHostListens()
 	{
 		AssertThat(Text("src", "runtime", "include", "core", "save_refused.h"))
-			.Contains($"kHostSaveRefusedKind = {Engine_SaveRefused.Kind};");
+			.Contains($"kHostSaveRefusedKind = {Engine_SaveRefused.Kind};")
+			.Contains($"kHostNewHeroRefusedKind = {Engine_SaveRefused.NewHeroKind};");
 		foreach (string hooks in new[]
 		{
 			Text("Fable2", "src", "vfs", "src", "hooks", "player_state_hooks.cpp"),
@@ -47,7 +48,18 @@ public class SaveRefusedTests
 			}
 		}
 
-		AssertThat(Text("Godot", "src", "Engine", "mods", "Engine_RefiiHost.cs")).Contains("Engine_SaveRefused.Tell();");
+		AssertThat(Text("Godot", "src", "Engine", "mods", "Engine_RefiiHost.cs")).Contains("Engine_SaveRefused.Tell(");
+	}
+
+	/// <summary>A partner new to Fable 3 whose save cannot be made has no writer that could tell: the create does.</summary>
+	[TestCase]
+	public void ARefusedNewSaveIsToldInFable3()
+	{
+		string hooks = Text("Fable3", "src", "hooks", "src", "mod_events_hooks.cpp");
+		int call = hooks.IndexOf("  __imp__rex_lhSaveManager_CreateSave(ctx, base);", System.StringComparison.Ordinal);
+		AssertThat(call).IsGreater(0);
+		AssertThat(hooks[(call - 60)..call]).Contains("ForgetRefusals();");
+		AssertThat(hooks[call..(call + 160)]).Contains("ReallyWritten(");
 	}
 
 	/// <summary>
@@ -120,6 +132,11 @@ public class SaveRefusedTests
 				// The next refusal after it was read tells again.
 				Engine_SaveRefused.Tell();
 				AssertThat(Engine_UiHostBoxes.Notice).IsNotNull();
+				Engine_UiHostBoxes.Dismiss();
+
+				// A new hero's first save says something else: saving again does not help there.
+				Engine_SaveRefused.Tell(newHero: true);
+				AssertThat(Engine_UiHostBoxes.NoticeSaid.Text).IsEqual(Engine_OwnWords.Say("REFII_NEW_HERO_REFUSED"));
 				Engine_UiHostBoxes.Dismiss();
 			}
 		}

@@ -346,8 +346,11 @@ public class PolymorphicItemGraphTests
     [TestCase]
     public void TestRealGlobalsTreeStructureAndComponentStacks()
     {
-        string path = @"F:/Documents/programming/refii/Godot/build/x86_64/assets/game/data/Globals/globals.gdb";
-        if (!System.IO.File.Exists(path)) return;
+        if (ShippedGameFiles.Find("Fable2", "data", "Globals", "globals.gdb") is not { } path)
+        {
+            System.Console.WriteLine("TestRealGlobalsTreeStructureAndComponentStacks: globals.gdb not present; skipped");
+            return;
+        }
 
         byte[] bytes = System.IO.File.ReadAllBytes(path);
         var multi = GdbMulti.Build(new[] { bytes });

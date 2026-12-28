@@ -132,9 +132,9 @@ public class GdbPlacementModelResolutionTests
     [TestCase]
     public void TestGlobalsGdb_WineBottles_DoNotLeakModel1()
     {
-        string path = @"F:\Documents\programming\refii\Godot\build\x86_64\assets\game\data\Globals\globals.gdb";
-        if (!File.Exists(path))
+        if (ShippedGameFiles.Find("Fable2", "data", "Globals", "globals.gdb") is not { } path)
         {
+            System.Console.WriteLine("TestGlobalsGdb_WineBottles_DoNotLeakModel1: globals.gdb not present; skipped");
             return;
         }
 

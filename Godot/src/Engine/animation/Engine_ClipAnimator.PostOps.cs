@@ -595,6 +595,7 @@ public sealed partial class Engine_ClipAnimator
 		double pairAt = _foldPairAt;
 		Channel? top = null;
 		float topShare = 1f;
+		LastDeltaLayers = 0;
 
 		if (_channels.Count == 0)
 		{
@@ -618,6 +619,7 @@ public sealed partial class Engine_ClipAnimator
 					_lastRunnerUid = 0;
 					_foldTopShare = 1f;
 					_foldTopKey = only.Leaf.Key;
+					LastTopTime = only.Time;
 					_foldShareStep = 0f;
 					_lastShare = 1f;
 					_haveLastShare = true;
@@ -992,9 +994,17 @@ public sealed partial class Engine_ClipAnimator
 			float layerWeight = 0f;
 			float recordCap = 0f;
 			uint maskNode = 0;
+			bool hasDelta = false;
 			while (j < _overlays.Count && _overlays[j].Leaf.Uid == uid)
 			{
 				Channel ov = _overlays[j];
+				if (IsDelta(ov.Leaf))
+				{
+					hasDelta = true;
+					++j;
+					continue;
+				}
+
 				layerWeight += ov.Weight * ov.OverlayFade;
 				float cap = RecordWeightAt(ov, pairAt) * ov.OverlayFade;
 				if (cap > recordCap)
@@ -1015,6 +1025,11 @@ public sealed partial class Engine_ClipAnimator
 			for (int k = i; k < j; ++k)
 			{
 				Channel c = _overlays[k];
+				if (IsDelta(c.Leaf))
+				{
+					continue;
+				}
+
 				Sample(c.Built, c.Time, (c.Weight * c.OverlayFade) / Mathf.Max(layerWeight, 1e-5f), false,
 					_layerRotation, _layerRotationWeight, _layerPosition, _layerPositionWeight, bones, _layerScale, _layerScaleWeight);
 			}
@@ -1031,7 +1046,7 @@ public sealed partial class Engine_ClipAnimator
 			// not swing with it. Gated on the guest's ready flag and limited to its child slots
 			// (see HipCompensation).
 			int hip = _hipBone;
-			bool compensateHip = _hipCompensates && (mask.Length == 0 || (hip < _modelToGuest.Length &&
+			bool compensateHip = w > 1e-4f && _hipCompensates && (mask.Length == 0 || (hip < _modelToGuest.Length &&
 				_modelToGuest[hip] >= 0 && _modelToGuest[hip] < mask.Length && mask[_modelToGuest[hip]] != 0));
 			Transform3D hipOld = compensateHip ? PoseOf(hip) : Transform3D.Identity;
 
@@ -1084,6 +1099,12 @@ public sealed partial class Engine_ClipAnimator
 				_rotation[hip] = hipNew.Basis.GetRotationQuaternion().Normalized();
 				_position[hip] = hipNew.Origin;
 			}
+
+			if (hasDelta)
+			{
+				AddDeltaLayer(i, j, bones);
+			}
+
 			i = j;
 		}
 
@@ -1127,6 +1148,7 @@ public sealed partial class Engine_ClipAnimator
 		ApplyMorph(bones);
 		_foldTopShare = topShare;
 		_foldTopKey = top?.Leaf.Key ?? 0u;
+		LastTopTime = top?.Time ?? 0f;
 		_foldRestBones = restBones;
 	}
 

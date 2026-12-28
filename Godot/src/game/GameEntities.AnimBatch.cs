@@ -997,6 +997,8 @@ public partial class GameEntities
         Refii.Entities.Engine_ShadowSkeletons.EndWalk();
         Refii.Core.Engine_FramePhases.Lap("ent.drawn.shadows", ref lap);
 
+        RecordMotion();
+
         if (_traceRemaining > 0 &&
             _entities.TryGetValue(_traceAddress, out DynamicEntityRecord? traceRec) &&
             traceRec.Node is { } traced &&

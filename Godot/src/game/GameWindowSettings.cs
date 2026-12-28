@@ -360,6 +360,7 @@ public readonly partial struct GameWindowSettings
 		{
 			"fsr" => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Viewport.Scaling3DModeEnum.Fsr,
 			"fsr2" => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Viewport.Scaling3DModeEnum.Fsr2,
+			"fsr3" => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Fsr3,
 			"nearest" => Viewport.Scaling3DModeEnum.Nearest,
 			_ => Viewport.Scaling3DModeEnum.Bilinear,
 		};
@@ -373,9 +374,14 @@ public readonly partial struct GameWindowSettings
 			_ => Viewport.ScreenSpaceAAEnum.Disabled,
 		};
 
-		bool useTaa = !isMobileRenderer && Taa && scalingMode != Viewport.Scaling3DModeEnum.Fsr2;
+		bool useTaa = !isMobileRenderer && Taa &&
+			scalingMode != Viewport.Scaling3DModeEnum.Fsr2 && scalingMode != Fsr3;
 		return (scalingMode, scaling3D, lodThreshold, msaaMode, ssaaMode, useTaa);
 	}
+
+	/// <summary>FSR 3.1, a scaling mode of this project's engine build that GodotSharp may not name.</summary>
+	private const Viewport.Scaling3DModeEnum Fsr3 =
+		(Viewport.Scaling3DModeEnum)Refii.Lighting.Engine_RayTracing.ScalingFsr3;
 
 	/// <summary>
 	/// Cancels Godot's automatic negative <c>log2(scale)</c> mipmap bias when scaling below 100% without
@@ -388,9 +394,9 @@ public readonly partial struct GameWindowSettings
 		Viewport.Scaling3DModeEnum scalingMode,
 		bool useTaa)
 	{
-		// FSR 3.1 (7, the path traced picture's upscaler) is temporal like FSR 2.2.
+		// FSR 3.1 is temporal like FSR 2.2.
 		bool temporalReconstruction = useTaa || scalingMode == Viewport.Scaling3DModeEnum.Fsr2 ||
-			(int)scalingMode == Refii.Lighting.Engine_RayTracing.ScalingFsr3;
+			scalingMode == Fsr3;
 		float compensation = !temporalReconstruction && scaling3DScale < 1f && scaling3DScale > 0f
 			? -MathF.Log2(scaling3DScale)
 			: 0f;
@@ -403,7 +409,7 @@ public readonly partial struct GameWindowSettings
 	/// <see cref="RenderScalePercent"/>.
 	/// </summary>
 	public float RenderScale =>
-		Scaler is "fsr" or "fsr2" ? FsrQuality switch
+		Scaler is "fsr" or "fsr2" or "fsr3" ? FsrQuality switch
 		{
 			"native" => 1.0f,
 			"ultra_quality" => 1.0f / 1.3f,

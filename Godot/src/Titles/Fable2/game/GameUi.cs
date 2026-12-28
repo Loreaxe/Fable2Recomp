@@ -3088,6 +3088,9 @@ public partial class GameUi : Node, IGameTitleUi
 
 	private const uint CreditsScreenId = 29;
 
+	/// <summary>The end credits' screen is up.</summary>
+	public static bool CreditsUp => HostBridge.IsInGame && HostBridge.GetPauseState() is { ScreenId: CreditsScreenId };
+
 	private ulong _creditsOpenedMs;
 
 	private readonly System.Collections.Generic.List<string> _credits = new();
@@ -3121,7 +3124,7 @@ public partial class GameUi : Node, IGameTitleUi
 	private void DriveCreditsRoll()
 	{
 		_creditLines.Clear();
-		bool up = HostBridge.IsInGame && HostBridge.GetPauseState() is { ScreenId: CreditsScreenId };
+		bool up = CreditsUp;
 		if (!up && _creditsWasUp)
 		{
 			_creditsOpenedMs = 0;

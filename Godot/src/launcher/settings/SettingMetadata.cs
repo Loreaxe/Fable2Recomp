@@ -499,7 +499,7 @@ public static class SettingMetadata
         if (meta.ContextualParentKey == "render_scaler")
         {
             string scaler = values.TryGetValue("render_scaler", out string? s) ? s.Trim().Trim('"') : "bilinear";
-            return scaler is "fsr" or "fsr2";
+            return scaler is "fsr" or "fsr2" or "fsr3";
         }
 
         if (meta.ContextualParentKey == "dynamic_sky_and_weather")
@@ -1030,7 +1030,7 @@ public static class SettingMetadata
 
             ["render_scaler"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Upscaler",
-                "FSR 1.0 & FSR 2.2 boost frame rate on high-DPI displays while keeping UI razor-sharp.",
+                "FSR 1.0, 2.2 & 3.1 boost frame rate on high-DPI displays while keeping UI razor-sharp.",
                 Order: 70),
             ["fsr_quality"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "FSR Quality Mode",
@@ -1054,7 +1054,7 @@ public static class SettingMetadata
                 Order: 100),
             ["taa"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Temporal AA (TAA)",
-                "Smooths shimmering edges across frames (not needed when FSR 2.2 is active).",
+                "Smooths shimmering edges across frames (not needed when FSR 2.2 or 3.1 is active).",
                 Order: 110),
 
             ["camera_fov_offset"] = new(
@@ -1154,11 +1154,11 @@ public static class SettingMetadata
                 "Standard cleans each frame alone; Temporal also uses earlier frames and upscales.",
                 Order: 62),
             [Refii.Lighting.Engine_RayTracing.UpscalerKey] = new(
-                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Upscaler",
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Ray Tracing Upscaler",
                 "AMD FSR 3.1 scales the traced picture up to the window on every graphics card.",
                 Order: 63),
             [Refii.Lighting.Engine_RayTracing.ScaleKey] = new(
-                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Resolution Scale",
+                SettingsTab.Graphics, RayTracingSection, SettingTier.Essential, "Ray Tracing Resolution",
                 "Share of the window's resolution the world is traced at; the HUD stays at 100%.",
                 Order: 64),
             ["hdr_output"] = new(

@@ -252,6 +252,19 @@ public static class Engine_OwnWords
 			"セーブデータをディスクに書き込めませんでした。以前のセーブデータは変更されていません。空き容量とセーブフォルダーに書き込めるかを確認して、もう一度セーブしてください。",
 			"저장 데이터를 디스크에 쓸 수 없었습니다. 이전 저장 데이터는 그대로입니다. 여유 공간과 저장 폴더에 쓸 수 있는지 확인한 후 다시 저장하십시오.",
 			"無法將存檔寫入磁碟。先前的存檔未變更。請檢查可用空間以及存檔資料夾是否可寫入，然後再次儲存。")
+		.Add("REFII_NEW_HERO_REFUSED",
+			"This new hero could not be saved to the disk and will be lost when you leave the game. Your earlier saves are unchanged. Check the free space and whether the save folder can be written to, then start or join again.",
+			"Ce nouveau héros n'a pas pu être sauvegardé sur le disque et sera perdu quand vous quitterez le jeu. Vos sauvegardes précédentes sont inchangées. Vérifiez l'espace libre et que le dossier de sauvegarde est accessible en écriture, puis recommencez ou rejoignez à nouveau la partie.",
+			"Dieser neue Held konnte nicht auf dem Datenträger gespeichert werden und geht verloren, wenn du das Spiel verlässt. Deine früheren Spielstände sind unverändert. Prüfe den freien Speicherplatz und ob in den Speicherordner geschrieben werden kann, und beginne dann neu oder tritt erneut bei.",
+			"Impossibile salvare questo nuovo eroe sul disco: andrà perso quando uscirai dal gioco. I salvataggi precedenti sono rimasti invariati. Controlla lo spazio libero e che la cartella dei salvataggi sia scrivibile, poi ricomincia o unisciti di nuovo.",
+			"No se ha podido guardar este héroe nuevo en el disco y se perderá cuando salgas del juego. Tus partidas anteriores no han cambiado. Comprueba el espacio libre y que se pueda escribir en la carpeta de guardado, y empieza o únete de nuevo.",
+			"Не удалось сохранить нового героя на диск: он будет потерян при выходе из игры. Прежние сохранения не изменились. Проверьте свободное место и доступность папки сохранений для записи, затем начните заново или присоединитесь снова.",
+			"Nie udało się zapisać nowego bohatera na dysku. Zostanie utracony po wyjściu z gry. Wcześniejsze zapisy pozostały bez zmian. Sprawdź wolne miejsce i możliwość zapisu w folderze z zapisami, a potem zacznij lub dołącz ponownie.",
+			"Nového hrdinu se nepodařilo uložit na disk a po ukončení hry bude ztracen. Dřívější uložené hry zůstaly beze změny. Zkontrolujte volné místo a zda lze do složky s uloženými hrami zapisovat, a pak začněte nebo se připojte znovu.",
+			"Az új hőst nem sikerült a lemezre menteni, ezért elvész, amikor kilépsz a játékból. A korábbi mentések változatlanok. Ellenőrizd a szabad helyet, és hogy a mentési mappa írható-e, majd kezdd újra, vagy csatlakozz ismét.",
+			"新しいヒーローをディスクに保存できませんでした。ゲームを終了すると、このヒーローは失われます。以前のセーブデータは変更されていません。空き容量とセーブフォルダーに書き込めるかを確認して、もう一度始めるか参加してください。",
+			"새 영웅을 디스크에 저장할 수 없었습니다. 게임을 종료하면 이 영웅은 사라집니다. 이전 저장 데이터는 그대로입니다. 여유 공간과 저장 폴더에 쓸 수 있는지 확인한 후 다시 시작하거나 참가하십시오.",
+			"無法將新英雄儲存到磁碟，離開遊戲後此英雄將會遺失。先前的存檔未變更。請檢查可用空間以及存檔資料夾是否可寫入，然後重新開始或再次加入。")
 		// A save's summary lines when the title's own words for them are not in its book.
 		.Add("REFII_SAVE_TIME_PLAYED", "Time played: {0} hours", "Temps de jeu : {0} heures", "Spielzeit: {0} Stunden",
 			"Tempo di gioco: {0} ore", "Tiempo jugado: {0} horas", "Время в игре: {0} ч", "Czas gry: {0} godz.",

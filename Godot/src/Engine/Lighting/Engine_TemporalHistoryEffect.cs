@@ -62,7 +62,7 @@ public partial class Engine_TemporalHistoryEffect : CompositorEffect
 
 	/// <summary>
 	/// Main thread: <paramref name="camera"/>'s view draws a picture this frame that does not continue its
-	/// last drawn one. TAA's history is cleared at this frame's resolve; under FSR 2 the view's buffers are
+	/// last drawn one. TAA's history is cleared at this frame's resolve; under FSR 2 and 3.1 the view's buffers are
 	/// configured again, unless <paramref name="buffersFresh"/> (the view was resized this frame, which
 	/// configured them already).
 	/// </summary>
@@ -84,7 +84,8 @@ public partial class Engine_TemporalHistoryEffect : CompositorEffect
 		}
 
 		if (!buffersFresh && camera.GetViewport() is { } view &&
-			view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2)
+			(view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 ||
+			(int)view.Scaling3DMode == Engine_RayTracing.ScalingFsr3))
 		{
 			RenderingServer.ViewportSetFsrSharpness(view.GetViewportRid(), view.FsrSharpness);
 		}

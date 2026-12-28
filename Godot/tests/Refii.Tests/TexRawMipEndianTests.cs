@@ -125,14 +125,14 @@ public sealed class TexRawMipEndianTests
     [TestCase]
     public void ShippedTexturesWithCompFlag7TailsHaveZeroFalseBc1PunchThroughAndDecodeBc3AndBc4Cleanly()
     {
-        const string devGlobalsTex = @"C:\Users\Miki\Documents\fable\Fable Return to Albion\assets\Fable2\game\data\globals\globals_textures.bnk";
-        if (!File.Exists(devGlobalsTex))
+        string? shippedTextures = ShippedGameFiles.Find("Fable2", "data", "Globals", "globals_textures.bnk");
+        if (shippedTextures is null)
         {
             Console.WriteLine("ShippedTexturesWithCompFlag7TailsHaveZeroFalseBc1PunchThroughAndDecodeBc3AndBc4Cleanly: globals_textures.bnk not present; skipped");
             return;
         }
 
-        AssertThat(BnkArchive.TryOpen(devGlobalsTex, out BnkArchive? bnk, out string bnkErr)).IsTrue();
+        AssertThat(BnkArchive.TryOpen(shippedTextures, out BnkArchive? bnk, out string bnkErr)).IsTrue();
         AssertThat(bnkErr).IsEqual(string.Empty);
         if (bnk is null)
         {

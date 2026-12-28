@@ -137,6 +137,61 @@ public sealed class CutsceneLipsyncAndSyncTests
         AssertThat(timeline.FittingArrivals).IsTrue();
     }
 
+    /// <summary>
+    /// A body that stops is stated again on every tick it is walked. Its last step must be drawn once
+    /// and then the body stands: drawn a third of a tick late, as the world is, it replayed that step
+    /// on every tick — people in a scene shook in place after turning to each other.
+    /// </summary>
+    [TestCase]
+    public void TickTimeline_AdvanceTickLocked_ABodyThatStopsStands()
+    {
+        var timeline = new Engine_TickTimeline();
+        static Transform3D Facing(float degrees, float x) =>
+            new(new Basis(Vector3.Up, Mathf.DegToRad(degrees)), new Vector3(x, 0f, 0f));
+
+        timeline.Reset(100u, Facing(0f, 0f));
+        float lastYaw = 0f;
+        float lastX = 0f;
+        float longest = 0f;
+        for (uint tick = 101u; tick <= 110u; ++tick)
+        {
+            // Two ticks of turn and travel, then the same statement again on each tick.
+            float step = System.Math.Min(tick - 100u, 2u);
+            timeline.Observe(tick, Facing(20f * step, 0.1f * step));
+            for (int frame = 0; frame < 8; ++frame)
+            {
+                Transform3D drawn = timeline.AdvanceTickLocked(tick - 1.3 + (frame / 8.0));
+                float yaw = Mathf.RadToDeg(drawn.Basis.GetEuler().Y);
+                AssertThat(yaw >= lastYaw - 0.01f).IsTrue();
+                AssertThat(drawn.Origin.X >= lastX - 1e-4f).IsTrue();
+                longest = System.Math.Max(longest, yaw - lastYaw);
+                lastYaw = yaw;
+                lastX = drawn.Origin.X;
+            }
+        }
+
+        AssertThat(lastYaw).IsEqualApprox(40f, 0.01f);
+        AssertThat(lastX).IsEqualApprox(0.2f, 1e-4f);
+        AssertThat(longest < 3f).IsTrue();
+        AssertThat(timeline.Settled).IsTrue();
+    }
+
+    /// <summary>
+    /// A second statement on the tick already held corrects that tick's end; it is not a further step.
+    /// </summary>
+    [TestCase]
+    public void TickTimeline_AdvanceTickLocked_ARestatementOnOneTickKeepsItsStart()
+    {
+        var timeline = new Engine_TickTimeline();
+        timeline.Reset(100u, Transform3D.Identity);
+        timeline.Observe(101u, new Transform3D(Basis.Identity, new Vector3(1f, 0f, 0f)));
+        timeline.Observe(101u, new Transform3D(Basis.Identity, new Vector3(1.2f, 0f, 0f)));
+
+        AssertThat(timeline.AdvanceTickLocked(100.0).Origin.X).IsEqualApprox(0f, 1e-4f);
+        AssertThat(timeline.AdvanceTickLocked(100.5).Origin.X).IsEqualApprox(0.6f, 1e-4f);
+        AssertThat(timeline.AdvanceTickLocked(101.0).Origin.X).IsEqualApprox(1.2f, 1e-4f);
+    }
+
     [TestCase]
     public void CutsceneShot_NoteCameraCut_TracksTickAndClearsOnForget()
     {

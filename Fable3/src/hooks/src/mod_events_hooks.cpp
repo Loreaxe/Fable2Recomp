@@ -520,6 +520,7 @@ REX_EXTERN(__imp__rex_lhSaveManager_WriteSave);
 REX_EXTERN(__imp__rex_lhSaveManager_WritePackage);
 REX_EXTERN(__imp__rex_lhSaveManager_WriteHeroPackage);
 REX_EXTERN(__imp__rex_lhSaveManager_WritePlayerTwo);
+REX_EXTERN(__imp__rex_lhSaveManager_CreateSave);
 REX_EXTERN(__imp__rex_CECInventory_AddOneOfRecord);
 REX_EXTERN(__imp__rex_lhEntity_UseInventoryItem);
 REX_EXTERN(__imp__rex_CECExpressionPerformer_Start);
@@ -895,6 +896,17 @@ REX_EXTERN(rex_lhSaveManager_WritePlayerTwo) {
   ++g_saving_player_two;
   __imp__rex_lhSaveManager_WritePlayerTwo(ctx, base);
   --g_saving_player_two;
+}
+
+// A new hero's save (r3 manager, r4 the user; TU3 sub_822F85A8 / disc sub_822F4D00): the couch partner who
+// joins without one, a new game. Refused, it answers 0 and names no save (the manager's +4 / +0 are set
+// only after the package was made, 0x822F8868 / 0x822F887C), and the join does not look at the answer
+// (`bl` 0x8245AA84, `li r6,1` 0x8245AA88). Player two's writer then finds no name (0x822F9130, SaveGame 0x822F8C80), so that
+// hero is never saved in the session and no writer runs that could say so. The player is told here.
+REX_EXTERN(rex_lhSaveManager_CreateSave) {
+  refii::saves::ForgetRefusals();
+  __imp__rex_lhSaveManager_CreateSave(ctx, base);
+  (void)refii::saves::ReallyWritten((ctx.r3.u32 & 0xFFu) != 0u, refii::saves::kHostNewHeroRefusedKind);
 }
 
 // ---------------------------------------------------------------------------------------------

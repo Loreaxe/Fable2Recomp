@@ -18,17 +18,19 @@ namespace refii::saves {
 
 /// The kind a refused save crosses to Godot under, without fields (Engine_SaveRefused): never a bus event.
 inline constexpr int32_t kHostSaveRefusedKind = 1008;
+/// The same for a new hero's first save: that hero has no save name, so saving again does not help.
+inline constexpr int32_t kHostNewHeroRefusedKind = 1009;
 
 /// Before a writer runs: what was refused earlier (a load's open) is not this save's.
 inline void ForgetRefusals() { (void)RefiiContentTakeSaveFailure(); }
 
 /// After a writer ran: whether the save is written, `answered` being what the writer thinks. A refused
 /// one is told to the player.
-inline bool ReallyWritten(bool answered) {
+inline bool ReallyWritten(bool answered, int32_t kind = kHostSaveRefusedKind) {
   if (RefiiContentTakeSaveFailure() == 0) {
     return answered;
   }
-  refii::mods::PostEvent(kHostSaveRefusedKind, {});
+  refii::mods::PostEvent(kind, {});
   return false;
 }
 

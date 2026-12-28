@@ -15,7 +15,13 @@ namespace Refii.Game;
 /// <para>THE MENU. A menu nobody has touched for <see cref="MenuIdleSeconds"/> draws at
 /// <see cref="MenuFrameCap"/> fps: the world behind it stands still. The first input takes the cap
 /// off at once. Play, cutscenes and loading screens are never capped, as a load's per-frame work
-/// must not wait.</para>
+/// must not wait. Nor is a film: the guest holds the world for it as for a menu, and people watch a
+/// film without touching anything, so the opening film fell to <see cref="MenuFrameCap"/> pictures a
+/// second after its first half minute. The other screens over a held world that are no menu left alone
+/// are the credits, the table games and a film inside a page (<see cref="ScreenIsWatched"/>). The half
+/// minute counts from the moment the menu came up (<see cref="MenuSeconds"/>): a box that opens after a
+/// long scene is not old already. A stick or button held still counts as a touch
+/// (<see cref="InputHeld"/>): it sends no event while it does not move.</para>
 /// <para>IN CO-OP a partner is playing, so neither applies.</para>
 /// <para>THE LAUNCHER has nothing to redraw while it waits, so it runs in Godot's low-processor
 /// mode, drawing only what changed, and lets the screen go by the device timeout.</para>
@@ -53,7 +59,7 @@ public partial class GameIdlePower : Node
     /// <summary>The value of <see cref="ScreenMinutesKey"/>.</summary>
     public int ScreenMinutes { get; set; } = DefaultScreenMinutes;
 
-    private double _idle, _age;
+    private double _idle, _menuUp, _age;
     private bool _screenLetGo;
     private bool _wasLoadCoverHeld;
 
@@ -74,6 +80,28 @@ public partial class GameIdlePower : Node
     /// <summary>The lower of a configured cap (0 is none) and the idle menu's, while it applies.</summary>
     public static int Capped(bool menuCapped, int configured) =>
         menuCapped && (configured == 0 || configured > MenuFrameCap) ? MenuFrameCap : configured;
+
+    /// <summary>
+    /// The seconds without input after a frame of <paramref name="delta"/>. Neither a load nor a film
+    /// counts: nobody is asked for anything while they run, and what follows starts fresh.
+    /// </summary>
+    public static double IdleAfter(double idleSeconds, double delta, bool loading, bool filmUp) =>
+        loading || filmUp ? 0 : idleSeconds + delta;
+
+    /// <summary>
+    /// How long the untouched menu has stood: the seconds since the last input, but never more than the
+    /// time it has been up.
+    /// </summary>
+    public static double MenuSeconds(double idleSeconds, double menuUpSeconds) => Math.Min(idleSeconds, menuUpSeconds);
+
+    /// <summary>
+    /// Whether the screen over a held world is looked at or played rather than left alone: a film on any
+    /// surface, a screen that runs by itself, a table game.
+    /// </summary>
+    public static bool ScreenIsWatched(bool filmPlays, bool runsItself, bool isPlayed) => filmPlays || runsItself || isPlayed;
+
+    /// <summary>Whether an axis at <paramref name="value"/> is held by a hand.</summary>
+    public static bool AxisHeld(float value) => Mathf.Abs(value) >= StickNoise;
 
     /// <summary>Whether an untouched menu draws at the cap.</summary>
     public static bool CapMenu(double idleSeconds, bool menuUp, bool panelUp, bool coop) =>
@@ -127,24 +155,21 @@ public partial class GameIdlePower : Node
     public override void _Process(double delta)
     {
         bool loadCoverHeld = GameWorld.CoverHeld || !Refii.Models.Engine_ShaderWarmup.Done;
-        if (loadCoverHeld || _wasLoadCoverHeld)
-        {
-            // Loading time never counts toward idle timeout, and releasing load cover starts gameplay fresh.
-            _idle = 0;
-        }
-        else
-        {
-            _idle += delta;
-        }
+        Engine_TitleGame title = Engine_TitleGame.Active;
+        bool played = title.ScreenIsPlayed;
+        // A table game keeps the loading picture behind its board.
+        bool loading = loadCoverHeld || (Refii.Ui.Engine_UiLoadingScreen.Up && !played);
+        _idle = IdleAfter(_idle, delta, loading || _wasLoadCoverHeld, GameVideo.FilmUp || title.ScreenRunsItself);
+        _menuUp = Engine_StatedPause.Latched ? _menuUp + delta : 0;
         _wasLoadCoverHeld = loadCoverHeld;
 
         bool coop = Coop;
         bool wantCapped = ShouldCapIdleMenu(
-            _idle,
+            MenuSeconds(_idle, _menuUp),
             Engine_StatedPause.Latched,
-            GamePhotoMode.Active,
+            GamePhotoMode.Active || ScreenIsWatched(GameVideo.PlayedWithin(2), title.ScreenRunsItself, played),
             coop,
-            loadCoverHeld);
+            loading);
         if (wantCapped != _menuCapped)
         {
             _menuCapped = wantCapped;
@@ -154,6 +179,7 @@ public partial class GameIdlePower : Node
         _age += delta;
         if (_age < 1) return;
         _age = 0;
+        if (InputHeld()) Touched();
         bool letGo = LetScreenGo(_idle, ScreenMinutes, coop);
         if (letGo == _screenLetGo) return;
         _screenLetGo = letGo;
@@ -174,10 +200,29 @@ public partial class GameIdlePower : Node
     private static bool Coop => Engine_TitleGame.Active.LocalCoop || Engine_TitleGame.Active.PeerJoined ||
         Engine_TitleGame.Active.OnlineClient;
 
+    /// <summary>
+    /// A key, a button or a stick is held this moment. Read once a second: an input held still sends no
+    /// event, so <see cref="OnInput"/> alone would take a held stick for an empty room.
+    /// </summary>
+    private static bool InputHeld()
+    {
+        if (Input.IsAnythingPressed()) return true;
+        foreach (int joypad in Engine_Joypads.Connected())
+        {
+            if (!Engine_Joypads.Known(joypad)) continue;
+            for (JoyAxis axis = JoyAxis.LeftX; axis <= JoyAxis.TriggerRight; ++axis)
+            {
+                if (AxisHeld(Input.GetJoyAxis(joypad, axis))) return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Every input the window gets, before anything can mark it handled.</summary>
     private void OnInput(InputEvent input)
     {
-        if (input is InputEventJoypadMotion motion && Mathf.Abs(motion.AxisValue) < StickNoise) return;
+        if (input is InputEventJoypadMotion motion && !AxisHeld(motion.AxisValue)) return;
         Touched();
     }
 

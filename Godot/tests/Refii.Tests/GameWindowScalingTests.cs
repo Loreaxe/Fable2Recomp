@@ -231,6 +231,23 @@ public sealed class GameWindowScalingTests
 	}
 
 	[TestCase]
+	public void Fsr31IsAnUpscalerWithoutRayTracing()
+	{
+		var fsr3 = (Viewport.Scaling3DModeEnum)Refii.Lighting.Engine_RayTracing.ScalingFsr3;
+		var settings = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["render_scaler"] = "fsr3", ["fsr_quality"] = "performance", ["taa"] = "true",
+		}, "runtime.toml");
+		var quality = settings.ResolveRoot3DQuality(new Vector2I(1280, 720), activeWorld: true, isMobileRenderer: false);
+		AssertThat(quality.ScalingMode).IsEqual(fsr3);
+		AssertThat(Mathf.Abs(quality.ScalingScale - 0.5f) < 1e-4f).IsTrue();
+		AssertThat(quality.UseTaa).IsFalse();
+		AssertThat(settings.ResolveRoot3DQuality(
+			new Vector2I(1280, 720), activeWorld: true, isMobileRenderer: true).ScalingMode)
+			.IsEqual(Viewport.Scaling3DModeEnum.Bilinear);
+	}
+
+	[TestCase]
 	public void MobileRendererUsesPercentageAndDebugServerRequiresPrivateHandshake()
 	{
 		var settings = GameWindowSettings.FromValues(new Dictionary<string, string>

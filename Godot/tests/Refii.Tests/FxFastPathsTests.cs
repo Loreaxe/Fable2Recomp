@@ -340,18 +340,7 @@ public sealed class FxFastPathsTests
 		string? path = System.Environment.GetEnvironmentVariable("REFII_FX_BANK");
 		if (string.IsNullOrEmpty(path) || !File.Exists(path))
 		{
-			path = null;
-			for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null && path is null; dir = dir.Parent)
-			{
-				foreach (string candidate in new[]
-				{
-					Path.Combine(dir.FullName, "assets", "game", "data", "art", "particles", "particle_bank.bnk"),
-					Path.Combine(dir.FullName, "Godot", "build", "x86_64", "assets", "game", "data", "art", "particles", "particle_bank.bnk"),
-				})
-				{
-					if (File.Exists(candidate)) { path = candidate; break; }
-				}
-			}
+			path = ShippedGameFiles.Find("Fable2", "data", "art", "particles", "particle_bank.bnk");
 		}
 
 		if (path is null) return null;

@@ -554,11 +554,11 @@ public partial class ReinstallPanel : VBoxContainer
 		SetState(_shaders, status.Shaders && !status.ShadersOutdated, assets
 			? (status.ShadersOutdated
 				? (title.SupportsClassicShaders
-					? "Built by an earlier version. Built again when you next play the Classic look, or now with the button."
+					? "Built by an earlier version. Built again when you next play the Classic Godot look, or now with the button."
 					: "Built by an earlier version. The button builds them again.")
 				: status.Shaders
-				? "Built. Drawn when the Look setting is Classic."
-				: "Not built. Needed for the Classic look only.")
+				? "Built. Drawn when the Visual Look setting is Classic Godot."
+				: "Not built. Needed for the Classic Godot look only.")
 			: "Needs the game data.");
 		_shaders.Action.Disabled = !idle || !assets;
 

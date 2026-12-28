@@ -799,9 +799,9 @@ public partial class RefiiHost : Node
 			}
 
 			// A save the disk refused: the titles have no words for it.
-			if (kind == Refii.Save.Engine_SaveRefused.Kind)
+			if (kind is Refii.Save.Engine_SaveRefused.Kind or Refii.Save.Engine_SaveRefused.NewHeroKind)
 			{
-				Refii.Save.Engine_SaveRefused.Tell();
+				Refii.Save.Engine_SaveRefused.Tell(kind == Refii.Save.Engine_SaveRefused.NewHeroKind);
 				Refii.Core.Engine_TitleGame.Active.OnSaveRefused();
 				continue;
 			}

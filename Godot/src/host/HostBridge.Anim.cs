@@ -27,6 +27,8 @@ public static partial class HostBridge
 	/// </param>
 	/// <param name="Mask">The guest mask node above this leaf (0 = whole body); see GetAnimMask.</param>
 	/// <param name="PriorityMask">The record's priority bitmask; an overlay plays only when it ANDs with the top primary's priority.</param>
+	/// <param name="DeltaPose">The pose side of a difference node: the layer adds this pose less its reference.</param>
+	/// <param name="DeltaReference">The reference side of that node.</param>
 	/// <remarks>
 	/// <paramref name="Weight"/> is this leaf's share of
 	/// its record, already scaled by the blend tree above it; <paramref name="RecordPrevious"/>
@@ -41,7 +43,8 @@ public static partial class HostBridge
 		int Priority, int Track, uint Uid, float BlendIn, float BlendOut,
 		bool Overlay, uint Mask, uint PriorityMask,
 		float RecordPrevious, float RecordCurrent, bool Network = false,
-		bool IsWinner = false, bool IsRunner = false);
+		bool IsWinner = false, bool IsRunner = false,
+		bool DeltaPose = false, bool DeltaReference = false);
 
 	private const int AnimLeafWords = 12;
 
@@ -304,7 +307,9 @@ public static partial class HostBridge
 				System.BitConverter.Int32BitsToSingle((int)words[at + 11]),
 				(f & 8) != 0,
 				(f & 16) != 0,
-				(f & 32) != 0));
+				(f & 32) != 0,
+				(f & 64) != 0,
+				(f & 128) != 0));
 		}
 
 		return count;

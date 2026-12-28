@@ -721,6 +721,9 @@ public sealed partial class Engine_ClipAnimator : System.Threading.IThreadPoolWo
 	/// <summary>The clip key of the top (highest-priority) channel on the last frame, or 0.</summary>
 	public uint LastTopKey { get; private set; }
 
+	/// <summary>Where that clip stood, in clip seconds.</summary>
+	public float LastTopTime { get; private set; }
+
 	public float LastTopShare { get; private set; }
 
 	public int LastChannels { get; private set; }
@@ -1199,6 +1202,7 @@ public sealed partial class Engine_ClipAnimator : System.Threading.IThreadPoolWo
 				["weight"] = leaf.Weight,
 				["loop"] = leaf.Loop,
 				["additive"] = leaf.Additive,
+				["delta"] = leaf.DeltaPose ? "pose" : leaf.DeltaReference ? "reference" : null,
 				["priority"] = leaf.Priority,
 				["uid"] = leaf.Uid,
 				["playhead"] = ch?.Time,

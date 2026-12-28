@@ -180,7 +180,10 @@ public sealed partial class Engine_TickTimeline
 		{
 			if (tick > _stamp)
 			{
-				_stamp = tick;
+				// Standing still is a step of its own, from the newest statement to itself. With only
+				// the stamp moved on, AdvanceTickLocked drew the last step again on every tick a
+				// stopped body was restated: people in a scene shook in place.
+				ShiftRing(tick);
 			}
 
 			if (_arrivals is not null && _stillWhenUnchanged)
@@ -200,14 +203,25 @@ public sealed partial class Engine_TickTimeline
 		Quaternion rot = sample.Basis.GetRotationQuaternion();
 		_arrivals.Observe(sample.Origin, rot, scalar, still: false);
 
+		// A second statement on one tick corrects where that tick ends; its start stays.
+		if (tick > _stamp)
+		{
+			ShiftRing(tick);
+		}
+
+		Newest = sample;
+		NewestScalar = scalar;
+		_newestRotation = rot;
+	}
+
+	/// <summary>Makes the newest statement the start of the step that ends on <paramref name="tick"/>.</summary>
+	private void ShiftRing(double tick)
+	{
 		_older = (tick - _stamp) <= 1.5 ? _previous : Newest;
 		_hasOlder = true;
 		_previous = Newest;
 		_previousStamp = _stamp;
 		_stamp = tick;
-		Newest = sample;
-		NewestScalar = scalar;
-		_newestRotation = rot;
 	}
 
 	/// <summary>Current self-adapted draw delay from <see cref="Engine_ArrivalFit"/> in microseconds, or null when settled.</summary>

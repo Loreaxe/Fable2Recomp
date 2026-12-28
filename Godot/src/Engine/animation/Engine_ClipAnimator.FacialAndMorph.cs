@@ -477,7 +477,7 @@ public sealed partial class Engine_ClipAnimator
 				{
 					table.Append($" [{c.Leaf.Key:X8} uid {c.Leaf.Uid} pri {c.Leaf.Priority} trk {c.Leaf.Track}" +
 						$" w {c.Weight:0.00}->{c.TargetWeight:0.00} {(c.Leaf.Overlay ? "OVL" : "PRI")}" +
-						$"{(c.Leaf.Additive ? " add" : "")} mask {c.Leaf.Mask:X8} pm {c.Leaf.PriorityMask:X}" +
+						$"{(c.Leaf.Additive ? " add" : "")}{(c.Leaf.DeltaPose ? " delta" : c.Leaf.DeltaReference ? " reference" : "")} mask {c.Leaf.Mask:X8} pm {c.Leaf.PriorityMask:X}" +
 						$" seen {c.Seen} tracks {c.Built.Animation?.GetTrackCount() ?? c.Built.RotationTrack.Length}]");
 				}
 

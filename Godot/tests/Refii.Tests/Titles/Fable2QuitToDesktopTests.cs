@@ -116,6 +116,6 @@ public class Fable2QuitToDesktopTests
 		int first = ui.IndexOf("GameExit.ToDesktop(", System.StringComparison.Ordinal);
 		AssertThat(ui.IndexOf("GameExit.ToDesktop(", first + 1, System.StringComparison.Ordinal)).IsEqual(-1);
 		AssertThat(FileText("Godot/src/Engine/mods/Engine_RefiiHost.cs"))
-			.Contains("Engine_SaveRefused.Tell();\n\t\t\t\tRefii.Core.Engine_TitleGame.Active.OnSaveRefused();");
+			.Contains("Engine_SaveRefused.Tell(kind == Refii.Save.Engine_SaveRefused.NewHeroKind);\n\t\t\t\tRefii.Core.Engine_TitleGame.Active.OnSaveRefused();");
 	}
 }
