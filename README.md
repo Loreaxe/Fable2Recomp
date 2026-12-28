@@ -97,10 +97,14 @@ flowchart LR
 
 - ⚡ **Native Hardware Performance**: Uncapped framerates, zero emulation overhead, and high-DPI native resolution rendering without blur or temporal artifacts.
 - 🎨 **Modernized Lighting & Visuals**: Scene-referred HDR rendering, physically based materials (PBR), dynamic daytime/weather lighting sets, volumetric fog, dynamic sky, and advanced water simulation.
+- 💡 **Ray Tracing (optional, off by default)**: Path traced lighting on Vulkan with a graphics card that supports ray tracing, with AMD FSR 3.1 and a denoiser based on Open Image Denoise. Still being worked on.
+- 🔍 **AMD FSR 1.0, 2.2 and 3.1**: Upscaling with or without ray tracing. The first switch to FSR 2.2 or 3.1 after starting the game can pause the picture for several seconds while it prepares.
+- 🕰️ **Classic Godot look (experimental, Fable II only)**: The game's own 2008 lighting and shaders, translated on your machine to run in Godot.
+- 🎮 **Launcher on a Controller**: The launcher can be used with a gamepad, meant for the Steam Deck as well (not yet confirmed on a Deck).
 - 🗡️ **Two Legendary Games in One Engine**:
   - **Fable II**: Complete game simulation, photo mode, Murgo's mirror, pub games, local 2-player co-op, and RexNet online multiplayer.
   - **Fable III**: Multi-title architecture with isolated guest memory, world entity simulations, and unified launcher support.
-- 🎮 **Co-op Multiplayer**:
+- 🤝 **Co-op Multiplayer**:
   - **Local Co-op**: Simultaneous two-controller split/shared-screen gameplay.
   - **Online Co-op**: Peer-to-peer online sessions orchestrated by the custom Rust **RexNet** networking library.
 - 📱 **Android ARM64 Port**: Play the full experience on modern Android devices (Snapdragon 855+ / Android 12+) with customizable touch controls or Bluetooth Xbox/PlayStation controllers.
@@ -299,6 +303,10 @@ We welcome contributions from developers, modders, and reverse engineers of all 
    - C++ code adheres to C++23 standards with Clang formatting.
    - All tests must pass with 0 warnings (`-warnaserror`).
 3. **Submit a Pull Request**: Provide a clear description of your changes and test coverage.
+
+### Artists wanted
+
+We are looking for launcher backgrounds. Send wide pictures (16:9, 1920x1080 or larger) as a pull request or on Discord, and tell us the name you want to be credited by; the launcher shows it on your picture. Please send only your own work, without the official game logos and without pictures or models taken from the games.
 
 Join our community on [Discord](https://discord.gg/zVVtGbEsCR) to discuss development, reverse engineering findings, and upcoming releases!
 

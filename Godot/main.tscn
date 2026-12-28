@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://do5ascqc6uxdl"]
 
 [ext_resource type="Script" uid="uid://dm5kd4nl1hu3" path="res://src/launcher/LauncherApp.cs" id="1_launcher"]
-[ext_resource type="Texture2D" uid="uid://da210bysxbaqm" path="res://assets/launcher/backgrounds/01.png" id="2_7mycd"]
 [ext_resource type="Texture2D" uid="uid://dbvfhs3v2qnqr" path="res://assets/launcher/backgrounds/02.png" id="2_272bh"]
 [ext_resource type="Script" uid="uid://dpyig0l0xxsdp" path="res://src/launcher/settings/SettingsPanel.cs" id="2_settings"]
 [ext_resource type="FontFile" uid="uid://bphxl7iwbuye6" path="res://assets/launcher/EBGaramond-Medium.ttf" id="3_272bh"]
@@ -483,7 +482,6 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("2_7mycd")
 expand_mode = 1
 stretch_mode = 6
 

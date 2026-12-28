@@ -30,7 +30,6 @@ public sealed class Fable2LauncherScreen : LauncherTitleScreen
 		new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 		{
 			["02"] = "Art by Mirai-Miki",
-			["03"] = "Art by ♡ 𝐼𝓂𝓎 ♡",
 		};
 
 	public override LauncherBackgrounds Backgrounds => new(
