@@ -145,6 +145,9 @@ public partial class GameVideo : Node
 	private TextureRect _view = null!;
 	private ShaderMaterial _material = null!;
 
+	/// <summary>The embedded picture's own: its viewport is SDR whatever the window's is (<see cref="FollowColourSpace"/>).</summary>
+	private ShaderMaterial _embeddedMaterial = null!;
+
 	private Engine_BinkDecoder? _decoder;
 	private uint _lastRequest;
 	private double _frameClock;
@@ -182,10 +185,9 @@ public partial class GameVideo : Node
 		layer.AddChild(backdrop);
 		_backdrop = backdrop;
 
-		_material = new ShaderMaterial
-		{
-			Shader = GD.Load<Shader>("res://src/Engine/video/bink_yuv.gdshader"),
-		};
+		var shader = GD.Load<Shader>("res://src/Engine/video/bink_yuv.gdshader");
+		_material = new ShaderMaterial { Shader = shader };
+		_embeddedMaterial = new ShaderMaterial { Shader = shader };
 
 		_view = new TextureRect
 		{
@@ -201,17 +203,7 @@ public partial class GameVideo : Node
 
 		// The caption the guest draws over a story movie: centred, its last line's foot at 7/8 of the
 		// screen height (`sub_823C1EC0`: x = (w − text w) / 2, y = 7h/8 − text h).
-		_caption = new Label
-		{
-			Name = "VideoCaption",
-			HorizontalAlignment = HorizontalAlignment.Center,
-			VerticalAlignment = VerticalAlignment.Bottom,
-			Visible = false,
-		};
-		_caption.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-		_caption.AnchorBottom = 0.875f;
-		_caption.AddThemeColorOverride("font_color", Colors.White);
-		_caption.AddThemeColorOverride("font_outline_color", Colors.Black);
+		_caption = Engine_FilmCaption.Create();
 		layer.AddChild(_caption);
 
 		_sound = new AudioStreamPlayer { Name = "VideoSound" };
@@ -237,7 +229,7 @@ public partial class GameVideo : Node
 			Name = "EmbedView",
 			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
 			StretchMode = TextureRect.StretchModeEnum.Scale,
-			Material = _material,
+			Material = _embeddedMaterial,
 		};
 		_embeddedView.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		_embedded.AddChild(_embeddedView);
@@ -248,21 +240,30 @@ public partial class GameVideo : Node
 	private ColorRect _backdrop = null!;
 	private Label _caption = null!;
 
+	/// <summary>
+	/// States which colours each picture's viewport stores: with <c>hdr_2d</c> on (the default, and
+	/// changeable while the game runs) the window's canvas holds linear light, and a film's own values
+	/// written there as they are come out washed out, its blacks as purple blocks.
+	/// </summary>
+	private void FollowColourSpace()
+	{
+		_material.SetShaderParameter("linear_target", GetViewport().UseHdr2D);
+		_embeddedMaterial.SetShaderParameter("linear_target", _embedded.UseHdr2D);
+	}
+
 	/// <summary>Shows the caption the guest states over its movie while a movie plays.</summary>
 	private void FollowCaption()
 	{
 		string line = _decoder is not null ? HostBridge.GetMovieCaption(out _) : string.Empty;
 		bool show = line.Length != 0;
-		if (show && _caption.Text != line)
-		{
-			_caption.Text = line;
-		}
-
 		if (show)
 		{
-			int size = Mathf.Max(12, Mathf.RoundToInt(GetViewport().GetVisibleRect().Size.Y * 28f / 720f));
-			_caption.AddThemeFontSizeOverride("font_size", size);
-			_caption.AddThemeConstantOverride("outline_size", Mathf.Max(2, size / 8));
+			// The width first: a new line is broken into rows at the width the label has.
+			Engine_FilmCaption.Lay(_caption, GetViewport().GetVisibleRect().Size);
+			if (_caption.Text != line)
+			{
+				_caption.Text = line;
+			}
 		}
 
 		if (_caption.Visible != show)
@@ -428,6 +429,10 @@ public partial class GameVideo : Node
 
 		AdvanceVideo(delta);
 		FollowCaption();
+		if (_decoder is not null)
+		{
+			FollowColourSpace();
+		}
 
 		if (VideoSkip && _decoder is not null && !HasHostMovie && OnVideoLayer() && !(GuestDecidesSkip && !_playingAhead))
 		{
@@ -1048,9 +1053,12 @@ public partial class GameVideo : Node
 		_reportedInvalidTextures = false;
 		_embedded.Size = new Vector2I(decoder.Width, decoder.Height);
 		_view.Texture = _luma;
-		_material.SetShaderParameter("luma", _luma);
-		_material.SetShaderParameter("chroma_r", _chromaV);
-		_material.SetShaderParameter("chroma_b", _chromaU);
+		foreach (ShaderMaterial material in new[] { _material, _embeddedMaterial })
+		{
+			material.SetShaderParameter("luma", _luma);
+			material.SetShaderParameter("chroma_r", _chromaV);
+			material.SetShaderParameter("chroma_b", _chromaU);
+		}
 	}
 
 	public override void _ExitTree()

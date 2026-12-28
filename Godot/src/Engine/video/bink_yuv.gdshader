@@ -10,9 +10,20 @@ shader_type canvas_item;
 // Chroma is NOT simply half luma — every dimension is independently (x+7) & ~7 — so the
 // planes are sampled by normalised UV rather than by any assumed ratio.
 
-uniform sampler2D luma : hint_default_black, filter_linear, source_color;
+uniform sampler2D luma : hint_default_black, filter_linear;
 uniform sampler2D chroma_r : hint_default_black, filter_linear;
 uniform sampler2D chroma_b : hint_default_black, filter_linear;
+
+// Whether the canvas drawn into holds linear light (a viewport with HDR 2D on) or the film's own
+// gamma-coded values. The host states it per picture.
+uniform bool linear_target = false;
+
+vec3 to_linear(vec3 coded) {
+	return mix(
+		pow((coded + vec3(0.055)) / 1.055, vec3(2.4)),
+		coded / 12.92,
+		vec3(lessThan(coded, vec3(0.04045))));
+}
 
 void fragment() {
 	// Single-channel textures carry the value in .r.
@@ -26,9 +37,9 @@ void fragment() {
 	cr = cr - 0.5;
 	cb = cb - 0.5;
 
-	COLOR = vec4(
-		clamp(y + 1.596027 * cr, 0.0, 1.0),
-		clamp(y - 0.391762 * cb - 0.812968 * cr, 0.0, 1.0),
-		clamp(y + 2.017232 * cb, 0.0, 1.0),
-		1.0);
+	vec3 coded = clamp(vec3(
+		y + 1.596027 * cr,
+		y - 0.391762 * cb - 0.812968 * cr,
+		y + 2.017232 * cb), 0.0, 1.0);
+	COLOR = vec4(linear_target ? to_linear(coded) : coded, 1.0);
 }

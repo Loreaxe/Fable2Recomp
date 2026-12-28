@@ -121,9 +121,38 @@ public class SaveFilesNeverWrittenTests
 			AssertThat(write.Groups[1].Value).IsEqual("store");
 		}
 
+		foreach (Match write in Regex.Matches(gate, @"(?<!void )WriteWhole\((\w+)"))
+		{
+			AssertThat(write.Groups[1].Value).IsEqual("store");
+		}
+
+		foreach (Match move in Regex.Matches(gate, @"File\.Move\(([^;]*)\);"))
+		{
+			AssertThat(move.Groups[1].Value).IsEqual("store + \".new\", store, overwrite: true");
+		}
+
 		AssertThat(gate.Contains("SaveStream", StringComparison.Ordinal)).IsFalse();
 		AssertThat(gate.Contains("File.Copy", StringComparison.Ordinal)).IsFalse();
 		AssertThat(gate.Contains("PrepareSaveForLoad", StringComparison.Ordinal)).IsFalse();
+	}
+
+	/// <summary>The player store is replaced whole, and nothing is left beside it.</summary>
+	[TestCase]
+	public void ThePlayerStoreIsReplacedWhole()
+	{
+		DirectoryInfo folder = Directory.CreateTempSubdirectory("refii-store");
+		try
+		{
+			string store = Path.Combine(folder.FullName, "refii_player.txt");
+			Refii.Mods.ModSaveGate.WriteWhole(store, "a longer first text");
+			Refii.Mods.ModSaveGate.WriteWhole(store, "second");
+			AssertThat(File.ReadAllText(store)).IsEqual("second");
+			AssertThat(folder.GetFiles().Length).IsEqual(1);
+		}
+		finally
+		{
+			folder.Delete(recursive: true);
+		}
 	}
 
 	private static string StripComments(string code) =>

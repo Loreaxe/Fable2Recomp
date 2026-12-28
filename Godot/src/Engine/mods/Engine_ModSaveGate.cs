@@ -359,6 +359,13 @@ public static class ModSaveGate
 		}
 	}
 
+	/// <summary>Replaces a file in one step, so a crash while writing leaves the old one whole.</summary>
+	internal static void WriteWhole(string store, string text)
+	{
+		File.WriteAllText(store + ".new", text);
+		File.Move(store + ".new", store, overwrite: true);
+	}
+
 	private static int HoldMissingKeysIn(string directory, ModSaveStamp.Diff diff)
 	{
 		List<string> keys = diff.MissingKeys();
@@ -372,7 +379,7 @@ public static class ModSaveGate
 			(string text, storeHeld) = ModSaveFilter.FilterPlayerStore(File.ReadAllText(store), keys);
 			if (storeHeld.Count != 0)
 			{
-				File.WriteAllText(store, text);
+				WriteWhole(store, text);
 			}
 		}
 
@@ -486,7 +493,7 @@ public static class ModSaveGate
 			return restored;
 		}
 
-		File.WriteAllText(store, storeText);
+		WriteWhole(store, storeText);
 		foreach (string name in restored)
 		{
 			if (mods.Held[name].IsEmpty)

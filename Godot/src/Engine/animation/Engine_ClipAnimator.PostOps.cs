@@ -423,6 +423,9 @@ public sealed partial class Engine_ClipAnimator
 		// pose feed does not write over a skeleton the clips own.
 		if (!writeBones)
 		{
+			// Out of view nothing is folded: the pose a cut-short fade would ease from is out of date by the
+			// time the body is seen again.
+			_handover.Reset();
 			return true;
 		}
 
