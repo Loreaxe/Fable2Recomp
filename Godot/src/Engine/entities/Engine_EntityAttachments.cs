@@ -418,15 +418,21 @@ public sealed class Engine_EntityAttachments
 			GD.PushWarning($"[attach] stated attachment buffer saturated at {count} records (MaxStatedRecords={MaxStatedRecords}); attachments beyond capacity may be truncated");
 		}
 
-		if (count == 0u && _byChild.Count == 0)
+		Fold(new System.ReadOnlySpan<HostBridge.AttachmentRecord>(_statedRecords, 0, (int)count));
+	}
+
+	/// <summary>The guest's whole list, folded into the table: new records in, unnamed children out.</summary>
+	internal void Fold(System.ReadOnlySpan<HostBridge.AttachmentRecord> list)
+	{
+		if (list.Length == 0 && _byChild.Count == 0)
 		{
 			return;
 		}
 
 		_liveChildren.Clear();
-		for (uint i = 0; i < count; ++i)
+		for (int i = 0; i < list.Length; ++i)
 		{
-			ref readonly HostBridge.AttachmentRecord stated = ref _statedRecords[i];
+			ref readonly HostBridge.AttachmentRecord stated = ref list[i];
 			_liveChildren.Add(stated.ChildAddr);
 			if (_byChild.TryGetValue(stated.ChildAddr, out Record? record))
 			{
@@ -495,9 +501,49 @@ public sealed class Engine_EntityAttachments
 		}
 	}
 
-	/// <summary>Drops every record naming a retired entity, as child or as parent.</summary>
+	/// <summary>
+	/// The entity is drawn on a new skeleton (an outfit change rebuilds the hero's bone table). What
+	/// it carries is still attached: the guest restates nothing, so the records stay and only what
+	/// was worked out against the old bones is worked out again.
+	/// </summary>
+	public void Rerigged(uint entity)
+	{
+		foreach (Record record in _byChild.Values)
+		{
+			if (record.Parent == entity)
+			{
+				ForgetBones(record);
+				if (record.Previous is { } previous)
+				{
+					ForgetBones(previous);
+				}
+			}
+		}
+	}
+
+	private static void ForgetBones(Record record)
+	{
+		record.DummyResolved = false;
+		record.ResolvedRig = null;
+		record.ResolvedParts = null;
+		record.Bone = -1;
+		record.Solved = false;
+		record.Attempts = 0;
+		record.Disagreements = 0;
+		record.HaveLastGuestBone = false;
+	}
+
+	/// <summary>True while the next <see cref="Refresh"/> takes the guest's list whether or not it changed.</summary>
+	internal bool WillReadWholeList => _attachmentGen == HostBridge.StatedUnchangedSentinel;
+
+	/// <summary>
+	/// Drops every record naming a retired entity, as child or as parent. The guest's list is then
+	/// read again in full: it answers only when it changes, so a record dropped here for an entity
+	/// that comes back would otherwise stay lost.
+	/// </summary>
 	public void Forget(uint entity)
 	{
+		_attachmentGen = HostBridge.StatedUnchangedSentinel;
 		++Version;
 		_byChild.Remove(entity);
 		var orphans = new List<uint>();

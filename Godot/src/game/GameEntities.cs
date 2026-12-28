@@ -1567,7 +1567,7 @@ public partial class GameEntities : Node3D
                         rec.Animator = null;
                         rec.BoneWriteAskedMs = 0ul;
                         ReleaseDisarticulated(rec);
-                        _attachments.Forget(entity.Address);
+                        _attachments.Rerigged(entity.Address);
                         node.VisibilityRangeEnd = 0f;
                         if (!TryRig(rec, node, mesh))
                         {
