@@ -705,7 +705,7 @@ public static class Engine_ModernFur
         var passes = new ShaderMaterial[count];
         for (int i = 0; i < passes.Length; i++)
         {
-            var pass = new ShaderMaterial { Shader = _depthShader, RenderPriority = Engine_MdlMaterial.KeptDepthRenderPriority };
+            var pass = new ShaderMaterial { Shader = _depthShader, RenderPriority = Refii.Entities.Engine_FadedCutouts.DepthPriority };
             pass.SetShaderParameter(LayerName, i + layerOffset);
             pass.SetShaderParameter(CardModeName, cardMode);
             pass.SetShaderParameter(FalloffName, falloff);

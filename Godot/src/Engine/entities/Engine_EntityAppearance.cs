@@ -118,6 +118,7 @@ public static class Engine_EntityAppearance
         StatedThisWalk = 0;
         FadedThisWalk = 0;
         HiddenThisWalk = 0;
+        Engine_FadedCutouts.Follow();
         SyncSaturationMaskState();
     }
 
@@ -248,6 +249,10 @@ public static class Engine_EntityAppearance
             return;
         }
         cloth.Transparency = node.Transparency;
+        if (cloth is MeshInstance3D clothMesh)
+        {
+            Engine_FadedCutouts.Set(clothMesh, node.Transparency > 0f);
+        }
         // A node never tinted holds no value, and Nil puts the cloth's back to the default too.
         bool tinted = Tints.TryGetValue(node, out (Vector4 Modern, Vector4? Classic) tint);
         ClothTint written = ClothTints.GetOrCreateValue(cloth);
@@ -464,6 +469,8 @@ public static class Engine_EntityAppearance
                 Overlays[node] = overlay;
             }
         }
+
+        Engine_FadedCutouts.Set(node, blended);
     }
 
     /// <summary>
@@ -518,13 +525,15 @@ public static class Engine_EntityAppearance
         {
             node.MaterialOverlay = overlay;
         }
+
+        Engine_FadedCutouts.Set(node, (carried & OverlayDepth) != 0);
     }
 
     /// <summary>
     /// The overlay for a combination. The depth writer draws after every cutout and ahead of the rest of the
-    /// transparent pass (<see cref="Refii.Models.Engine_MdlMaterial.KeptDepthRenderPriority"/>), so the faded body's
-    /// own solid surfaces then pass only where they are nearest, and the cutouts behind it keep their colour (#198).
-    /// The body's own cutouts come before it and blend layer over layer. The mask alone draws with the rest.
+    /// transparent pass (<see cref="Engine_FadedCutouts.DepthPriority"/>), so the faded body's
+    /// own surfaces then pass only where they are nearest, and the cutouts behind it keep their colour (#198). The
+    /// body's own cutouts come after it too (<see cref="Engine_FadedCutouts"/>). The mask alone draws with the rest.
     /// </summary>
     private static Shader? OverlayShader(int overlay)
     {
@@ -559,7 +568,7 @@ public static class Engine_EntityAppearance
         return OverlayMaterials[overlay] ??= new ShaderMaterial
         {
             Shader = OverlayShader(overlay),
-            RenderPriority = (overlay & OverlayDepth) != 0 ? Refii.Models.Engine_MdlMaterial.KeptDepthRenderPriority : 0,
+            RenderPriority = (overlay & OverlayDepth) != 0 ? Engine_FadedCutouts.DepthPriority : 0,
         };
     }
 
@@ -568,6 +577,11 @@ public static class Engine_EntityAppearance
         Applied.Remove(node);
         Tints.Remove(node);
         Overlays.Remove(node);
+        if (GodotObject.IsInstanceValid(node))
+        {
+            Engine_FadedCutouts.Set(node, false);
+        }
+
         if (Masked.Remove(node))
         {
             MaskedCount = Masked.Count;
