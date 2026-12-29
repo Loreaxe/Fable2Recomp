@@ -146,6 +146,7 @@ public partial class Fable3Hud : Fable3Canvas
 	private bool _stood;
 	private static Fable3Hud? _standing;
 	private Engine_UiScreenFade _fade = null!;
+	private Fable3MapCurtain _curtain = null!;
 	private readonly List<Fable3HudDocument> _documents = new();
 	// Viewport state is tracked by _viewportController (Engine_UiViewportController).
 
@@ -153,6 +154,8 @@ public partial class Fable3Hud : Fable3Canvas
 	{
 		_fade = new Engine_UiScreenFade { Name = "ScreenFade" };
 		AddChild(_fade);
+		_curtain = new Fable3MapCurtain { Name = "MapCurtain" };
+		AddChild(_curtain);
 
 		_documents.Add(new Fable3HudDocument(Fable3Elements.HudDocument, Groups, layouts: true));
 		_documents.Add(new Fable3HudDocument(Fable3Elements.InteractionDocument, InteractionGroups, layouts: false));
@@ -247,6 +250,7 @@ public partial class Fable3Hud : Fable3Canvas
 			!Fable3Splash.Showing;
 		_fade.UnderUi = FadeUnderUi(Fable3Boxes.GuestUp, Fable3Boxes.RefiiUp, Fable3Keyboard.IsOpen, Fable3HostOptions.IsOpen, Fable3Splash.Showing);
 		_fade.Drive();
+		_curtain.Drive(_fade);
 		Vector2 window = GetViewportRect().Size;
 		ulong visualGen = 0ul;
 		foreach (Fable3HudDocument document in _documents)

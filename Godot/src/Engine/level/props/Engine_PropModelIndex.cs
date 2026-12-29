@@ -126,6 +126,35 @@ public static class Engine_PropModelIndex
         }
     }
 
+    /// <summary>Every indexed path that begins with <paramref name="prefix"/> (case and slashes aside).</summary>
+    public static List<string> PathsUnder(string prefix)
+    {
+        string wanted = prefix.Replace('/', '\\');
+        var paths = new List<string>();
+        lock (IndexLock)
+        {
+            BuildLocked();
+            if (_byPathHash is null)
+            {
+                return paths;
+            }
+
+            foreach (List<PropModelAsset> bucket in _byPathHash.Values)
+            {
+                foreach (PropModelAsset asset in bucket)
+                {
+                    if (asset.VirtualPath.Length >= wanted.Length &&
+                        asset.VirtualPath.Replace('/', '\\').StartsWith(wanted, StringComparison.OrdinalIgnoreCase))
+                    {
+                        paths.Add(asset.VirtualPath);
+                    }
+                }
+            }
+        }
+
+        return paths;
+    }
+
     public static string? ResolveByPath(string path)
     {
         if (path.Length == 0)

@@ -84,7 +84,8 @@ public static class Engine_UiLoadingStill
 		Hidden.Clear();
 	}
 
-	private static Texture2D? ReadBack(Viewport? viewport)
+	/// <summary>What <paramref name="viewport"/> last drew, or null when it does not read back.</summary>
+	internal static Texture2D? ReadBack(Viewport? viewport)
 	{
 		Image? frame = viewport?.GetTexture()?.GetImage();
 		return frame is null || frame.IsEmpty() ? null : Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(frame);

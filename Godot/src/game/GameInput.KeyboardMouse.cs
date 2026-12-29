@@ -70,6 +70,9 @@ public partial class GameInput
 		/// </summary>
 		public System.Func<int, string>? HostActionFor { get; init; }
 
+		/// <summary>For <see cref="KeyPress.HostAction"/>: run as the key's action is posted.</summary>
+		public System.Action? OnPost { get; init; }
+
 		/// <summary>Whether <paramref name="stored"/>'s keys mean "the default": empty, today's, or a former one.</summary>
 		public bool IsDefault(string? stored)
 		{
@@ -702,6 +705,7 @@ public partial class GameInput
 				!string.IsNullOrEmpty(action.HostAction))
 			{
 				HostBridge.PostFrontEndAction(action.HostAction);
+				action.OnPost?.Invoke();
 			}
 		}
 	}

@@ -60,6 +60,52 @@ public sealed partial class Engine_UiScreenFade : Node
 	/// <summary>True while the fade is covering anything — for a caller that wants to know.</summary>
 	public bool IsCovering { get; private set; }
 
+	/// <summary>How much the guest's fade covers at the last <see cref="Drive"/>, 0 when it is clear.</summary>
+	public float Alpha { get; private set; }
+
+	private TextureRect? _picture;
+
+	/// <summary>
+	/// Draws <paramref name="picture"/> in the fade's place, over the same screen, for a title that keeps
+	/// the game's picture up where the guest's fade would show black (Fable 3's map key). Stated after
+	/// each <see cref="Drive"/>; null gives the fade back. The guest's fade itself is not touched.
+	/// </summary>
+	public void Picture(Texture2D? picture, float alpha)
+	{
+		if (_layer is null || _rect is null || (picture is null && _picture is null))
+		{
+			return;
+		}
+
+		if (picture is null)
+		{
+			_picture!.QueueFree();
+			_picture = null;
+			return;
+		}
+
+		if (_picture is null)
+		{
+			_picture = new TextureRect
+			{
+				Name = "HeldPicture",
+				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+				StretchMode = TextureRect.StretchModeEnum.Scale,
+				MouseFilter = Control.MouseFilterEnum.Ignore,
+			};
+			_picture.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+			_layer.AddChild(_picture);
+		}
+
+		if (_picture.Texture != picture)
+		{
+			_picture.Texture = picture;
+		}
+
+		_picture.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+		_rect.Visible = false;
+	}
+
 	public override void _Ready()
 	{
 		_layer = new CanvasLayer { Name = "FadeLayer", Layer = LayerIndex };
@@ -144,6 +190,7 @@ public sealed partial class Engine_UiScreenFade : Node
 			_rect.Visible = wantVisible;
 		}
 		IsCovering = covering;
+		Alpha = covering ? fade.Colour.A : 0f;
 
 		// Report the lock too: `CmdLevelChange_Update` proceeds on `!IsFading() || locked`, so it
 		// is what separates a wedged level change from a fade still running.

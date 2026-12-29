@@ -24,6 +24,26 @@ public static class Engine_UiStageMaterial
 	private static readonly StringName AlphaScissorThreshold = "alpha_scissor_threshold";
 	private static readonly StringName HasNormal = "has_normal";
 
+	/// <summary>How a surface covers.</summary>
+	public enum Cover { Solid, Cutout, Translucent }
+
+	/// <summary>What of a stage material decides its shader: everything else is a parameter of it.</summary>
+	public readonly record struct Shading(Cover Cover, bool Normal, bool Emission);
+
+	/// <summary>The shader <see cref="Dress"/> gives a surface, without making the material.</summary>
+	public static Shading ShadingOf(Mesh mesh, int surface) =>
+		mesh.SurfaceGetMaterial(surface) is ShaderMaterial source
+			? new Shading(CoverOf(source), Texture(source, 1) is not null && TakesNormal(mesh, surface, source), Texture(source, 3) is not null)
+			: default;
+
+	private static Cover CoverOf(ShaderMaterial source) =>
+		source.NextPass is ShaderMaterial ? Cover.Translucent
+		: Flag(source, AlphaScissorOn) ? Cover.Cutout
+		: Cover.Solid;
+
+	private static bool TakesNormal(Mesh mesh, int surface, ShaderMaterial source) =>
+		HasTangents(mesh, surface) && !StatedOff(source, HasNormal);
+
 	/// <summary>
 	/// Gives each surface of <paramref name="mesh"/> on <paramref name="target"/> its stage
 	/// material. Returns how many carry a diffuse; <paramref name="notes"/>, when given, takes one
@@ -62,7 +82,7 @@ public static class Engine_UiStageMaterial
 				// (Engine_MdlMaterial.TryCreateShared).
 				if (Texture(source, 1) is { } normal)
 				{
-					if (HasTangents(mesh, surface) && !StatedOff(source, HasNormal))
+					if (TakesNormal(mesh, surface, source))
 					{
 						material.NormalEnabled = true;
 						material.NormalTexture = normal;
@@ -79,13 +99,14 @@ public static class Engine_UiStageMaterial
 					material.EmissionTexture = emission;
 				}
 
-				if (source.NextPass is ShaderMaterial)
+				Cover covers = CoverOf(source);
+				if (covers == Cover.Translucent)
 				{
 					material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
 					material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly;
 					cover = "translucent";
 				}
-				else if (Flag(source, AlphaScissorOn))
+				else if (covers == Cover.Cutout)
 				{
 					material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
 					Variant threshold = source.GetShaderParameter(AlphaScissorThreshold);

@@ -343,7 +343,12 @@ public partial class Fable3GuiNatives : Node
 		_router.Observe("RefreshWorldMap", "rebuilds the world-map object at GUI+0x54 (sub_825BED70 -> sub_824CC0E0); no surface, no shipped Lua caller");
 		_router.Observe("SetShowWorldMapKingdomCash", "writes *(*(H+0x58)+0x74), read by the world-map region panel sub_829171C0 (0x82917290) to show the kingdom's gold through the money widget (text commit 0x8281E6E0)");
 		_router.Observe("SetWorldMapExitDirectlyToGame", "writes the world map's +125, read by its close sub_824CDBB8 (0x824CDC7C) to fade and leave the Sanctuary (reason 12) — guest flow, no surface");
-		_router.Observe("ToggleWorldMap", "pushes the world-map component at GUI+0x54 (sub_8240E7A0 0x8251D3B4); with a type-12 mode on top it only pops it (0x8251D310) and the scene stays presented, so it is never a close (the close is WorldMap.Exit, the `world-map:close:<p>` action); it presents its holder's scene (sub_8292AEA8), stated by map_table_hooks.cpp and drawn by Fable3MapTable");
+		// ToggleWorldMap pushes the world-map component at GUI+0x54 (sub_8240E7A0 0x8251D3B4); with a type-12
+		// mode on top it only pops it (0x8251D310) and the scene stays presented, so it is never a close (the
+		// close is WorldMap.Exit, the `world-map:close:<p>` action); it presents its holder's scene
+		// (sub_8292AEA8), stated by map_table_hooks.cpp and drawn by Fable3MapTable. Routed only to say the M
+		// key's map opens: its picture then stands in the guest's black.
+		_router.Register("ToggleWorldMap", _ => Fable3MapCurtain.MapToggled());
 		_router.Observe("ToggleTownMapPrototype", "pushes the town-map component sub_82950FD0 (0x8251D4CC, push 0x8251D504; pops type 12 at 0x8251D47C); it presents its holder's scene (sub_8292AEA8 0x829514B8), stated by map_table_hooks.cpp and drawn by Fable3MapTable");
 		_router.Observe("DisplayRealEstateScreen", "opens interaction mode 6 (sub_825C4348(IM,6,…) 0x8251A8A8): BuildingInfo texts (commit 0x82BEA78C), its verb rows (sub_82963DE0 -> sub_82961340) and buttons are element writes drawn by the interactionmode document; the buy/sell confirmations are box-manager boxes (@Box.Queued / @Box.Show)");
 		_router.Observe("DisplayRealEstateScreenUnloaded", "opens interaction mode 6/7 for a property in an unloaded region (sub_825C4BB8 0x8251A970, same sub_82B191F0 object): element writes drawn by the interactionmode document");
