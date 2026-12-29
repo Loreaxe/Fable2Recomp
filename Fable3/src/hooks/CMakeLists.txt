@@ -39,6 +39,7 @@ set(REFIII_HOOK_SOURCES
     # The UI's values stated at their writers' entry — texts, visibility, the presentation's
     # document, the interaction mode's panels, buttons and list — for Godot to draw headless.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui_stated_hooks.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/stated_values.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/screen_cut_hooks.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/stats_screen_stubs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/owned_screen_texts.cpp

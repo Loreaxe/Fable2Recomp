@@ -527,6 +527,39 @@ public class Fable3StatedUiTests
 		AssertThat(Button(2).StatedDrawnOpacity).IsEqual(100f);
 	}
 
+	/// <summary>
+	/// The hide that follows the floor on every refresh. An older module drops it as a repeat of the hide
+	/// before the floor; one with stated_values.h posts it again, and the floor after it. Both end hidden,
+	/// and both show the button when the game uses it.
+	/// </summary>
+	[TestCase(false)]
+	[TestCase(true)]
+	public void AnUnusedButtonIsHiddenWhetherOrNotTheModuleRepeatsTheHide(bool repeats)
+	{
+		Fresh();
+		Fable3Elements.Take(Call("@Presentation.Load", S("40001000"), S("InteractionMode.bgf")));
+		const string button = "LowerElements.InteractionMenuRight.Elements.Buttons.Button1";
+		Fable3Elements.Element Button() => Fable3Elements.Get("interactionmode", button)!;
+		void Hide() => Fable3Elements.Take(Call("@Ui.Visible", S("=interactionmode"), S("43000001"), S(button), B(false), S("82819AE0")));
+		void Floor() => Fable3Elements.Take(Call("@Ui.Opacity", S("=interactionmode"), S("43000001"), S(button), N(100f), S(Fable3Elements.UnusedButtonFloor)));
+
+		Hide();
+		Floor();
+		AssertThat(Button().StatedDrawnOpacity).IsEqual(0f);
+		for (int refresh = 0; refresh < 2 && repeats; ++refresh)
+		{
+			Hide();
+			AssertThat(Button().StatedDrawnOpacity).IsEqual(0f);
+			Floor();
+			AssertThat(Button().StatedDrawnOpacity).IsEqual(0f);
+		}
+
+		Fable3UiStatements.Take(Call("@Interaction.Button", S("=interactionmode"), S(button), S("Back"), S("gui\\b_text.tex"), B(true)));
+		AssertThat(Button().StatedDrawnOpacity).IsEqual(100f);
+		Hide();
+		AssertThat(Button().StatedDrawnOpacity).IsEqual(0f);
+	}
+
 	/// <summary>The debug read names the write an element's opacity stands on, with its stamp.</summary>
 	[TestCase]
 	public void TheDebugReadNamesTheWriteAnOpacityStandsOn()

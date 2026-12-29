@@ -86,6 +86,7 @@
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
 #include "interaction_guiworld.h"
+#include "stated_values.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
 REX_EXTERN(__imp__rex_GuiPresentation_Load);
@@ -124,34 +125,13 @@ const refii::guest::Addr kNpcTraits{0x835995A4u};          // "<NPCInfo>.Persona
 const refii::guest::Addr kNpcReward{0x835995A8u};          // "<NPCInfo>.Reward"         sub_831E66A0
 const refii::guest::Addr kNpcGuildSeals{0x835995ACu};      // "<NPCInfo>.GuildSealsValue" sub_831E66F8
 
-constexpr size_t kMaxValues = 16384u;
-
 std::mutex g_mutex;
-/// (channel, presentation, element, path) -> the hash of the last value posted.
-std::unordered_map<size_t, size_t> g_last;
-
-size_t KeyOf(uint32_t channel, uint32_t presentation, uint32_t element, const std::string& path) {
-  size_t key = std::hash<std::string>{}(path);
-  key ^= (static_cast<size_t>(channel) << 1) + 0x9E3779B97F4A7C15ull + (key << 6) + (key >> 2);
-  key ^= (static_cast<size_t>(element) << 3) + 0x9E3779B97F4A7C15ull + (key << 6) + (key >> 2);
-  if (element == 0u) {
-    key ^= (static_cast<size_t>(presentation) << 5) + 0x9E3779B97F4A7C15ull + (key << 6) + (key >> 2);
-  }
-  return key;
-}
+StatedValues g_last;
 
 /// Whether the value differs from the last one stated on this key (and records it).
 bool Changed(uint32_t channel, uint32_t presentation, uint32_t element, const std::string& path, size_t value) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  if (g_last.size() > kMaxValues) {
-    g_last.clear();
-  }
-  auto [it, inserted] = g_last.emplace(KeyOf(channel, presentation, element, path), value);
-  if (!inserted && it->second == value) {
-    return false;
-  }
-  it->second = value;
-  return true;
+  return g_last.Changed(channel, presentation, element, path, value);
 }
 
 void Post(const char* name, uint32_t presentation, uint32_t element, const std::string& path,
@@ -255,7 +235,7 @@ void StateTextName(uint32_t presentation, uint32_t element, const std::string& p
 }
 
 void StateVisible(uint32_t presentation, uint32_t element, const std::string& path, bool shown, const char* via) {
-  if (!Changed(2u, presentation, element, path, shown ? 1u : 2u)) {
+  if (!Changed(kVisibleChannel, presentation, element, path, shown ? 1u : 2u)) {
     return;
   }
   Post("@Ui.Visible", presentation, element, path, Boolean(shown), via);
@@ -274,7 +254,7 @@ void StateState(uint32_t presentation, uint32_t element, const std::string& path
 void StateOpacity(uint32_t presentation, uint32_t element, const std::string& path, float opacity, const char* via) {
   uint32_t bits = 0u;
   std::memcpy(&bits, &opacity, sizeof(bits));
-  if (!Changed(9u, presentation, element, path, static_cast<size_t>(bits))) {
+  if (!Changed(kOpacityChannel, presentation, element, path, static_cast<size_t>(bits))) {
     return;
   }
   Post("@Ui.Opacity", presentation, element, path, Number(opacity), via);
@@ -298,7 +278,7 @@ void StateTexture(uint32_t presentation, uint32_t element, const std::string& pa
 void NoteDocument(uint32_t presentation, const std::string& file) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_last.clear();
+    g_last.Clear();
   }
   const std::string document = DocumentName(file);
   {

@@ -100,4 +100,11 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_custom_command(TARGET refiii_pc_extras_rule_test POST_BUILD
         COMMAND refiii_pc_extras_rule_test
         COMMENT "Fable 3 PC extras: the levers' actions, refusals and Lua")
+
+    add_executable(refiii_stated_values_test ${CMAKE_CURRENT_LIST_DIR}/tests/stated_values_test.cpp)
+    target_include_directories(refiii_stated_values_test PRIVATE ${CMAKE_SOURCE_DIR}/Fable3/src/hooks/src)
+    set_target_properties(refiii_stated_values_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(TARGET refiii_stated_values_test POST_BUILD
+        COMMAND refiii_stated_values_test
+        COMMENT "Fable 3 UI statements: which repeats are posted")
 endif()
