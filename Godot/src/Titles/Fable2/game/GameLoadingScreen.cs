@@ -256,6 +256,8 @@ public partial class GameLoadingScreen : Node
 		_layer.AddChild(_menuPillarbox);
 	}
 
+	private readonly LoadingCogs _cogs = new();
+
 	/// <summary>
 	/// One frame of the loading screen. Call from the owner's <c>_Process</c>.
 	///
@@ -803,7 +805,8 @@ public partial class GameLoadingScreen : Node
 			// happen to land in the surviving quadrant. `SpinnerCell` is the AUTHORED size;
 			// multiplying by the sheet's real width over the authored width keeps it a fraction.
 			float cell = SpinnerCell * (atlas.GetWidth() / SpinnerSheetSize);
-			int frame = (int)(state.SpinnerFrame % SpinnerFrames);
+			uint shown = owner._cogs.Frame(state.SpinnerFrame, Time.GetTicksMsec() / 1000.0);
+			int frame = (int)(shown % SpinnerFrames);
 			var source = new Rect2(
 				frame % SpinnerColumns * cell,
 				frame / SpinnerColumns * cell,
