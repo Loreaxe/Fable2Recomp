@@ -77,6 +77,9 @@ public static class Fable3Elements
 		/// <summary>The stamp of the latest opacity write (`@Ui.Opacity`, `@Ui.Visible`, a surface's outright opacity), 0 for none.</summary>
 		public ulong OpacityStamp { get; set; }
 
+		/// <summary>What the latest opacity write was, for the debug channel: the statement, its value and its writer; empty for none.</summary>
+		public string OpacityBy { get; set; } = string.Empty;
+
 		/// <summary>The stamp of the latest `@Ui.Active`, 0 for none.</summary>
 		public ulong ActiveStamp { get; set; }
 
@@ -135,6 +138,16 @@ public static class Fable3Elements
 
 	/// <summary>A text as a writer stated it: exactly one of the three is set.</summary>
 	public readonly record struct StatedText(string? Literal, uint? Tag, string? TagName, string Via);
+
+	/// <summary>
+	/// The writer that puts a button the interaction mode does NOT use back to opacity 100 and hides it
+	/// in the same breath (TU3 0x82966DD0 then 0x82966DEC, disc 0x82957470 then 0x8295748C; nothing
+	/// between them but the presentation's own test). The hide is not heard when the button's last
+	/// statement on that channel was already a hide (ui_stated_hooks.cpp drops a repeat per channel),
+	/// so the write itself is taken as the hidden one it is: taken as a show, every unused button stood
+	/// on screen as an empty band with the file's own A.
+	/// </summary>
+	public const string UnusedButtonFloor = "82956EF0";
 
 	/// <summary>The visibility toggle's threshold, flt_832A18DC (sub_82819AE0 at 0x82819B38).</summary>
 	public const float HiddenOpacity = 0.09765625f;
@@ -295,6 +308,7 @@ public static class Fable3Elements
 		{
 			element.Visible = value.Boolean;
 			element.MarkOpacity();
+			element.OpacityBy = WrittenBy(call);
 		}));
 		Add("@Ui.State", call => Apply(call, (element, value) =>
 		{
@@ -308,8 +322,9 @@ public static class Fable3Elements
 		{
 			element.StatedOpacity = value.Number;
 			element.Opacity = value.Number;
-			element.Visible = null;
+			element.Visible = Via(call) == UnusedButtonFloor ? false : null;
 			element.MarkOpacity();
+			element.OpacityBy = WrittenBy(call);
 		}));
 		Add("@Ui.Active", call => Apply(call, (element, value) =>
 		{
@@ -423,6 +438,34 @@ public static class Fable3Elements
 	}
 
 	private static string Via(Engine_UiModel.GuiNativeCall call) => call.Argument(4).Text;
+
+	private static string WrittenBy(Engine_UiModel.GuiNativeCall call) => $"{call.Name} {call.Argument(3).Text} by {Via(call)}";
+
+	/// <summary>
+	/// For the debug channel (`f3ui`): one element as the guest stated it — each channel, the slide's,
+	/// the opacity's and the active flag's own stamps, and which write the opacity stands on — so a
+	/// piece on screen that should not be says which statement left it there.
+	/// </summary>
+	public static Dictionary<string, object?> Describe(string path, Element e) => new()
+	{
+		["path"] = path,
+		["address"] = e.Address.ToString("X8"),
+		["state"] = e.State,
+		["opacity"] = e.Opacity,
+		["visible"] = e.Visible,
+		["active"] = e.StatedActive,
+		["time"] = e.Time,
+		["position"] = e.Position is { } at ? new[] { at.X, at.Y, at.Z } : null,
+		["statedState"] = e.StatedState,
+		["statedOpacity"] = e.StatedDrawnOpacity,
+		["statedText"] = e.StatedTextValue,
+		["statedTexture"] = e.StatedTexture,
+		["opacityBy"] = e.OpacityBy,
+		["stamp"] = e.Stamp,
+		["stateStamp"] = e.StatedStateStamp,
+		["opacityStamp"] = e.OpacityStamp,
+		["activeStamp"] = e.ActiveStamp,
+	};
 
 	private static void SetStated(Element element, StatedText stated) => element.Stated = stated;
 

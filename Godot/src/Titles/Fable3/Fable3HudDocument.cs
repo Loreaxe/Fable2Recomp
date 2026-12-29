@@ -344,6 +344,8 @@ public sealed partial class Fable3HudDocument
 					["text"] = i < _texts.Length ? _texts[i] : null,
 					["time"] = i < _times.Length ? _times[i] : null,
 					["drawn"] = drawn,
+					["toldOpacityEntry"] = _playback?.ToldEntryWrote(i, Engine_UiSlidePlayback.Channel.Opacity),
+					["toldActiveEntry"] = _playback?.ToldEntryActive(i),
 					["own"] = i < _resolve.Own.Length ? _resolve.Own[i] : null,
 					["opacity"] = i < _resolve.Opacity.Length ? _resolve.Opacity[i] : null,
 					["active"] = i < _active.Length && _active[i],
@@ -360,22 +362,7 @@ public sealed partial class Fable3HudDocument
 				continue;
 			}
 
-			Fable3Elements.Element e = entry.Value;
-			stated.Add(new Dictionary<string, object?>
-			{
-				["path"] = entry.Key.Path,
-				["address"] = e.Address.ToString("X8"),
-				["state"] = e.State,
-				["opacity"] = e.Opacity,
-				["visible"] = e.Visible,
-				["time"] = e.Time,
-				["position"] = e.Position is { } at ? new[] { at.X, at.Y, at.Z } : null,
-				["statedState"] = e.StatedState,
-				["statedOpacity"] = e.StatedDrawnOpacity,
-				["statedText"] = e.StatedTextValue,
-				["statedTexture"] = e.StatedTexture,
-				["stamp"] = e.Stamp,
-			});
+			stated.Add(Fable3Elements.Describe(entry.Key.Path, entry.Value));
 		}
 
 		return new Dictionary<string, object?>

@@ -490,4 +490,60 @@ public class Fable3StatedUiTests
 		AssertThat(Fable3Elements.Take(Call("@Element.Position", S("40003000"), S("40007000"), S("Text.Text0"), N(0f), N(5f), N(0f)))).IsFalse();
 		AssertThat(Fable3Elements.Get("creditsscreen", "Text.Text0")?.Position?.Y).IsEqual(328f);
 	}
+
+	/// <summary>
+	/// The hero choice and the map's "Back": the mode hides its four buttons, offers one, then puts
+	/// each button it does not use back to opacity 100 and hides it — and that second hide is not
+	/// heard, being the repeat of the first. The unused ones stay off, the offered one stays up, and
+	/// one offered later comes up.
+	/// </summary>
+	[TestCase]
+	public void AnUnusedInteractionButtonStaysHiddenThroughItsOpacityFloor()
+	{
+		Fresh();
+		Fable3Elements.Take(Call("@Presentation.Load", S("40001000"), S("InteractionMode.bgf")));
+		const string buttons = "LowerElements.InteractionMenuRight.Elements.Buttons.Button";
+		Fable3Elements.Element Button(int i) => Fable3Elements.Get("interactionmode", buttons + i)!;
+		for (int i = 4; i > 0; --i)
+		{
+			Fable3Elements.Take(Call("@Ui.Visible", S("=interactionmode"), S("4300000" + i), S(buttons + i), B(false), S("82819AE0")));
+		}
+
+		Fable3UiStatements.Take(Call("@Interaction.Button", S("=interactionmode"), S(buttons + 4), S("Options"), S("gui\\y_text.tex"), B(true)));
+		for (int i = 3; i > 0; --i)
+		{
+			Fable3Elements.Take(Call("@Ui.Opacity", S("=interactionmode"), S("4300000" + i), S(buttons + i), N(100f), S(Fable3Elements.UnusedButtonFloor)));
+			AssertThat(Button(i).StatedDrawnOpacity).IsEqual(0f);
+			AssertThat(Button(i).OpacitySource.After(0, 0)).IsEqual(0f);
+		}
+
+		AssertThat(Button(4).StatedDrawnOpacity).IsEqual(100f);
+
+		Fable3UiStatements.Take(Call("@Interaction.Button", S("=interactionmode"), S(buttons + 3), S("Back"), S("gui\\b_text.tex"), B(true)));
+		AssertThat(Button(3).StatedDrawnOpacity).IsEqual(100f);
+
+		// Any other writer's outright opacity still overrides the toggle, as SetOpacity does.
+		Fable3Elements.Take(Call("@Ui.Opacity", S("=interactionmode"), S("43000002"), S(buttons + 2), N(100f), S("82910D60")));
+		AssertThat(Button(2).StatedDrawnOpacity).IsEqual(100f);
+	}
+
+	/// <summary>The debug read names the write an element's opacity stands on, with its stamp.</summary>
+	[TestCase]
+	public void TheDebugReadNamesTheWriteAnOpacityStandsOn()
+	{
+		Fresh();
+		Fable3Elements.Take(Call("@Presentation.Load", S("40001000"), S("InteractionMode.bgf")));
+		const string button = "LowerElements.InteractionMenuRight.Elements.Buttons.Button1";
+		Dictionary<string, object?> Read() => Fable3Elements.Describe(button, Fable3Elements.Get("interactionmode", button)!);
+
+		Fable3Elements.Take(Call("@Ui.Visible", S("=interactionmode"), S("43000001"), S(button), B(false), S("82819AE0")));
+		AssertThat(Read()["visible"]).IsEqual(false);
+		AssertThat(Read()["statedOpacity"]).IsEqual(0f);
+		AssertThat((string)Read()["opacityBy"]!).StartsWith("@Ui.Visible").EndsWith("82819AE0");
+		ulong hidden = (ulong)Read()["opacityStamp"]!;
+
+		Fable3UiStatements.Take(Call("@Interaction.Button", S("=interactionmode"), S(button), S("Back"), S("gui\\b_text.tex"), B(true)));
+		AssertThat((string)Read()["opacityBy"]!).IsEqual("@Interaction.Button 'Back'");
+		AssertThat((ulong)Read()["opacityStamp"]! > hidden).IsTrue();
+	}
 }

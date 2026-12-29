@@ -423,6 +423,7 @@ public static class Fable3UiStatements
 		{
 			element.Visible = true;
 			element.MarkOpacity();
+			element.OpacityBy = "@Interaction.Button '" + label + "'";
 		});
 		++Generation;
 	}
