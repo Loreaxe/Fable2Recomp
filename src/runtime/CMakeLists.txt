@@ -151,6 +151,10 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_include_directories(refii_p0_runtime_test PRIVATE
         ${REFII_RUNTIME_ROOT}/../hostcore/include)
     target_link_libraries(refii_p0_runtime_test PRIVATE refii_runtime)
+    # Its checks are assert(): in a Release build they would be compiled out.
+    if(NOT MSVC)
+        target_compile_options(refii_p0_runtime_test PRIVATE -UNDEBUG)
+    endif()
     set_target_properties(refii_p0_runtime_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     if(APPLE)
         # Mach-O targets take the install rpath (@loader_path), and this test sits beside none of
