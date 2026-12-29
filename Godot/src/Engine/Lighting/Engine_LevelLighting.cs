@@ -410,7 +410,9 @@ public static class Engine_LevelLighting
 
 	public static void UpdateSun(DirectionalLight3D light, LightingFrame frame)
 	{
+		Engine_SunTrace.Begin(light);
 		Engine_InteriorSun.Apply(light, frame.HasSky);
+		Engine_SunTrace.Note(light, "interior rule");
 		if (!Refii.Level.Engine_DynamicSkyLighting.OverridesSun)
 		{
 			// Linear (the theme's value through ToLinearInput), so it goes in encoded like every
@@ -453,6 +455,8 @@ public static class Engine_LevelLighting
 		{
 			light.ShadowCasterMask = desiredShadowMask;
 		}
+
+		Engine_SunTrace.Note(light, "sun update");
 
 		// CASCADES BY STRENGTH. The moon at energy 0.2 cast the same four cascades over the
 		// whole market as the noon sun: 5,000 draw calls of shadow for a light nobody can see

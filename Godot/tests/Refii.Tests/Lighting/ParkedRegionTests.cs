@@ -106,6 +106,29 @@ public class ParkedRegionTests
         }
     }
 
+    /// <summary>A sun changed by code that does not say so is told apart from the known writers.</summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TheSunSaysWhoLastChangedIt()
+    {
+        var sun = new DirectionalLight3D();
+        try
+        {
+            Engine_SunTrace.Begin(sun);
+            sun.LightEnergy = 0.25f;
+            Engine_SunTrace.Note(sun, "sun update");
+            sun.Visible = false;
+            string said = Engine_SunTrace.Describe(sun);
+            AssertThat(said).Contains("energy=sun update@");
+            AssertThat(said).Contains($"visible={Engine_SunTrace.Unknown}@");
+            AssertThat(said).Contains("shadow=built@");
+        }
+        finally
+        {
+            sun.Free();
+        }
+    }
+
     /// <summary>The effect that asks stands in the snow; the lamps it cost were the Sanctuary's.</summary>
     [TestCase]
     [RequireGodotRuntime]

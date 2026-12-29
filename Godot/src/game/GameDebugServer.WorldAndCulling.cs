@@ -328,6 +328,47 @@ public partial class GameDebugServer
 		return rows;
 	}
 
+	private static string RegionOf(Node node, List<(string Name, Node3D Region)> regions)
+	{
+		foreach ((string name, Node3D region) in regions)
+		{
+			if (ReferenceEquals(node, region) || region.IsAncestorOf(node)) return name;
+		}
+
+		return node.IsInsideTree() ? "no region, in the tree" : "no region, out of the tree";
+	}
+
+	/// <summary>Every directional light, in the tree or parked, as Godot holds it and who last changed it.</summary>
+	private List<string> DescribeSuns(List<(string Name, Node3D Region)> regions)
+	{
+		var suns = new List<DirectionalLight3D>();
+		void Gather(Node from)
+		{
+			foreach (Node found in from.FindChildren("*", nameof(DirectionalLight3D), true, false))
+			{
+				if (found is DirectionalLight3D sun && !suns.Contains(sun)) suns.Add(sun);
+			}
+		}
+
+		if (GetTree()?.Root is { } treeRoot) Gather(treeRoot);
+		foreach ((_, Node3D region) in regions) Gather(region);
+
+		var said = new List<string>();
+		foreach (DirectionalLight3D sun in suns)
+		{
+			bool inTree = sun.IsInsideTree();
+			Vector3 travel = -(inTree ? sun.GlobalTransform : sun.Transform).Basis.Z;
+			said.Add(
+				$"{sun.Name} region=\"{RegionOf(sun, regions)}\" inTree={inTree} visible={sun.Visible} drawn={inTree && sun.IsVisibleInTree()} " +
+				$"energy={sun.LightEnergy:0.000} colour=({sun.LightColor.R:0.00},{sun.LightColor.G:0.00},{sun.LightColor.B:0.00}) " +
+				$"shadow={sun.ShadowEnabled} reach={sun.DirectionalShadowMaxDistance:0} cull=0x{sun.LightCullMask:X8} " +
+				$"casters=0x{sun.ShadowCasterMask:X8} travel=({travel.X:0.000},{travel.Y:0.000},{travel.Z:0.000}) " +
+				$"changedBy: {Refii.Lighting.Engine_SunTrace.Describe(sun)}");
+		}
+
+		return said;
+	}
+
 	private Dictionary<string, object?>? TryAnswerWorldAndCullingOp(string op, JsonElement root)
 	{
 		switch (op)
@@ -479,6 +520,22 @@ public partial class GameDebugServer
 					? System.Math.Clamp(lc.GetInt32(), 1, 64) : 12;
 				var snapshot = new List<Light3D>();
 				Refii.Lighting.Engine_LevelLights.SnapshotLights(snapshot);
+				List<(string Name, Node3D Region)> regions =
+					(GetTree()?.Root.FindChild("GameWorld", true, false) as GameWorld)?.DescribeRegions() ?? new();
+				Vector4 atlasShape = Refii.Lighting.Engine_LevelShadowMaps.BoundAtlasShape;
+				var perRegion = new Dictionary<string, object?>();
+				int pastLastSlice = 0;
+				foreach (Light3D light in snapshot)
+				{
+					string region = RegionOf(light, regions);
+					perRegion[region] = perRegion.TryGetValue(region, out object? held) && held is int n ? n + 1 : 1;
+					if (light.IsInsideTree() && Refii.Lighting.Engine_LightTable.TryGetAtlasRect(light, out Vector4 r) &&
+						r.W > atlasShape.W)
+					{
+						pastLastSlice++;
+					}
+				}
+
 				Vector3 eye = GetViewport()?.GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
 				var rows = new List<(float Distance, Light3D Light)>();
 				foreach (Light3D light in snapshot)
@@ -507,7 +564,9 @@ public partial class GameDebugServer
 						$"{light.Name} d={distance:0.0} at=({p.X:0.0},{p.Y:0.0},{p.Z:0.0}) range={range:0.0} " +
 						$"energy={light.LightEnergy:0.00} colour=({light.LightColor.R:0.00},{light.LightColor.G:0.00},{light.LightColor.B:0.00}) " +
 						$"fade={(light.DistanceFadeEnabled ? $"{light.DistanceFadeBegin:0}+{light.DistanceFadeLength:0}" : "off")} " +
-						$"visible={light.Visible} on={gameOn} baked={baked} shadow={light.ShadowEnabled} cull=0x{light.LightCullMask:X8} " +
+						$"visible={light.Visible} on={gameOn} baked={baked} " +
+						$"slice={(Refii.Lighting.Engine_LightTable.TryGetAtlasRect(light, out Vector4 rect) ? $"{rect.W:0}" : "-")} " +
+						$"region=\"{RegionOf(light, regions)}\" shadow={light.ShadowEnabled} cull=0x{light.LightCullMask:X8} " +
 						$"host={(light.HasMeta(Refii.Lighting.Engine_LightZones.HostRecordMeta) ? $"0x{(uint)light.GetMeta(Refii.Lighting.Engine_LightZones.HostRecordMeta).AsInt64():X8}" : "-")}" +
 						(softCore > 0f ? $" softCore={softCore:0.0}" : string.Empty));
 				}
@@ -517,6 +576,10 @@ public partial class GameDebugServer
 					["total"] = snapshot.Count,
 					["visible"] = snapshot.Count(l => l.Visible),
 					["fading"] = snapshot.Count(l => l.DistanceFadeEnabled),
+					["regions"] = perRegion,
+					["shadowAtlas"] = $"size={atlasShape.X:0} lastSlice={atlasShape.W:0} " +
+						$"loadedSlices={Refii.Lighting.Engine_LevelShadowMaps.Current?.SliceCount ?? 0} lightsPastLastSlice={pastLastSlice}",
+					["suns"] = DescribeSuns(regions),
 					["eye"] = $"({eye.X:0.0},{eye.Y:0.0},{eye.Z:0.0})",
 					["lights"] = described,
 					["fxLights"] = Refii.Game.GameFx.Current?.DescribeLights(eye, take) ?? new List<string>(),

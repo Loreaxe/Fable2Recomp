@@ -464,11 +464,16 @@ public partial class GameWorld : Node3D
 
 			if (hide && child is DirectionalLight3D dirLight && (mask & Dx12Skip3dMask.Environment) == 0)
 			{
+				Refii.Lighting.Engine_SunTrace.Begin(dirLight);
 				dirLight.ShadowEnabled = false;
+				Refii.Lighting.Engine_SunTrace.Note(dirLight, "skip3d");
 			}
 			else if (hide && child is Node3D n3d)
 			{
+				var skippedSun = n3d as DirectionalLight3D;
+				if (skippedSun is not null) Refii.Lighting.Engine_SunTrace.Begin(skippedSun);
 				n3d.Visible = false;
+				if (skippedSun is not null) Refii.Lighting.Engine_SunTrace.Note(skippedSun, "skip3d");
 			}
 			else if (hide && child is WorldEnvironment envNode)
 			{

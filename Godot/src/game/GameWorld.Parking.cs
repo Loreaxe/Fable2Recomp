@@ -277,6 +277,20 @@ public partial class GameWorld
 		}
 	}
 
+	/// <summary>The standing and parked regions with their names, for the debug read.</summary>
+	public System.Collections.Generic.List<(string Name, Node3D Region)> DescribeRegions()
+	{
+		var regions = new System.Collections.Generic.List<(string Name, Node3D Region)>();
+		if (_region is not null && GodotObject.IsInstanceValid(_region)) regions.Add(($"standing {_standing}", _region));
+		foreach (GameRegionPark.GameParkedRegion parked in _regionPark.Parked())
+		{
+			if (parked.Region is not null && GodotObject.IsInstanceValid(parked.Region))
+				regions.Add(($"parked {parked.Standing}", parked.Region));
+		}
+
+		return regions;
+	}
+
 	private static void DisposeParkedRegion(GameRegionPark.GameParkedRegion parked)
 	{
 		Refii.Level.Engine_GpuIndirectFoliage.DiscardParkedBatches(parked.IndirectFoliage);

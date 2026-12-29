@@ -92,6 +92,13 @@ public sealed class GameRegionPark
 
 	public int ParkedCount => (_gameplay is not null ? 1 : 0) + (_sanctuary is not null ? 1 : 0);
 
+	/// <summary>The parked regions, for the debug read.</summary>
+	public IEnumerable<GameParkedRegion> Parked()
+	{
+		if (_gameplay is { } g) yield return g;
+		if (_sanctuary is { } s) yield return s;
+	}
+
 	/// <summary>Retrieves and removes the parked region matching <paramref name="key"/> and <paramref name="scenario"/>.</summary>
 	public bool TryTake(uint key, string scenario, out GameParkedRegion? parked)
 	{
