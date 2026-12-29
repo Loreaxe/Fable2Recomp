@@ -496,11 +496,18 @@ public partial class GameDebugServer
 					float range = light is OmniLight3D omni ? omni.OmniRange : light is SpotLight3D spot ? spot.SpotRange : 0f;
 					float softCore = Refii.Lighting.Engine_LevelLights.VolumetricSoftCoreOf(light);
 					Vector3 p = light.GlobalPosition;
+					// A baked light is not visible as a node: whether the game has it on, and what the
+					// baked table gives it, say whether it shines.
+					bool gameOn = !light.HasMeta(Refii.Lighting.Engine_LevelLights.RuntimeActiveMeta) ||
+						light.GetMeta(Refii.Lighting.Engine_LevelLights.RuntimeActiveMeta).AsBool();
+					string baked = Refii.Lighting.Engine_BakedLightTable.TryGetSlot(
+						Refii.Lighting.Engine_LightTable.GetKey(light), out int bakedSlot)
+						? $"{bakedSlot}:{Refii.Lighting.Engine_BakedLightTable.RadianceOf(bakedSlot):0.000}" : "-";
 					described.Add(
 						$"{light.Name} d={distance:0.0} at=({p.X:0.0},{p.Y:0.0},{p.Z:0.0}) range={range:0.0} " +
 						$"energy={light.LightEnergy:0.00} colour=({light.LightColor.R:0.00},{light.LightColor.G:0.00},{light.LightColor.B:0.00}) " +
 						$"fade={(light.DistanceFadeEnabled ? $"{light.DistanceFadeBegin:0}+{light.DistanceFadeLength:0}" : "off")} " +
-						$"visible={light.Visible} shadow={light.ShadowEnabled} cull=0x{light.LightCullMask:X8} " +
+						$"visible={light.Visible} on={gameOn} baked={baked} shadow={light.ShadowEnabled} cull=0x{light.LightCullMask:X8} " +
 						$"host={(light.HasMeta(Refii.Lighting.Engine_LightZones.HostRecordMeta) ? $"0x{(uint)light.GetMeta(Refii.Lighting.Engine_LightZones.HostRecordMeta).AsInt64():X8}" : "-")}" +
 						(softCore > 0f ? $" softCore={softCore:0.0}" : string.Empty));
 				}

@@ -211,6 +211,73 @@ public class ParkedRegionTests
         }
     }
 
+    private static StaticLightingContainer Bake(ulong lightKey) => new()
+    {
+        Quality = BakeQualityTier.Low,
+        CellsX = 1,
+        CellsY = 1,
+        CellsZ = 1,
+        BrickCount = 1,
+        PoolSideBricks = 1,
+        BoundsMin = Vector3.Zero,
+        BoundsSize = Vector3.One,
+        IndirectionRgba8 = Array.Empty<byte>(),
+        IndoorRgb9E5 = Array.Empty<uint>(),
+        NightRgb9E5 = Array.Empty<uint>(),
+        SkyRgb9E5 = Array.Empty<uint>(),
+        DirRgba8 = Array.Empty<byte>(),
+        LightKeys = new[] { lightKey },
+        LightGridCellsX = 1,
+    };
+
+    /// <summary>
+    /// A steady light has the same energy before and after the visit, and the baked table was emptied in
+    /// between: it is written again all the same. Seen in the Brightwall pub, whose blue lights went out.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ASteadyBakedLightShinesAgainWhenItsRegionComesBack()
+    {
+        const ulong townKey = 0x7A01UL;
+        const ulong hubKey = 0x7A02UL;
+        StaticLightingContainer town = Bake(townKey);
+        Engine_LightShadowBudget.ClearRegionCaches();
+        (Node3D region, OmniLight3D lamp) = Region("Town", new Vector3(0f, 0f, -5f));
+        AssertThat(Engine_LightTable.Register(lamp, townKey, fixedPlacement: true)).IsTrue();
+        var lights = new Light3D[] { lamp };
+        Tree.Root.AddChild(region);
+        try
+        {
+            Engine_BakedLightTable.BindBakedContainer(town);
+            Engine_LightShadowBudget.SyncAndStepForTest(lights);
+            AssertThat(Engine_BakedLightTable.TryGetSlot(townKey, out int slot)).IsTrue();
+            float before = Engine_BakedLightTable.RadianceOf(slot);
+            AssertThat(before).IsGreater(0f);
+
+            // The other region stands with its own bake and the budget goes on running.
+            Tree.Root.RemoveChild(region);
+            Engine_BakedLightTable.BindBakedContainer(Bake(hubKey));
+            Engine_LightShadowBudget.SyncAndStepForTest(lights);
+            Tree.Root.AddChild(region);
+            Engine_BakedLightTable.BindBakedContainer(town);
+            Engine_LightShadowBudget.SyncAndStepForTest(lights);
+            AssertThat(Engine_BakedLightTable.RadianceOf(slot)).IsEqual(before);
+
+            // The same bake bound twice with no step in between empties the table just the same.
+            Engine_BakedLightTable.BindBakedContainer(null);
+            Engine_BakedLightTable.BindBakedContainer(town);
+            Engine_LightShadowBudget.SyncAndStepForTest(lights);
+            AssertThat(Engine_BakedLightTable.RadianceOf(slot)).IsEqual(before);
+        }
+        finally
+        {
+            Engine_BakedLightTable.BindBakedContainer(null);
+            Engine_LightShadowBudget.ClearRegionCaches();
+            region.Free();
+            Engine_VisibilityOracle.Clear();
+        }
+    }
+
     private const string Effect = "parked_flame";
 
     private static FxBank Bank()

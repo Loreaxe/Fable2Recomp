@@ -200,11 +200,15 @@ public partial class Engine_LightShadowBudget
 
 		StaticLightingContainer? activeBaked = Engine_LevelStaticLighting.Current;
 		int mappedCount = Engine_BakedLightTable.MappedSlotCount;
-		bool bakedMappingChanged = !ReferenceEquals(_lastBakedContainer, activeBaked) || _lastBakedTableCount != mappedCount;
+		int bindGeneration = Engine_BakedLightTable.BindGeneration;
+		bool tableEmptied = _lastBakedBindGeneration != bindGeneration;
+		bool bakedMappingChanged = tableEmptied ||
+			!ReferenceEquals(_lastBakedContainer, activeBaked) || _lastBakedTableCount != mappedCount;
 		if (bakedMappingChanged)
 		{
 			_lastBakedContainer = activeBaked;
 			_lastBakedTableCount = mappedCount;
+			_lastBakedBindGeneration = bindGeneration;
 		}
 
 		float activeLightFarCap = MathF.Max(MaxLightDistance, Engine_LevelStaticLighting.HasActiveBakedLights ? MaxBakedLightDistance : 0.0f);
@@ -219,6 +223,10 @@ public partial class Engine_LightShadowBudget
 				{
 					f.TableSlot = Engine_LightTable.SlotOf(f.Node);
 				}
+			}
+			if (tableEmptied)
+			{
+				ForgetWritten(ref f);
 			}
 			bool wasInTree = f.InTree;
 			f.InTree = f.Node.IsInsideTree();
@@ -314,6 +322,38 @@ public partial class Engine_LightShadowBudget
 			f.WantedBy = 0;
 			f.ScoredBy = 0;
 		}
+	}
+
+	/// <summary>
+	/// Forgets what was last written for a light, so the next step writes it again. Binding a baked
+	/// container empties the table and restates the nodes' energies. A light that does not flicker has
+	/// the same values before and after, so without this it was taken as already written and stayed dark:
+	/// seen when a parked town came back with its own bake.
+	/// </summary>
+	private static void ForgetWritten(ref Fixture f)
+	{
+		f.LastBakedEnergy = 0.0f;
+		f.LastBakedShadowFade = 0.0f;
+		f.LastStatedRange = 0.0f;
+		f.LastAtlasRect = Vector4.Zero;
+		f.LastGodotEnergy = -1.0f;
+		f.LastGodotShadowOpacity = -1.0f;
+	}
+
+	/// <summary>One pass over <paramref name="lights"/>, each in sight at arm's length, without a camera or a level.</summary>
+	internal static void SyncAndStepForTest(IReadOnlyList<Light3D> lights)
+	{
+		_lights.Clear();
+		_lights.AddRange(lights);
+		SyncFixtures();
+		for (int i = 0; i < _count; i++)
+		{
+			_fixtures[i].BakedVisible = _fixtures[i].InTree;
+			_fixtures[i].EyeDist = 1.0f;
+			_fixtures[i].DynamicTarget = 0.0f;
+		}
+
+		StepCoupledFadesAndSyncTable(1.0f);
 	}
 
 	/// <summary>Every view's visible set and shadow set, as flags on the fixtures.</summary>

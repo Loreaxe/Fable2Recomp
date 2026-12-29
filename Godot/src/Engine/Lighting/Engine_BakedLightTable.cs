@@ -40,6 +40,7 @@ public static class Engine_BakedLightTable
 	private static ImageTexture? _fallback;
 	private static int _activeCount;
 	private static bool _dirty;
+	private static int _bindGeneration;
 
 	/// <summary>Number of baked light slots currently mapped in the active <c>.lgi</c> container.</summary>
 	public static int MappedSlotCount
@@ -53,6 +54,36 @@ public static class Engine_BakedLightTable
 		}
 	}
 
+	/// <summary>
+	/// Goes up each time <see cref="BindBakedContainer"/> empties the table. Whoever skips writing an
+	/// unchanged light must write it again after this has moved.
+	/// </summary>
+	public static int BindGeneration
+	{
+		get
+		{
+			lock (Gate)
+			{
+				return _bindGeneration;
+			}
+		}
+	}
+
+	/// <summary>The brightest colour channel the table holds for <paramref name="slot"/>: 0 is a light that shines nowhere.</summary>
+	public static float RadianceOf(int slot)
+	{
+		if ((uint)slot >= Capacity)
+		{
+			return 0.0f;
+		}
+
+		int row = (Capacity + slot) * 4;
+		lock (Gate)
+		{
+			return MathF.Max(Data[row], MathF.Max(Data[row + 1], Data[row + 2]));
+		}
+	}
+
 	/// <summary>Rebuilds the <c>LightKey -&gt; slot</c> lookup table from <paramref name="container"/> and zeros live radiance until the next budget update.</summary>
 	public static void BindBakedContainer(StaticLightingContainer? container)
 	{
@@ -61,6 +92,7 @@ public static class Engine_BakedLightTable
 			KeyToSlot.Clear();
 			Array.Clear(Data, 0, Data.Length);
 			_activeCount = 0;
+			_bindGeneration++;
 			if (container is not null && container.LightKeys.Length > 0)
 			{
 				int count = Math.Min(container.LightKeys.Length, Capacity);

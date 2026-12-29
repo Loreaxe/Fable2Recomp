@@ -286,6 +286,7 @@ public partial class Engine_LightShadowBudget : Node
 
 	private static StaticLightingContainer? _lastBakedContainer;
 	private static int _lastBakedTableCount = -1;
+	private static int _lastBakedBindGeneration = -1;
 
 	/// <summary>Live lighting telemetry counters exposed to diagnostics.</summary>
 	public static int ActiveBakedLightCount { get; private set; }
