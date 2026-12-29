@@ -22,6 +22,8 @@ add_library(refii_runtime SHARED
     # Audio state, shared by three libraries: the voice hooks (the payload), the host audio
     # driver (refii_host) and the host bridge.
     ${REFII_RUNTIME_ROOT}/src/core/audio_state.cpp
+    # A config file that cannot be read keeps RexNet off for that start.
+    ${REFII_RUNTIME_ROOT}/src/core/config_file.cpp
     # Host side of the payload's log bridge and of the rex:: calls the generated code makes
     # (core/rex_payload_bridge.h). The payload is the caller, so these cannot sit in it.
     ${REFII_RUNTIME_ROOT}/src/core/log_bridge.cpp

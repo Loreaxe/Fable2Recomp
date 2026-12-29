@@ -10,16 +10,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <limits>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/string/utf8.h>
 
 #include "anim_batch_cache.h"
 #include "core/audio_state.h"
+#include "core/config_file.h"
 #include "core/door_pose_guard.h"
 #include "core/entity_walk_common.h"
 #include "core/gui_native_calls.h"
@@ -1885,9 +1889,63 @@ void TestWorldLookGate() {
   assert(!idle.Holds(false, 40 * kSecond + 1));
 }
 
+/// Whether RexNet runs after a start with this config file (null: no file), taken the way
+/// ReXApp::SetupEnvironment takes it, with the SDK's own loader and its own `rexnet` setting.
+bool RexNetAfterStartWith(const char* text, bool want_unreadable, const char* file_name = "refii_config_file_test.toml") {
+  const std::filesystem::path file = std::filesystem::current_path() / file_name;
+  std::filesystem::remove(file);
+  if (text != nullptr) {
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+  }
+  rex::cvar::ResetToDefault("rexnet");
+  if (std::filesystem::exists(file)) {
+    rex::cvar::LoadConfig(file);
+  }
+  assert(refii::settings::KeepRexNetOffIfUnreadable(file) == want_unreadable);
+  // The player's file keeps its bytes, and none is made.
+  assert(std::filesystem::exists(file) == (text != nullptr));
+  if (text != nullptr) {
+    std::ifstream in(file, std::ios::binary);
+    assert(std::string(std::istreambuf_iterator<char>(in), {}) == text);
+  }
+  std::filesystem::remove(file);
+  return rex::cvar::Query<bool>("rexnet");
+}
+
+void TestUnreadableConfigKeepsRexNetOff() {
+  if (rex::cvar::GetFlagInfo("rexnet") == nullptr) {
+    return;  // A build without RexNet.
+  }
+  for (const char* file : {"refii_config_file_test.toml", "refiii_config_file_test.toml"}) {
+    // Broken: off, whatever it says and wherever the bad line is.
+    assert(!RexNetAfterStartWith("rexnet = false\nvsync = tru\n", true, file));
+    assert(!RexNetAfterStartWith("rexnet = true\nvsync = tru\n", true, file));
+    assert(!RexNetAfterStartWith("bad line\nrexnet = false\n", true, file));
+    assert(!RexNetAfterStartWith("rexnet = true\nrexnet = true\n", true, file));
+    assert(!RexNetAfterStartWith("rexnet = true\nname = \"no end\n", true, file));
+    // Good: what it says.
+    assert(!RexNetAfterStartWith("rexnet = false\n", false, file));
+    assert(RexNetAfterStartWith("rexnet = true\n", false, file));
+    // Nothing said, or no file: the default, which is on.
+    assert(RexNetAfterStartWith("", false, file));
+    assert(RexNetAfterStartWith("# nothing\n", false, file));
+    assert(RexNetAfterStartWith(nullptr, false, file));
+  }
+  // A launch flag that says on does not outrank the fault.
+  const std::filesystem::path file = std::filesystem::current_path() / "refii_config_file_test.toml";
+  std::ofstream(file, std::ios::binary | std::ios::trunc) << "bad line\n";
+  rex::cvar::ResetToDefault("rexnet");
+  assert(rex::cvar::SetFlagFromCommandLine("rexnet", "true"));
+  assert(refii::settings::KeepRexNetOffIfUnreadable(file));
+  assert(!rex::cvar::Query<bool>("rexnet"));
+  std::filesystem::remove(file);
+  rex::cvar::ResetToDefault("rexnet");
+}
+
 }  // namespace
 
 int main() {
+  TestUnreadableConfigKeepsRexNetOff();
   TestRendererMode();
   TestStatedLightingWorld();
   TestAppearanceForgetAndRecyclePastCap();

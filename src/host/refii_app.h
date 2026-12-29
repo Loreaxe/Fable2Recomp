@@ -15,6 +15,7 @@
 #include "refii_host.h"
 
 #include <achievement/achievement_runtime.h>
+#include <core/config_file.h>
 #include <fmt/format.h>
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -352,5 +353,15 @@ public:
     // removed), the zip package and the dev tree booted without it and XNetStartup logged
     // "no rexnet.toml found for this title" on every run.
     RefiiEnsureRuntimeDirectories(paths);
+    config_file_ = paths.config_path;
   }
+
+  // The config file, the environment and the launch flags are all in by now, and no guest code has
+  // run, so nothing has asked for a port yet.
+  void OnPostInitLogging() override {
+    refii::settings::KeepRexNetOffIfUnreadable(config_file_);
+  }
+
+private:
+  std::filesystem::path config_file_;
 };
