@@ -70,8 +70,11 @@ public static class Fable3BoxFrame
 	/// <summary>A piece where it is drawn: centre (canvas, y up, about the band's middle), size, opacity and half turn.</summary>
 	public readonly record struct Placed(string Art, float X, float Y, float Width, float Height, float Opacity, bool Turned);
 
-	/// <summary>A box's fit: its size, width, band height, text column, text scale and prompt slot.</summary>
-	public readonly record struct Fit(Size Size, float Width, float Span, float Column, float TextScale, float SlotX);
+	/// <summary>
+	/// A box's fit: its size, width, band height, text column, text scale and prompt slot, and the room added
+	/// under the bottom line for prompt rows past the first.
+	/// </summary>
+	public readonly record struct Fit(Size Size, float Width, float Span, float Column, float TextScale, float SlotX, float ExtraBelow = 0f);
 
 	public const float AuthoredWidth = 1024f;
 
@@ -224,7 +227,9 @@ public static class Fable3BoxFrame
 		Size size = SizeFor(kind, textHeight + (2f * TextPad));
 		Engine_UiHostBoxLayout.Fit fit = Engine_UiHostBoxLayout.For(textHeight, size.Span, maxSpan, TextPad, TextPad);
 		float textScale = fit.Scrolls && textHeight > 0f ? System.Math.Max(MinTextScale, fit.TextWindow / textHeight) : 1f;
-		return new Fit(size, width, fit.PaperHeight, column, textScale, slot);
+		// The art leaves room for one prompt row above its lower edge.
+		float extra = System.Math.Max(promptRows - 1, 0) * System.Math.Max(rowPitch, PromptPitch);
+		return new Fit(size, width, fit.PaperHeight, column, textScale, slot, extra);
 	}
 
 	/// <summary>
@@ -241,7 +246,11 @@ public static class Fable3BoxFrame
 	/// <summary>The least of the whole window's scale a seated box is drawn at.</summary>
 	public const float SeatTextFloor = 0.75f;
 
-	/// <summary>Every piece of <paramref name="fit"/>'s size where it is drawn, back to front.</summary>
+	/// <summary>
+	/// Every piece of <paramref name="fit"/>'s size where it is drawn, back to front. The band's own quads reach
+	/// <see cref="Fit.ExtraBelow"/> further down, their top edge where it was, so a second prompt row stands
+	/// inside the box as the first does.
+	/// </summary>
 	public static List<Placed> Place(Fit fit)
 	{
 		Size size = fit.Size;
@@ -255,7 +264,7 @@ public static class Fable3BoxFrame
 			{
 				Anchor.Top => (half + (piece.Y - size.TopLine), piece.Height),
 				Anchor.Bottom => (-half + (piece.Y - size.BottomLine), piece.Height),
-				_ => ((piece.Y - size.Middle) * stretch, piece.Height * stretch),
+				_ => (((piece.Y - size.Middle) * stretch) - (fit.ExtraBelow * 0.5f), (piece.Height * stretch) + fit.ExtraBelow),
 			};
 			placed.Add(new Placed(piece.Art, piece.X * across, y, piece.Width * across, height, piece.Opacity, piece.Turned));
 		}

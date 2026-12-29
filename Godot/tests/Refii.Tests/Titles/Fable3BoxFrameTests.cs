@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using static GdUnit4.Assertions;
+using Refii.Text;
 using Refii.Titles.Fable3;
+using Refii.Ui;
 
 /// <summary>
 /// Fable 3's box art and its fit: which art each kind of box asks for, and where its pieces, text and
@@ -200,5 +202,108 @@ public class Fable3BoxFrameTests
 		AssertThat(Fable3BoxFrame.SeatScale(1080f, 1080f)).IsEqualApprox(1.5f, 0.0001f);
 		AssertThat(Fable3BoxFrame.SeatScale(540f, 1080f)).IsEqualApprox(1.125f, 0.0001f);
 		AssertThat(Fable3BoxFrame.SeatScale(1440f, 1440f)).IsEqualApprox(2f, 0.0001f);
+	}
+
+	/// <summary>
+	/// A second prompt row stands inside the box as the first one does: the band's art reaches one pitch further
+	/// down for it, its top and the lines where they were. It stood on the frame's lower edge before.
+	/// </summary>
+	[TestCase]
+	public void ASecondPromptRowMovesTheLowerEdgeDown()
+	{
+		foreach (Fable3BoxFrame.Kind kind in new[] { Fable3BoxFrame.Kind.Question, Fable3BoxFrame.Kind.Message })
+		{
+			foreach (float text in new[] { 40f, 150f, 300f })
+			{
+				List<Fable3BoxFrame.Placed> one = Fable3BoxFrame.Place(Fable3BoxFrame.FitFor(kind, text, 0f, 1, 28f, 1280f, 720f));
+				List<Fable3BoxFrame.Placed> two = Fable3BoxFrame.Place(Fable3BoxFrame.FitFor(kind, text, 0f, 2, 28f, 1280f, 720f));
+				AssertThat(two[0].Y + (two[0].Height * 0.5f)).IsEqualApprox(one[0].Y + (one[0].Height * 0.5f), 0.01f);
+				AssertThat(two[0].Y - (two[0].Height * 0.5f)).IsEqualApprox(one[0].Y - (one[0].Height * 0.5f) - 28f, 0.01f);
+				AssertThat(two[^1].Y).IsEqualApprox(one[^1].Y, 0.01f);
+			}
+		}
+	}
+
+	/// <summary>
+	/// New Game's question at the save limit, in every language with the font the game draws it in: the text stays
+	/// between the box's lines, and "Replace a save" on the second row above the frame's lower edge, which stands
+	/// 108 units under the authored box's middle where it is highest (its notch), and clear of the ends.
+	/// Skipped without the game's files.
+	/// </summary>
+	[TestCase]
+	public void TheSaveLimitQuestionFitsInEveryLanguage()
+	{
+		if (Language() is not { } language)
+		{
+			return;
+		}
+
+		const float quadTop = 128f - 3.5f;
+		const float notch = (quadTop + 108f) / 256f;
+		foreach (string culture in Engine_OwnWords.Cultures)
+		{
+			string own = System.IO.Path.Combine(language, culture, "fonts", "gui_normal.bft");
+			if (culture == "ja-jp" && !System.IO.File.Exists(own))
+			{
+				continue; // The English font has no Japanese letters to measure.
+			}
+
+			var font = new UiFont(Engine_BitmapFont.Load(System.IO.File.Exists(own) ? own
+				: System.IO.Path.Combine(language, "en-uk", "fonts", "gui_normal.bft")), null!);
+			float line = font.Font.LineHeight;
+			string body = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+				Refii.Core.Engine_Title.Fable3.OwnWords.Get(Fable3SaveLimitWords.QuestionWord, culture)!, 10);
+			int lines = Engine_UiCanvasText.MeasureWrappedLines(font, body, Fable3BoxFrame.Column, 1f);
+			float pitch = Fable3BoxPainter.PromptPitch(font);
+			Fable3BoxFrame.Fit fit = Fable3BoxFrame.FitFor(Fable3BoxFrame.Kind.Question, lines * line, 0f, 2, pitch, 1280f, 720f);
+			Fable3BoxFrame.Placed band = Fable3BoxFrame.Place(fit)[0];
+			float edge = band.Y + (band.Height * 0.5f) - (band.Height * notch);
+			float row = -(fit.Span * 0.5f) - Fable3BoxFrame.PromptDrop - pitch - (line * 0.5f);
+			float replace = Engine_UiCanvasText.Measure(font, Refii.Core.Engine_Title.Fable3.OwnWords.Get("REFII_F3_SAVES_REPLACE_A_SAVE", culture)!);
+			string said = $"{culture}: {lines} lines of {line}, band {fit.Span}, second row down to {row}, edge {edge}, words {replace} wide";
+			AssertThat(fit.TextScale).OverrideFailureMessage(said).IsEqual(1f);
+			AssertThat(lines * line <= fit.Span - 28f).OverrideFailureMessage(said).IsTrue();
+			AssertThat(row > edge).OverrideFailureMessage(said).IsTrue();
+			AssertThat(replace + 40f < 2f * fit.SlotX).OverrideFailureMessage(said).IsTrue();
+		}
+	}
+
+	/// <summary>Fable 3's language folder of the package beside this checkout, or null.</summary>
+	private static string? Language()
+	{
+		for (string? at = System.AppContext.BaseDirectory; at is not null; at = System.IO.Path.GetDirectoryName(at))
+		{
+			string packages = System.IO.Path.Combine(at, "out", "package");
+			if (!System.IO.Directory.Exists(packages))
+			{
+				continue;
+			}
+
+			foreach (string package in System.IO.Directory.EnumerateDirectories(packages))
+			{
+				string language = System.IO.Path.Combine(package, "assets", "Fable3", "game", "data", "language");
+				if (System.IO.File.Exists(System.IO.Path.Combine(language, "en-uk", "fonts", "gui_normal.bft")))
+				{
+					return language;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>The title screen's Quit to Desktop in Russian needs the Russian font: the English one has no such letters.</summary>
+	[TestCase]
+	public void TheRussianQuitLineNeedsTheRussianFont()
+	{
+		if (Language() is not { } language || !System.IO.File.Exists(System.IO.Path.Combine(language, "ru-ru", "fonts", "gui_normal.bft")))
+		{
+			return;
+		}
+
+		Engine_BitmapFont Font(string culture) => Engine_BitmapFont.Load(System.IO.Path.Combine(language, culture, "fonts", "gui_normal.bft"));
+		string quit = Engine_OwnWords.Find(Fable3QuitToDesktop.QuitWord, "ru-ru")!;
+		AssertThat(quit.All(c => c == ' ' || Font("ru-ru").HasGlyph(c))).IsTrue();
+		AssertThat(quit.Any(c => c != ' ' && Font("en-uk").HasGlyph(c))).IsFalse();
 	}
 }
