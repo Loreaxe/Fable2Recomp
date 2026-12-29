@@ -525,6 +525,7 @@ public static partial class Engine_MdlMaterial
             material.EnvironmentMap, "|", material.SelfIllumination, "|",
             material.SpecularPowerMin.ToString("R"), "|",
             material.SpecularPowerMax.ToString("R"), "|",
+            material.SpecularTint == (1f, 1f, 1f) ? string.Empty : material.SpecularTint.ToString(), "|",
             material.SelfIlluminationScale.ToString("R"), "|",
             info.MovementMode.ToString(), "|",
             info.WindAmplitude.ToString("R"), "|",
@@ -894,6 +895,11 @@ public static partial class Engine_MdlMaterial
 
                 mat.SetShaderParameter("spec_power_min", specMin);
                 mat.SetShaderParameter("spec_power_max", specMax);
+                if (material.SpecularTint != (1f, 1f, 1f))
+                {
+                    (float r, float g, float b) = material.SpecularTint;
+                    mat.SetShaderParameter("spec_tint", new Vector3(r, g, b));
+                }
                 mat.SetShaderParameter("self_illum_scale", material.SelfIlluminationScale);
 
                 if (translucent && blended is not null)

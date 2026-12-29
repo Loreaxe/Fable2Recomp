@@ -583,6 +583,7 @@ public static class Engine_MdlEngine47
             stated[field.Name] = values;
         }
 
+        material.SpecularTint = SpecularTintOf(stated);
         if (stated is null)
         {
             return true;
@@ -601,6 +602,26 @@ public static class Engine_MdlEngine47
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The colour the game hands its pixel shader beside the exponent: SpecularColour x
+    /// SpecularColourFactor, multiplied when the material is made ready (disc 0x82208D70, TU3
+    /// 0x822084E8). A colour that is not stated keeps the constructor's black, a factor its 1; at a
+    /// colour under <see cref="Engine_ClassicTokensFable3.SpecularThreshold"/> the game picks the
+    /// shader without a highlight.
+    /// </summary>
+    public static (float R, float G, float B) SpecularTintOf(IReadOnlyDictionary<string, float[]>? stated)
+    {
+        if (stated is null || !stated.TryGetValue("SpecularColour", out float[]? colour) || colour.Length < 3 ||
+            (colour[0] * colour[0]) + (colour[1] * colour[1]) + (colour[2] * colour[2]) <
+                Engine_ClassicTokensFable3.SpecularThreshold)
+        {
+            return (0f, 0f, 0f);
+        }
+
+        float factor = stated.TryGetValue("SpecularColourFactor", out float[]? f) && f.Length == 1 ? f[0] : 1f;
+        return (colour[0] * factor, colour[1] * factor, colour[2] * factor);
     }
 
     /// <summary>

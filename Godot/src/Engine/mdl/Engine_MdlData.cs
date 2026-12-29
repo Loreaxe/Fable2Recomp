@@ -114,6 +114,14 @@ public sealed class MdlMaterial
     public float SelfIlluminationScale { get; set; } = 1.0f;
 
     /// <summary>
+    /// What the lights' highlight takes of the specular map, per channel. White for Fable 2, whose record
+    /// has no such field. Fable 3 multiplies the map by the material's SpecularColour x
+    /// SpecularColourFactor (<see cref="Engine_MdlEngine47.SpecularTintOf"/>), and black is common: the
+    /// collie names a bright map and states black, so the game draws the dog without any highlight.
+    /// </summary>
+    public (float R, float G, float B) SpecularTint { get; set; } = (1f, 1f, 1f);
+
+    /// <summary>
     /// Fable 3's material property block, by the guest's field name: every float or colour field
     /// the material's class registers (<c>DiffuseColour</c>, <c>SpecularPower</c>,
     /// <c>FresnelLightStrength</c>, ...) as the floats the file states. Null for Fable 2, whose

@@ -174,6 +174,11 @@ uniform bool foliage_normals = false;
 uniform float spec_power_min = 1.0;
 uniform float spec_power_max = 100.0;
 
+/// What the lights' highlight takes of the specular map (MdlMaterial.SpecularTint): white for Fable 2,
+/// the material's own specular colour for Fable 3, often black. The environment reflection has a colour
+/// of its own there and is not scaled by this one.
+uniform vec3 spec_tint = vec3(1.0);
+
 /// How much of the self-illumination map is added: the shader's c24.z.
 ///
 /// Also invariant in the shipped data — exactly 1.0 on all 9,293 records — so the map's own
@@ -763,6 +768,7 @@ void fragment() {
     // the dielectric/metal split. Ours, not the guest's — it has no packed path.
 #ifndef FABLE_NO_SPEC_PATH
     v_specular = spec_colour;
+    v_specular *= spec_tint;
     v_specular_power = spec_power;
     // Legacy / upscaled vanilla assets (`!FABLE_IS_PBR`) carry their authored (and upscaled)
     // specular colour and exponent in `specular_tex`, while their synthesized ORM supplies
