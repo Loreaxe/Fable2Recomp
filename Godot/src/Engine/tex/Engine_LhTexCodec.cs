@@ -426,8 +426,8 @@ public static class Engine_LhTexCodec
 		TryDecodeVariant(body, offset, length, mode, width, height, TexScheme.Auto, out blocks, out error);
 
 	/// <summary>
-	/// <paramref name="scheme"/> <see cref="TexScheme.Auto"/> tries Fable 2's layout and then
-	/// Fable 3's; a caller that decoded the colour plane passes what it learnt there instead.
+	/// <paramref name="scheme"/> <see cref="TexScheme.Auto"/> tries the running title's layout and then
+	/// the other game's; a caller that decoded the colour plane passes what it learnt there instead.
 	/// </summary>
 	public static bool TryDecodeVariant(
 		byte[] body,
@@ -462,36 +462,37 @@ public static class Engine_LhTexCodec
 			return DecodeVariant(body, offset, length, mode, width, height, scheme, out blocks, out error, out _, out _);
 		}
 
-		bool fable2Ok = DecodeVariant(body, offset, length, mode, width, height, TexScheme.Fable2, out blocks, out error, out long consumed, out long total);
-		if (fable2Ok && EndsAtBody(consumed, total))
+		TexScheme own = OwnScheme;
+		bool ownOk = DecodeVariant(body, offset, length, mode, width, height, own, out blocks, out error, out long consumed, out long total);
+		if (ownOk && EndsAtBody(consumed, total))
 		{
 			return true;
 		}
 
-		string fable2Error = fable2Ok ? $"stream ended {total - consumed} bits short" : error;
-		byte[] fable2Blocks = blocks;
-		bool fable3Ok = DecodeVariant(body, offset, length, mode, width, height, TexScheme.Fable3, out blocks, out error, out consumed, out total);
-		if (fable3Ok && EndsAtBody(consumed, total))
+		string ownError = ownOk ? $"stream ended {total - consumed} bits short" : error;
+		byte[] ownBlocks = blocks;
+		bool otherOk = DecodeVariant(body, offset, length, mode, width, height, Other(own), out blocks, out error, out consumed, out total);
+		if (otherOk && EndsAtBody(consumed, total))
 		{
-			Return(fable2Blocks);
+			Return(ownBlocks);
 			return true;
 		}
 
-		if (fable2Ok)
+		if (ownOk)
 		{
 			Return(blocks);
-			blocks = fable2Blocks;
+			blocks = ownBlocks;
 			error = string.Empty;
 			return true;
 		}
 
-		if (fable3Ok)
+		if (otherOk)
 		{
 			error = string.Empty;
 			return true;
 		}
 
-		error = $"as Fable 2: {fable2Error}; as Fable 3: {error}";
+		error = $"as {own}: {ownError}; as {Other(own)}: {error}";
 		return false;
 	}
 
@@ -775,6 +776,18 @@ public static class Engine_LhTexCodec
 		Fable3,
 	}
 
+	/// <summary>
+	/// The layout <see cref="TexScheme.Auto"/> tries first. A small body can end in the right place under
+	/// BOTH: Fable 2's fixed frequency tables alone fill 196 bytes, so a Fable 3 alpha plane of about that
+	/// size read as Fable 2's was all tables and one long run of opaque blocks. The game's own files are in
+	/// its own layout, so that one is asked first; the other is for a texture brought in from the other game.
+	/// </summary>
+	private static TexScheme OwnScheme =>
+		Engine_Title.Active == Engine_Title.Fable3 ? TexScheme.Fable3 : TexScheme.Fable2;
+
+	private static TexScheme Other(TexScheme scheme) =>
+		scheme == TexScheme.Fable2 ? TexScheme.Fable3 : TexScheme.Fable2;
+
 	private static void ReadFrequencies(ref BitReader reader, Span<uint> freqs, TexScheme scheme)
 	{
 		for (int i = 0; i < freqs.Length; ++i)
@@ -849,8 +862,8 @@ public static class Engine_LhTexCodec
 			out bitsConsumed, out bitsTotal, out _, out error);
 
 	/// <summary>
-	/// <paramref name="scheme"/> <see cref="TexScheme.Auto"/> tries Fable 2's layout and then
-	/// Fable 3's; <paramref name="used"/> says which one decoded, for the alpha plane beside it.
+	/// <paramref name="scheme"/> <see cref="TexScheme.Auto"/> tries the running title's layout and then
+	/// the other game's; <paramref name="used"/> says which one decoded, for the alpha plane beside it.
 	/// </summary>
 	public static bool TryDecodeCompressedMip(
 		byte[] body,
@@ -896,46 +909,47 @@ public static class Engine_LhTexCodec
 
 		// A real stream ends inside the body's last padding word; a wrong scheme that happens not
 		// to overrun still stops far short of it, so the slack decides, not success alone.
-		used = TexScheme.Fable2;
-		bool fable2Ok = DecodeCompressedMip(body, offset, length, comp11Layout, TexScheme.Fable2, out width, out height,
+		TexScheme own = OwnScheme;
+		used = own;
+		bool ownOk = DecodeCompressedMip(body, offset, length, comp11Layout, own, out width, out height,
 			out blocks, out bitsConsumed, out bitsTotal, out error);
-		if (fable2Ok && EndsAtBody(bitsConsumed, bitsTotal))
+		if (ownOk && EndsAtBody(bitsConsumed, bitsTotal))
 		{
 			return true;
 		}
 
-		string fable2Error = fable2Ok ? $"stream ended {bitsTotal - bitsConsumed} bits short" : error;
-		int fable2Width = width;
-		int fable2Height = height;
-		byte[] fable2Blocks = blocks;
-		used = TexScheme.Fable3;
-		bool fable3Ok = DecodeCompressedMip(body, offset, length, comp11Layout, TexScheme.Fable3, out width, out height,
+		string ownError = ownOk ? $"stream ended {bitsTotal - bitsConsumed} bits short" : error;
+		int ownWidth = width;
+		int ownHeight = height;
+		byte[] ownBlocks = blocks;
+		used = Other(own);
+		bool otherOk = DecodeCompressedMip(body, offset, length, comp11Layout, used, out width, out height,
 			out blocks, out bitsConsumed, out bitsTotal, out error);
-		if (fable3Ok && EndsAtBody(bitsConsumed, bitsTotal))
+		if (otherOk && EndsAtBody(bitsConsumed, bitsTotal))
 		{
-			Return(fable2Blocks);
+			Return(ownBlocks);
 			return true;
 		}
 
-		if (fable2Ok)
+		if (ownOk)
 		{
-			// Neither scheme lands on the end; keep Fable 2's reading, as before this detection.
+			// Neither scheme lands on the end: keep the title's own reading.
 			Return(blocks);
-			used = TexScheme.Fable2;
-			width = fable2Width;
-			height = fable2Height;
-			blocks = fable2Blocks;
+			used = own;
+			width = ownWidth;
+			height = ownHeight;
+			blocks = ownBlocks;
 			error = string.Empty;
 			return true;
 		}
 
-		if (fable3Ok)
+		if (otherOk)
 		{
 			error = string.Empty;
 			return true;
 		}
 
-		error = $"as Fable 2: {fable2Error}; as Fable 3: {error}";
+		error = $"as {own}: {ownError}; as {used}: {error}";
 		return false;
 	}
 

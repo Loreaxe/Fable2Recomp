@@ -33,6 +33,107 @@ public sealed class TexDecodePoolTests
         return d;
     }
 
+    /// <summary>
+    /// A Fable 3 alpha plane of 8x8 transparent blocks whose length Fable 2's fixed tables fill too: one
+    /// run in the op table, and unused shade symbols from <paramref name="seed"/> to make up the size.
+    /// </summary>
+    private static byte[] ShortFable3Alpha(int seed)
+    {
+        const int Bytes = 196;
+        var random = new Random(seed);
+        var bits = new System.Collections.Generic.List<bool>();
+        void Put(uint value, int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                bits.Add(((value >> i) & 1) != 0);
+            }
+        }
+
+        Put(32, 16);
+        Put(32, 16);
+        Put(2, 4);
+        Put(0, 8);
+        Put(0, 64);
+        Put(0, 32);
+        // 512 shade symbols: zero is one bit, a scaled frequency ten.
+        int scaled = ((Bytes * 8) - (44 + 96 + 512 + 37 + 6)) / 9;
+        for (int i = 0; i < 512; ++i)
+        {
+            if (random.Next(512 - i) < scaled)
+            {
+                --scaled;
+                Put(3, 2);
+                Put((uint)random.Next(16), 4);
+                Put((uint)random.Next(16), 4);
+            }
+            else
+            {
+                Put(0, 1);
+            }
+        }
+
+        // The op table: symbol 6 alone, a transparent run of 64 and no extra.
+        Put(0, 6);
+        Put(1, 2);
+        Put(1, 4);
+        Put(0, 25);
+        Put(0, 6);
+
+        var body = new byte[Bytes];
+        for (int i = 0; i < bits.Count; ++i)
+        {
+            if (bits[i])
+            {
+                // Big-endian words, each read from its low bit up.
+                body[((i / 32) * 4) + 3 - ((i % 32) / 8)] |= (byte)(1 << (i % 8));
+            }
+        }
+
+        return body;
+    }
+
+    /// <summary>
+    /// A short plane can end cleanly as either game's: the running title's own layout is asked first.
+    /// Fable 3's button shadow, a soft disc, came out as an opaque black square otherwise.
+    /// </summary>
+    [TestCase]
+    public void AShortPlaneIsReadInTheRunningTitlesLayout()
+    {
+        Refii.Core.Engine_Title before = Refii.Core.Engine_Title.Active;
+        try
+        {
+            int ambiguous = 0;
+            for (int seed = 0; seed < 4000 && ambiguous < 3; ++seed)
+            {
+                byte[] body = ShortFable3Alpha(seed);
+                AssertThat(Engine_LhTexCodec.TryDecodeVariant(
+                    body, 0, body.Length, 2, 32, 32, Engine_LhTexCodec.TexScheme.Fable3, out byte[] right, out _)).IsTrue();
+                AssertThat(right.AsSpan().IndexOfAnyExcept((byte)0)).IsEqual(-1);
+                if (!Engine_LhTexCodec.TryDecodeVariant(
+                        body, 0, body.Length, 2, 32, 32, Engine_LhTexCodec.TexScheme.Fable2, out byte[] wrong, out _) ||
+                    wrong.AsSpan().SequenceEqual(right))
+                {
+                    continue;
+                }
+
+                ++ambiguous;
+                Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable3;
+                AssertThat(Engine_LhTexCodec.TryDecodeVariant(body, 0, body.Length, 2, 32, 32, out byte[] own, out _)).IsTrue();
+                AssertThat(own.AsSpan().SequenceEqual(right)).IsTrue();
+                Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable2;
+                AssertThat(Engine_LhTexCodec.TryDecodeVariant(body, 0, body.Length, 2, 32, 32, out own, out _)).IsTrue();
+                AssertThat(own.AsSpan().SequenceEqual(wrong)).IsTrue();
+            }
+
+            AssertThat(ambiguous).IsEqual(3);
+        }
+        finally
+        {
+            Refii.Core.Engine_Title.Active = before;
+        }
+    }
+
     private static void DirtyPool(int bytes)
     {
         byte[] rented = ArrayPool<byte>.Shared.Rent(bytes);
