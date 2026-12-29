@@ -13,6 +13,8 @@ public partial class Engine_GameCultureWatcher : Node
 
 	private double _since = Period;
 
+	private readonly Engine_StatedCulture _stated = new();
+
 	public string LogTag { get; init; } = "culture";
 
 	public override void _Process(double delta)
@@ -24,7 +26,8 @@ public partial class Engine_GameCultureWatcher : Node
 		}
 
 		_since = 0;
-		if (Engine_GameCulture.Set(HostBridge.GetCurrentCulture()))
+		if (Engine_GameCulture.Set(_stated.Accept(
+			HostBridge.GetCurrentCulture(), gameMade: HostBridge.GetPauseState() is not null)))
 		{
 			GD.Print($"[{LogTag}] the guest runs in {Engine_GameCulture.Current}");
 		}

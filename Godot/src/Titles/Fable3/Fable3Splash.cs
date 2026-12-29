@@ -170,8 +170,8 @@ public partial class Fable3Splash : Control
 
 	/// <summary>
 	/// The fonts and the lines in the culture in force, read again when it has changed; true when they were.
-	/// The game can run its first splash in English and state the player's language only after it, and the host's
-	/// line follows at once: with the first splash's font kept, a Russian line had no letters to draw with.
+	/// The host's own line follows the culture at once: with an earlier culture's font kept, a Russian line had no
+	/// letters to draw with.
 	/// </summary>
 	internal bool ReadWords()
 	{

@@ -53,6 +53,27 @@ public class GameCultureTests
 	}
 
 	[TestCase]
+	public void TheFirstStatedCultureIsAPlaceholderUntilAnotherIsStated()
+	{
+		var stated = new Engine_StatedCulture();
+		AssertThat(stated.Accept(null, gameMade: false)).IsNull();
+		AssertThat(stated.Accept("en-uk", gameMade: false)).IsNull();
+		AssertThat(stated.Accept("en-uk", gameMade: false)).IsNull();
+		AssertThat(stated.Accept("ru-ru", gameMade: false)).IsEqual("ru-ru");
+		AssertThat(stated.Accept("en-uk", gameMade: false)).IsEqual("en-uk");
+	}
+
+	[TestCase]
+	public void AMadeGameSettlesTheStatedCulture()
+	{
+		var stated = new Engine_StatedCulture();
+		AssertThat(stated.Accept(string.Empty, gameMade: true)).IsNull();
+		AssertThat(stated.Accept("en-uk", gameMade: false)).IsNull();
+		AssertThat(stated.Accept("en-uk", gameMade: true)).IsEqual("en-uk");
+		AssertThat(stated.Accept("en-uk", gameMade: false)).IsEqual("en-uk");
+	}
+
+	[TestCase]
 	public void OnlyAChangeIsReported()
 	{
 		Engine_GameCulture.ResetForTests();
