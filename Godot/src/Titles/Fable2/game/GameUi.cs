@@ -9726,6 +9726,9 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>The video player, so an embedded movie can be drawn into the element hosting it.</summary>
 	public GameVideo? Video { get; set; }
 
+	/// <summary>`gui_normal`, the font the guest measures and draws its movie captions in.</summary>
+	public UiFont? MovieCaptionFont => _presentation?.Fonts?.Get(UiFontBucket.Normal);
+
 	/// <summary>Element ordinals currently hosting a movie, per presentation address.</summary>
 	private readonly System.Collections.Generic.Dictionary<uint, int> _movieSlots = new();
 

@@ -201,9 +201,8 @@ public partial class GameVideo : Node
 		_view.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		layer.AddChild(_view);
 
-		// The caption the guest draws over a story movie: centred, its last line's foot at 7/8 of the
-		// screen height (`sub_823C1EC0`: x = (w − text w) / 2, y = 7h/8 − text h).
-		_caption = Engine_FilmCaption.Create();
+		_caption = new GameVideoCaption { Name = "VideoCaption", Visible = false };
+		_caption.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		layer.AddChild(_caption);
 
 		_sound = new AudioStreamPlayer { Name = "VideoSound" };
@@ -238,7 +237,10 @@ public partial class GameVideo : Node
 	private SubViewport _embedded = null!;
 	private TextureRect _embeddedView = null!;
 	private ColorRect _backdrop = null!;
-	private Label _caption = null!;
+	private GameVideoCaption _caption = null!;
+
+	/// <summary>The font the title draws its movies' captions in, or null while it has none.</summary>
+	public Func<UiFont?>? CaptionFont { get; set; }
 
 	/// <summary>
 	/// States which colours each picture's viewport stores: with <c>hdr_2d</c> on (the default, and
@@ -252,25 +254,8 @@ public partial class GameVideo : Node
 	}
 
 	/// <summary>Shows the caption the guest states over its movie while a movie plays.</summary>
-	private void FollowCaption()
-	{
-		string line = _decoder is not null ? HostBridge.GetMovieCaption(out _) : string.Empty;
-		bool show = line.Length != 0;
-		if (show)
-		{
-			// The width first: a new line is broken into rows at the width the label has.
-			Engine_FilmCaption.Lay(_caption, GetViewport().GetVisibleRect().Size);
-			if (_caption.Text != line)
-			{
-				_caption.Text = line;
-			}
-		}
-
-		if (_caption.Visible != show)
-		{
-			_caption.Visible = show;
-		}
-	}
+	private void FollowCaption() =>
+		_caption.SetCaption(_decoder is not null ? HostBridge.GetMovieCaption(out _) : string.Empty, CaptionFont?.Invoke());
 
 	/// <summary>
 	/// Where the movie is going: an element ordinal, or -1 for the screen. Set by

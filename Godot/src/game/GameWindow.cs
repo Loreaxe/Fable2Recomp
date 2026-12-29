@@ -329,9 +329,10 @@ public partial class GameWindow : Node
 		{
 			AddChild(_uiNode);
 			_ui = _uiNode as IGameTitleUi;
-			if (_ui is not null && _video is not null)
+			if (_ui is { } ui && _video is not null)
 			{
-				_ui.Video = _video;
+				ui.Video = _video;
+				_video.CaptionFont = () => ui.MovieCaptionFont;
 			}
 		}
 	}
