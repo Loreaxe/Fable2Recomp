@@ -991,7 +991,7 @@ public static partial class Engine_LevelShadowMaps
 
 		if (container?.RuntimeTextureArray is { } existing && GodotObject.IsInstanceValid(existing))
 		{
-			RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, existing);
+			PublishAtlas(existing, AtlasShape(container.AtlasSize, container.SliceCount));
 			ReleasePreviousBoundAtlas(existing, existing.GetRid(), Math.Max(1, container.AtlasSize), disposePrevious: false);
 		}
 		else
@@ -1029,12 +1029,37 @@ public static partial class Engine_LevelShadowMaps
 		}));
 	}
 
+	/// <summary>The 4x4 one-slice atlas that stands in while no level has one.</summary>
+	private static readonly Vector4 FallbackAtlasShape = AtlasShape(4, 1);
+
+	/// <summary>Size, size, one over the size, and the last slice the bound atlas has.</summary>
+	public static Vector4 BoundAtlasShape { get; private set; }
+
+	/// <summary>What the shaders need to know of an atlas. Pure.</summary>
+	public static Vector4 AtlasShape(int atlasSize, int sliceCount)
+	{
+		int size = Math.Max(1, atlasSize);
+		return new Vector4(size, size, 1.0f / size, Math.Max(sliceCount - 1, 0));
+	}
+
+	/// <summary>
+	/// The one place that binds an atlas. The shaders hold a light's slice to the last one stated
+	/// here, so an atlas bound without its shape has its later slices read as another light's map:
+	/// a town of twelve slices back from the Sanctuary's five read wrong maps for half its lights.
+	/// </summary>
+	private static void PublishAtlas(Texture2DArray atlas, Vector4 shape)
+	{
+		BoundAtlasShape = shape;
+		RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, atlas);
+		RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasInvSizeGlobalName, shape);
+	}
+
 	private static void BindFallbackAtlasForPark(bool disposePrevious)
 	{
 		Refii.Core.Engine_ServerSyncs.RunGpuUpload(4096L, () =>
 		{
 			Texture2DArray fallback = EnsureFallbackAtlasTextureArray();
-			RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, fallback);
+			PublishAtlas(fallback, FallbackAtlasShape);
 			ReleasePreviousBoundAtlas(null, fallback.GetRid(), 4, disposePrevious);
 		});
 	}
@@ -1078,10 +1103,7 @@ public static partial class Engine_LevelShadowMaps
 		}
 
 		Texture2DArray fallback = EnsureFallbackAtlasTextureArray();
-		RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, fallback);
-		RenderingServer.GlobalShaderParameterSet(
-			Engine_LightTable.ShadowAtlasInvSizeGlobalName,
-			new Vector4(4.0f, 4.0f, 0.25f, 0.0f));
+		PublishAtlas(fallback, FallbackAtlasShape);
 	}
 
 	/// <summary>
@@ -1215,11 +1237,7 @@ public static partial class Engine_LevelShadowMaps
 		if (container is null || preparedSlices is null || preparedSlices.Length == 0)
 		{
 			Texture2DArray fallback = EnsureFallbackAtlasTextureArray();
-			RenderingServer.GlobalShaderParameterSet(
-				Engine_LightTable.ShadowAtlasGlobalName, fallback);
-			RenderingServer.GlobalShaderParameterSet(
-				Engine_LightTable.ShadowAtlasInvSizeGlobalName,
-				new Vector4(4.0f, 4.0f, 0.25f, 0.0f));
+			PublishAtlas(fallback, FallbackAtlasShape);
 			ReleasePreviousBoundAtlas(null, fallback.GetRid(), 4);
 			return;
 		}
@@ -1245,11 +1263,7 @@ public static partial class Engine_LevelShadowMaps
 		{
 			container.RuntimeTextureArray = textureArray;
 			int atlasSize = Math.Max(1, container.AtlasSize);
-			int maxSlice = Math.Max(preparedSlices.Length - 1, 0);
-			RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, textureArray);
-			RenderingServer.GlobalShaderParameterSet(
-				Engine_LightTable.ShadowAtlasInvSizeGlobalName,
-				new Vector4(atlasSize, atlasSize, 1.0f / atlasSize, maxSlice));
+			PublishAtlas(textureArray, AtlasShape(atlasSize, preparedSlices.Length));
 			ReleasePreviousBoundAtlas(textureArray, textureArray.GetRid(), atlasSize);
 		}
 		else

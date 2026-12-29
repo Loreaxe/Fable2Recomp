@@ -58,6 +58,54 @@ public class ParkedRegionTests
     /// <summary>The light budget passes once a frame.</summary>
     private static async Task NextFrame() => await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
 
+    private static StaticShadowMapContainer Atlas(int slices)
+    {
+        var images = new Godot.Collections.Array<Image>();
+        for (int i = 0; i < slices; i++)
+        {
+            images.Add(Image.CreateEmpty(4, 4, false, Image.Format.Rh));
+        }
+
+        var texture = new Texture2DArray();
+        texture.CreateFromImages(images);
+        return new StaticShadowMapContainer
+        {
+            AtlasSize = 2048,
+            SliceCount = slices,
+            LightRects = new Dictionary<ulong, Vector4>(),
+            Texels = Array.Empty<ushort>(),
+            RuntimeTextureArray = texture,
+        };
+    }
+
+    /// <summary>
+    /// The shaders hold a light's slice to the last slice stated: Brightwall's twelve read through
+    /// the Sanctuary's five gave half the town's lights another light's shadows.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void AParkedTownComesBackWithEverySliceOfItsShadowAtlas()
+    {
+        try
+        {
+            Engine_LevelShadowMaps.RestoreParked(Atlas(12), "town");
+            AssertThat(Engine_LevelShadowMaps.BoundAtlasShape).IsEqual(new Vector4(2048f, 2048f, 1f / 2048f, 11f));
+
+            (StaticShadowMapContainer? town, string key) = Engine_LevelShadowMaps.DetachCurrentForPark();
+            AssertThat(Engine_LevelShadowMaps.BoundAtlasShape).IsEqual(new Vector4(4f, 4f, 0.25f, 0f));
+            Engine_LevelShadowMaps.RestoreParked(Atlas(5), "sanctuary");
+            AssertThat(Engine_LevelShadowMaps.BoundAtlasShape.W).IsEqual(4f);
+
+            Engine_LevelShadowMaps.DetachCurrentForPark();
+            Engine_LevelShadowMaps.RestoreParked(town, key);
+            AssertThat(Engine_LevelShadowMaps.BoundAtlasShape.W).IsEqual(11f);
+        }
+        finally
+        {
+            Engine_LevelShadowMaps.DetachCurrentForPark();
+        }
+    }
+
     /// <summary>The effect that asks stands in the snow; the lamps it cost were the Sanctuary's.</summary>
     [TestCase]
     [RequireGodotRuntime]
