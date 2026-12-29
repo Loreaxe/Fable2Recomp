@@ -68,6 +68,9 @@ public partial class Fable3Splash : Control
 	private string _start = string.Empty;
 	private string _legal = string.Empty;
 
+	/// <summary>The culture the fonts and lines were read in, empty before any.</summary>
+	internal string WordsIn { get; private set; } = string.Empty;
+
 	public override void _Ready()
 	{
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -162,14 +165,31 @@ public partial class Fable3Splash : Control
 		_logo = Texture(Frontend + "fable_iii_logo.tex");
 		_logoShadow = Texture(Frontend + "fable_iii_logoshadow.tex");
 		_icon = Texture(StartIcon);
+		ReadWords();
+	}
 
-		Engine_UiFontLibrary fonts = Fable3Fonts.For(Engine_GameCulture.Current);
+	/// <summary>
+	/// The fonts and the lines in the culture in force, read again when it has changed; true when they were.
+	/// The game can run its first splash in English and state the player's language only after it, and the host's
+	/// line follows at once: with the first splash's font kept, a Russian line had no letters to draw with.
+	/// </summary>
+	internal bool ReadWords()
+	{
+		string culture = Engine_GameCulture.Current;
+		if (WordsIn == culture)
+		{
+			return false;
+		}
+
+		WordsIn = culture;
+		Engine_UiFontLibrary fonts = Fable3Fonts.For(culture);
 		_normal = fonts.Get(UiFontBucket.Normal);
 		_small = fonts.Get(UiFontBucket.Small);
 
 		Engine_BabelDatabase? strings = Engine_BabelBookWatcher.Current;
 		_start = Text(strings, "TEXT_GUI_SPLASH_SCREEN_START");
 		_legal = Text(strings, "TEXT_GUI_SPLASH_SCREEN_LEGAL");
+		return true;
 	}
 
 	private static Texture2D? Texture(string path)
@@ -215,6 +235,11 @@ public partial class Fable3Splash : Control
 		{
 			_drawnOnce = true;
 			GD.Print($"[fable3-splash] first draw at {Size}, global {GetGlobalRect()}, layer visible {(GetParent() as CanvasLayer)?.Visible}");
+		}
+
+		if (_loaded)
+		{
+			ReadWords();
 		}
 
 		// The window, not the control's own size: under a CanvasLayer the control measured 0x0 with
