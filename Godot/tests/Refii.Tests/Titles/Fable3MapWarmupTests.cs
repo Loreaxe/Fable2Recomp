@@ -1,58 +1,117 @@
 namespace Refii.Tests.Titles;
 
-using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
+using Godot;
+using Refii.Core;
 using Refii.Titles.Fable3;
+using Refii.Ui;
 using static GdUnit4.Assertions;
-using Cover = Refii.Ui.Engine_UiStageMaterial.Cover;
-using Kind = Refii.Titles.Fable3.Fable3MapWarmup.Kind;
-using Shading = Refii.Ui.Engine_UiStageMaterial.Shading;
-using Step = Refii.Titles.Fable3.Fable3MapWarmup.Step;
+using Plan = Refii.Titles.Fable3.Fable3MapWarmup.Plan;
 
-/// <summary>What of the world map is made ready before its first open (Fable3MapWarmup). Pure.</summary>
+/// <summary>What of the world map is made ready before its first open, and on which machines (Fable3MapWarmup).</summary>
 [TestSuite]
 public class Fable3MapWarmupTests
 {
-	private static readonly Shading Plain = new(Cover.Solid, true, false);
-	private static readonly Shading Glass = new(Cover.Translucent, true, false);
-
 	[TestCase]
-	public void TheLandsLoadFirstThenTheIcons()
+	public void OnlyTheLandsAndTheirIconsLoadAhead()
 	{
-		List<string> order = Fable3MapWarmup.Order(new[]
+		string[] ahead = Fable3MapWarmup.Ahead(new[]
 		{
 			@"art\gui\3dmap\dotxsi\gui_ben\gui_ben.mdl",
 			@"art\gui\3dmap\dotxsi\gi_icon_canyon\gi_icon_canyon.mdl",
 			@"art\gui\3dmap\dotxsi\gi_castle_ground\gi_castle_ground.mdl",
 			"art/gui/3dmap/dotxsi/map3d/map3d.mdl",
-			@"ART\gui\3dmap\dotxsi\gui_ben\gui_ben.mdl",
-		});
-		AssertThat(order.Select(path => path[(path.LastIndexOfAny(new[] { '\\', '/' }) + 1)..]).ToArray())
-			.ContainsExactly("map3d.mdl", "gi_castle_ground.mdl", "gi_icon_canyon.mdl", "gui_ben.mdl");
+			"ART/gui/3dmap/dotxsi/map3d/map3d.mdl",
+		}).Select(path => path[(path.LastIndexOfAny(new[] { '\\', '/' }) + 1)..]).ToArray();
+		AssertThat(string.Join(" ", ahead)).IsEqual("map3d.mdl gi_castle_ground.mdl gi_icon_canyon.mdl");
 	}
 
-	/// <summary>A new shader makes the frame wait, so it is taken in only behind a loading screen.</summary>
+	/// <summary>Models are kept only where memory is plentiful and the graphics card has its own.</summary>
 	[TestCase]
-	public void ANewShaderWaitsForALoadingScreen()
+	public void ModelsAreKeptOnlyWithMemoryToSpare()
 	{
-		var kinds = new HashSet<Kind>();
-		var shaders = new HashSet<Shading>();
-		var model = new[] { new Kind(Plain, 7, 3) };
-		AssertThat(Fable3MapWarmup.Admit(model, kinds, shaders, false)).IsEqual(Step.Wait);
-		AssertThat(Fable3MapWarmup.Admit(model, kinds, shaders, true)).IsEqual(Step.Place);
+		AssertThat(Fable3MapWarmup.PlanFor(true, MemoryTier.High, false, false)).IsEqual(Plan.PipelinesAndModels);
+		// A Steam Deck: 16 GB, shared with its graphics.
+		AssertThat(Fable3MapWarmup.PlanFor(true, MemoryTier.High, false, true)).IsEqual(Plan.Pipelines);
+		// Phones, whatever their memory.
+		AssertThat(Fable3MapWarmup.PlanFor(true, MemoryTier.High, true, false)).IsEqual(Plan.Pipelines);
+		AssertThat(Fable3MapWarmup.PlanFor(true, MemoryTier.Medium, false, false)).IsEqual(Plan.Pipelines);
+		AssertThat(Fable3MapWarmup.PlanFor(true, MemoryTier.Low, false, false)).IsEqual(Plan.Pipelines);
+		AssertThat(Fable3MapWarmup.PlanFor(false, MemoryTier.High, false, false)).IsEqual(Plan.Off);
+	}
+
+	/// <summary>A region's load keeps the workers and the upload queue to itself, and so does an open map.</summary>
+	[TestCase]
+	public void NothingIsPreparedBehindALoadingScreenOrAnOpenMap()
+	{
+		AssertThat(Fable3MapWarmup.Due(false, true, false, Fable3MapWarmup.Pace)).IsTrue();
+		AssertThat(Fable3MapWarmup.Due(false, true, false, Fable3MapWarmup.Pace / 2)).IsFalse();
+		AssertThat(Fable3MapWarmup.Due(true, true, false, 10.0)).IsFalse();
+		AssertThat(Fable3MapWarmup.Due(false, false, false, 10.0)).IsFalse();
+		AssertThat(Fable3MapWarmup.Due(false, true, true, 10.0)).IsFalse();
 	}
 
 	[TestCase]
-	public void ANewVertexLayoutOfAKnownShaderIsPlacedInPlay()
+	public void EachKindIsListedOnce()
 	{
-		var kinds = new HashSet<Kind> { new(Plain, 7, 3) };
-		var shaders = new HashSet<Shading> { Plain };
-		AssertThat(Fable3MapWarmup.Admit(new[] { new Kind(Plain, 7, 3) }, kinds, shaders, false)).IsEqual(Step.Nothing);
-		AssertThat(Fable3MapWarmup.Admit(new[] { new Kind(Plain, 9, 3) }, kinds, shaders, false)).IsEqual(Step.Place);
-		// One surface of a new shader makes the whole model wait.
-		var mixed = new[] { new Kind(Plain, 9, 3), new Kind(Glass, 7, 3) };
-		AssertThat(Fable3MapWarmup.Admit(mixed, kinds, shaders, false)).IsEqual(Step.Wait);
-		AssertThat(Fable3MapWarmup.Admit(mixed, kinds, shaders, true)).IsEqual(Step.Place);
+		AssertThat(Fable3MapWarmup.Kinds.Distinct().Count()).IsEqual(Fable3MapWarmup.Kinds.Count);
+		AssertThat(Fable3MapWarmup.Shaders.Count).IsEqual(6);
+	}
+
+	/// <summary>The triangle has the layout the shipped surface has: the pipelines are keyed by it.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ATriangleHasTheLayoutItStandsFor()
+	{
+		foreach (Fable3MapWarmup.Kind kind in Fable3MapWarmup.Kinds)
+		{
+			using ArrayMesh mesh = Fable3MapWarmup.Triangle(kind.Format);
+			AssertThat(mesh.GetSurfaceCount()).IsEqual(1);
+			AssertThat((ulong)mesh.SurfaceGetFormat(0)).IsEqual(kind.Format);
+		}
+	}
+
+	/// <summary>A dressed surface keeps every setting that decides the shader as the bare material has it.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ADressedSurfaceTakesTheBareMaterialsShader()
+	{
+		var shader = new Shader { Code = "shader_type spatial; uniform sampler2D albedo_tex; uniform sampler2D normal_tex; uniform bool alpha_scissor_on; uniform bool has_normal;" };
+		ImageTexture white = ImageTexture.CreateFromImage(Image.CreateEmpty(4, 4, false, Image.Format.Rgba8));
+		foreach (Engine_UiStageMaterial.Shading shading in Fable3MapWarmup.Shaders)
+		{
+			var stated = new ShaderMaterial { Shader = shader };
+			stated.SetShaderParameter("albedo_tex", white);
+			if (shading.Normal)
+			{
+				stated.SetShaderParameter("normal_tex", white);
+				stated.SetShaderParameter("has_normal", true);
+			}
+			if (shading.Cover == Engine_UiStageMaterial.Cover.Cutout)
+			{
+				stated.SetShaderParameter("alpha_scissor_on", true);
+			}
+			if (shading.Cover == Engine_UiStageMaterial.Cover.Translucent)
+			{
+				stated.NextPass = new ShaderMaterial { Shader = shader };
+			}
+			ArrayMesh mesh = Fable3MapWarmup.Triangle(0x103F);
+			mesh.SurfaceSetMaterial(0, stated);
+			AssertThat(Engine_UiStageMaterial.ShadingOf(mesh, 0)).IsEqual(shading);
+
+			var node = new MeshInstance3D { Mesh = mesh };
+			Engine_UiStageMaterial.Dress(node, mesh);
+			var dressed = (StandardMaterial3D)node.GetSurfaceOverrideMaterial(0);
+			StandardMaterial3D bare = Engine_UiStageMaterial.Bare(shading);
+			AssertThat(dressed.Transparency).IsEqual(bare.Transparency);
+			AssertThat(dressed.DepthDrawMode).IsEqual(bare.DepthDrawMode);
+			AssertThat(dressed.CullMode).IsEqual(bare.CullMode);
+			AssertThat(dressed.NormalEnabled).IsEqual(bare.NormalEnabled);
+			AssertThat(dressed.EmissionEnabled).IsEqual(bare.EmissionEnabled);
+			AssertThat(dressed.NormalEnabled).IsEqual(shading.Normal);
+			AssertThat(dressed.AlbedoTexture).IsNotNull();
+			node.Free();
+		}
 	}
 }

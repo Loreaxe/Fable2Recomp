@@ -36,6 +36,35 @@ public static class Engine_UiStageMaterial
 			? new Shading(CoverOf(source), Texture(source, 1) is not null && TakesNormal(mesh, surface, source), Texture(source, 3) is not null)
 			: default;
 
+	/// <summary>
+	/// The stage material of a <paramref name="shading"/> before a surface's textures and colour: all that
+	/// decides its shader is set here, so a bare one and a dressed one share it.
+	/// </summary>
+	public static StandardMaterial3D Bare(Shading shading)
+	{
+		var material = new StandardMaterial3D
+		{
+			Roughness = 0.85f,
+
+			// The anchor's basis can be mirrored and hair cards and capes are single sheets.
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			AlbedoColor = new Color(0.62f, 0.60f, 0.56f),
+			NormalEnabled = shading.Normal,
+			EmissionEnabled = shading.Emission,
+		};
+		if (shading.Cover == Cover.Translucent)
+		{
+			material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+			material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly;
+		}
+		else if (shading.Cover == Cover.Cutout)
+		{
+			material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+		}
+
+		return material;
+	}
+
 	private static Cover CoverOf(ShaderMaterial source) =>
 		source.NextPass is ShaderMaterial ? Cover.Translucent
 		: Flag(source, AlphaScissorOn) ? Cover.Cutout
@@ -55,14 +84,8 @@ public static class Engine_UiStageMaterial
 		for (int surface = 0; surface < mesh.GetSurfaceCount(); ++surface)
 		{
 			Material? stated = mesh.SurfaceGetMaterial(surface);
-			var material = new StandardMaterial3D
-			{
-				Roughness = 0.85f,
-
-				// The anchor's basis can be mirrored and hair cards and capes are single sheets.
-				CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-				AlbedoColor = new Color(0.62f, 0.60f, 0.56f),
-			};
+			Shading shading = ShadingOf(mesh, surface);
+			StandardMaterial3D material = Bare(shading);
 
 			string cover = "solid";
 			bool flat = false;
@@ -82,9 +105,8 @@ public static class Engine_UiStageMaterial
 				// (Engine_MdlMaterial.TryCreateShared).
 				if (Texture(source, 1) is { } normal)
 				{
-					if (TakesNormal(mesh, surface, source))
+					if (shading.Normal)
 					{
-						material.NormalEnabled = true;
 						material.NormalTexture = normal;
 					}
 					else
@@ -95,20 +117,15 @@ public static class Engine_UiStageMaterial
 
 				if (Texture(source, 3) is { } emission)
 				{
-					material.EmissionEnabled = true;
 					material.EmissionTexture = emission;
 				}
 
-				Cover covers = CoverOf(source);
-				if (covers == Cover.Translucent)
+				if (shading.Cover == Cover.Translucent)
 				{
-					material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-					material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly;
 					cover = "translucent";
 				}
-				else if (covers == Cover.Cutout)
+				else if (shading.Cover == Cover.Cutout)
 				{
-					material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
 					Variant threshold = source.GetShaderParameter(AlphaScissorThreshold);
 					material.AlphaScissorThreshold = threshold.VariantType == Variant.Type.Float
 						? threshold.AsSingle()

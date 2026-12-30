@@ -159,10 +159,15 @@ public partial class Fable3MapTable : SubViewportContainer
 		{
 			_loading.Remove(done.Hash);
 			_meshes[done.Hash] = done.Mesh;
+			if (done.Mesh is not null)
+			{
+				// The table reads no vertices back: the loader's copy of them in memory goes.
+				Engine_MdlSurfaceArrays.Forget(done.Mesh);
+			}
 			_meshArrived = true;
 		}
 
-		Warm();
+		Warm(delta);
 
 		// One frame with nothing owed may be the one that asked for the models; the second has drawn them.
 		_whole = _presence.Up && _loading.Count == 0 && _pieces.Count > 0 && !_meshArrived ? _whole + 1 : 0;
@@ -295,30 +300,31 @@ public partial class Fable3MapTable : SubViewportContainer
 				node.Visible = false;
 			}
 		}
+		else if (_warmPlan != Fable3MapWarmup.Plan.PipelinesAndModels)
+		{
+			DropUnplacedModels();
+		}
 		_viewport.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
 		GD.Print(on ? $"[map-table] holder {_presence.Holder:X8} presented" : $"[map-table] holder {_presence.Holder:X8} no longer presented");
 	}
 
 	// ---- READY BEFORE THE FIRST OPEN (Fable3MapWarmup) ----------------------------------------------
 
-	private readonly ConcurrentQueue<(uint Hash, Mesh Mesh)> _warmLoaded = new();
-	private readonly LinkedList<(Mesh Mesh, Fable3MapWarmup.Kind[] Kinds)> _warmWaiting = new();
-	private readonly HashSet<Fable3MapWarmup.Kind> _warmKinds = new();
-	private readonly HashSet<Refii.Ui.Engine_UiStageMaterial.Shading> _warmShaders = new();
+	private readonly Dictionary<Refii.Ui.Engine_UiStageMaterial.Shading, StandardMaterial3D> _warmMaterials = new();
 	private readonly List<MeshInstance3D> _warmNodes = new();
-	private readonly System.Threading.CancellationTokenSource _warmStop = new();
+	private readonly ConcurrentQueue<uint> _warmAhead = new();
+	private Fable3MapWarmup.Plan _warmPlan;
 	private bool _warmAsked;
-	private bool _warmPipelines;
 	private bool _warmReported;
-	private int _warmModels;
-	private volatile int _warmTotal = -1;
+	private volatile bool _warmListed;
+	private double _warmWait;
 
 	/// <summary>
-	/// One frame of making the map ready: from the first loading screen on, its models load one at a
-	/// time off the main thread, and the first of each surface kind stands on the table, unseen, so the
-	/// renderer compiles its pipelines. The pieces stay: their materials keep the shaders alive.
+	/// One frame of making the map ready: the shaders behind the first loading screen, then in play the
+	/// pipelines and, by the machine's plan, the models the map opens on, one at a time. The materials
+	/// and triangles stay: they keep the shaders alive and take next to no memory.
 	/// </summary>
-	private void Warm()
+	private void Warm(double delta)
 	{
 		bool covered = Refii.Game.GameWorld.CoverHeld;
 		if (!_warmAsked)
@@ -328,106 +334,77 @@ public partial class Fable3MapTable : SubViewportContainer
 				return;
 			}
 			_warmAsked = true;
-			_warmPipelines = Refii.Core.Engine_RefiiConfig.Bool(
-				Refii.Core.Engine_RefiiConfig.Read(out _), Engine_PipelineWarmup.ConfigKey, true);
-			System.Threading.CancellationToken stop = _warmStop.Token;
-			System.Threading.Tasks.Task.Run(() => LoadAhead(stop));
+			_warmPlan = Fable3MapWarmup.PlanFor(
+				Refii.Core.Engine_RefiiConfig.Bool(
+					Refii.Core.Engine_RefiiConfig.Read(out _), Engine_PipelineWarmup.ConfigKey, true),
+				Refii.Core.Engine_MemoryTier.EffectiveTier,
+				Refii.Core.Engine_Platform.IsMobileOs,
+				RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu);
+			if (_warmPlan == Fable3MapWarmup.Plan.Off)
+			{
+				return;
+			}
+			foreach (Refii.Ui.Engine_UiStageMaterial.Shading shader in Fable3MapWarmup.Shaders)
+			{
+				StandardMaterial3D material = Refii.Ui.Engine_UiStageMaterial.Bare(shader);
+				material.GetRid();
+				_warmMaterials[shader] = material;
+			}
+			return;
 		}
 
-		// A few a frame: under a loading screen a frame's length is not seen, in play it is.
-		int most = covered ? 8 : 1;
-		for (int i = 0; i < most && _warmLoaded.TryDequeue(out (uint Hash, Mesh Mesh) done); ++i)
+		_warmWait += delta;
+		if (_warmReported || _warmPlan == Fable3MapWarmup.Plan.Off ||
+			!Fable3MapWarmup.Due(covered, Refii.Game.GameWorld.HasActiveWorld, Presented, _warmWait))
 		{
-			++_warmModels;
-			if (!_meshes.TryGetValue(done.Hash, out Mesh? known) || known is null)
+			return;
+		}
+		_warmWait = 0.0;
+
+		if (_warmNodes.Count < Fable3MapWarmup.Kinds.Count)
+		{
+			Fable3MapWarmup.Kind kind = Fable3MapWarmup.Kinds[_warmNodes.Count];
+			// Half see-through: the renderer then makes the pipelines of a piece that fades as well as
+			// those of one that stands.
+			var node = new MeshInstance3D
 			{
-				_meshes[done.Hash] = done.Mesh;
-			}
-			if (_warmPipelines)
+				Name = $"Warm_{_warmNodes.Count}",
+				Mesh = Fable3MapWarmup.Triangle(kind.Format),
+				Transparency = 0.5f,
+			};
+			node.SetSurfaceOverrideMaterial(0, _warmMaterials[kind.Shader]);
+			_root.AddChild(node);
+			_warmNodes.Add(node);
+			if (_warmNodes.Count == Fable3MapWarmup.Kinds.Count && _warmPlan == Fable3MapWarmup.Plan.PipelinesAndModels)
 			{
-				var kinds = new Fable3MapWarmup.Kind[done.Mesh.GetSurfaceCount()];
-				for (int surface = 0; surface < kinds.Length; ++surface)
+				System.Threading.Tasks.Task.Run(() =>
 				{
-					kinds[surface] = new Fable3MapWarmup.Kind(
-						Refii.Ui.Engine_UiStageMaterial.ShadingOf(done.Mesh, surface),
-						done.Mesh is ArrayMesh array ? (ulong)array.SurfaceGetFormat(surface) : 0ul,
-						done.Mesh is ArrayMesh shape ? (int)shape.SurfaceGetPrimitiveType(surface) : 0);
-				}
-				_warmWaiting.AddLast((done.Mesh, kinds));
+					foreach (string path in Fable3MapWarmup.Ahead(
+						Refii.Level.Engine_PropModelIndex.PathsUnder(Fable3MapWarmup.Models)))
+					{
+						_warmAhead.Enqueue(Refii.Level.Engine_PropModelIndex.PathHash(path));
+					}
+					_warmListed = true;
+				});
 			}
+			return;
 		}
 
-		// Not while the table is up: what stands on it then is the guest's.
-		int placed = 0;
-		for (LinkedListNode<(Mesh Mesh, Fable3MapWarmup.Kind[] Kinds)>? node = _warmWaiting.First;
-			node is not null && placed < most && !Presented;)
+		if (_loading.Count != 0)
 		{
-			LinkedListNode<(Mesh Mesh, Fable3MapWarmup.Kind[] Kinds)>? next = node.Next;
-			Fable3MapWarmup.Step step = Fable3MapWarmup.Admit(node.Value.Kinds, _warmKinds, _warmShaders, covered);
-			if (step == Fable3MapWarmup.Step.Place)
-			{
-				Stand(node.Value.Mesh, node.Value.Kinds);
-				++placed;
-			}
-			if (step != Fable3MapWarmup.Step.Wait)
-			{
-				_warmWaiting.Remove(node);
-			}
-			node = next;
+			return;
 		}
-
-		if (_warmModels == _warmTotal)
+		if (_warmAhead.TryDequeue(out uint hash))
+		{
+			MeshOf(hash);
+		}
+		else if (_warmListed || _warmPlan == Fable3MapWarmup.Plan.Pipelines)
 		{
 			ReportWarm();
 		}
 	}
 
-	private void Stand(Mesh mesh, Fable3MapWarmup.Kind[] kinds)
-	{
-		// Half see-through: the renderer then makes the pipelines of a piece that fades as well as those
-		// of one that stands.
-		var node = new MeshInstance3D { Name = $"Warm_{_warmNodes.Count}", Mesh = mesh, Transparency = 0.5f };
-		Refii.Ui.Engine_UiStageMaterial.Dress(node, mesh);
-		_root.AddChild(node);
-		_warmNodes.Add(node);
-		foreach (Fable3MapWarmup.Kind kind in kinds)
-		{
-			_warmKinds.Add(kind);
-			_warmShaders.Add(kind.Shader);
-		}
-	}
-
-	/// <summary>Off the main thread: every model of the map tables, in <see cref="Fable3MapWarmup.Order"/>.</summary>
-	private void LoadAhead(System.Threading.CancellationToken stop)
-	{
-		int loaded = 0;
-		try
-		{
-			foreach (string path in Fable3MapWarmup.Order(
-				Refii.Level.Engine_PropModelIndex.PathsUnder(Fable3MapWarmup.Models)))
-			{
-				if (stop.IsCancellationRequested)
-				{
-					return;
-				}
-				uint hash = Refii.Level.Engine_PropModelIndex.PathHash(path);
-				if (Refii.Level.Engine_PropModelIndex.Resolve(hash, Array.Empty<string>()) is string named &&
-					ResourceLoader.Load<Mesh>(Engine_BnkMeshLoader.PathPrefix + named, "Mesh") is { } mesh &&
-					mesh.GetSurfaceCount() > 0)
-				{
-					++loaded;
-					_warmLoaded.Enqueue((hash, mesh));
-				}
-			}
-		}
-		catch (Exception exception)
-		{
-			GD.Print($"[map-table] loading ahead stopped: {exception.Message}");
-		}
-		_warmTotal = loaded;
-	}
-
-	/// <summary>One line, when all is loaded or the map opens first: what was ready.</summary>
+	/// <summary>One line, when all is done or the map opens first: what was ready.</summary>
 	private void ReportWarm()
 	{
 		if (_warmReported)
@@ -435,16 +412,33 @@ public partial class Fable3MapTable : SubViewportContainer
 			return;
 		}
 		_warmReported = true;
-		GD.Print($"[map-table] ready beforehand: {_warmModels} model(s){(_warmModels == _warmTotal ? "" : " so far")}, " +
-			$"{_warmKinds.Count} surface kind(s) of {_warmShaders.Count} shader(s), " +
-			$"{_warmWaiting.Count} model(s) waiting for a loading screen");
+		GD.Print($"[map-table] ready beforehand ({_warmPlan}): {_warmMaterials.Count} shader(s), " +
+			$"{_warmNodes.Count} of {Fable3MapWarmup.Kinds.Count} surface kind(s), {_meshes.Count} model(s)");
 	}
 
-	public override void _ExitTree()
+	/// <summary>Where memory is short, a map that closes keeps only the models of the pieces it holds.</summary>
+	private void DropUnplacedModels()
 	{
-		_warmStop.Cancel();
-		Whole = false;
+		var held = new HashSet<uint>();
+		foreach (Piece piece in _pieces.Values)
+		{
+			held.Add(piece.Model);
+		}
+		var unplaced = new List<uint>();
+		foreach ((uint hash, Mesh? mesh) in _meshes)
+		{
+			if (mesh is not null && !held.Contains(hash))
+			{
+				unplaced.Add(hash);
+			}
+		}
+		foreach (uint hash in unplaced)
+		{
+			_meshes.Remove(hash);
+		}
 	}
+
+	public override void _ExitTree() => Whole = false;
 
 	private void Clear()
 	{
