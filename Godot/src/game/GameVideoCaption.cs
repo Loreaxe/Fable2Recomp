@@ -23,6 +23,9 @@ public sealed partial class GameVideoCaption : Control
 	private string _text = string.Empty;
 	private UiFont? _font;
 
+	/// <summary>Lets the mouse through to what lies under the caption, as a label does.</summary>
+	public GameVideoCaption() => MouseFilter = MouseFilterEnum.Ignore;
+
 	/// <summary>States the caption to draw, empty for none, and the font to draw it in, null until it is loaded.</summary>
 	public void SetCaption(string text, UiFont? font)
 	{
