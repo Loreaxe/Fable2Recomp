@@ -25,6 +25,8 @@ namespace Refii.Models;
 /// view's write after the first view's reads. The views of a split screen are the same size, so
 /// the target is too. On split screen the pass first copies its view's cascade captures into the
 /// pair the materials bind (<see cref="Engine_ClassicShadows.CopyForView"/>).
+///
+/// FABLE 3's mask is another one, with the spots' shadows in it: Engine_ClassicScreenShadow.Fable3.cs.
 /// </remarks>
 [Tool]
 [GlobalClass]
@@ -94,9 +96,10 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
         }
         _whiteRid = rd.Texture(new RDTextureFormat
         {
-            Width = 1, Height = 1, Format = RenderingDevice.DataFormat.R8Unorm,
+            // Four channels, all lit: Fable 3 reads each of them, Fable 2 the first.
+            Width = 1, Height = 1, Format = RenderingDevice.DataFormat.R8G8B8A8Unorm,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit,
-        }, new RDTextureView(), new byte[] { 255 });
+        }, new RDTextureView(), new byte[] { 255, 255, 255, 255 });
         if (!Refii.Core.Engine_RdHealth.CheckRdValid(_whiteRid, "Engine_ClassicScreenShadow.BindWhite"))
         {
             _whiteRid = default;
@@ -123,6 +126,7 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
     /// <summary>The mask every instance writes (render thread): one per process, see the remarks.</summary>
     private static Rid _target;
     private static Vector2I _targetSize;
+    private static bool _targetFable3;
     private bool _ready;
     private readonly float[] _row = new float[32];
 
@@ -143,9 +147,9 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
     {
         BindWhite();
         _rd = RenderingServer.GetRenderingDevice();
-        if (_rd is null || GD.Load<RDShaderFile>(ShaderPath) is not { } file)
+        if (_rd is null || GD.Load<RDShaderFile>(_fable3 ? Fable3ShaderPath : ShaderPath) is not { } file)
         {
-            GD.PushError("[classic] screen shadow mask did not initialise (" + ShaderPath + ")");
+            GD.PushError("[classic] screen shadow mask did not initialise (" + (_fable3 ? Fable3ShaderPath : ShaderPath) + ")");
             return;
         }
         _shader = _rd.Shader(file.GetSpirV());
@@ -159,7 +163,7 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
             MinFilter = RenderingDevice.SamplerFilter.Nearest, MagFilter = RenderingDevice.SamplerFilter.Nearest,
             RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge, RepeatV = RenderingDevice.SamplerRepeatMode.ClampToEdge,
         });
-        _params = _rd.UniformBufferCreate(ParamsBytes);
+        _params = _rd.UniformBufferCreate((uint)(_fable3 ? Fable3ParamsBytes : ParamsBytes));
         _rotation = _rd.TextureCreate(new RDTextureFormat
         {
             Width = 32,
@@ -168,7 +172,8 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
             TextureType = RenderingDevice.TextureType.Type2D,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit,
         }, new RDTextureView(), new Array<byte[]> { RotationTexels() });
-        _ready = _pipeline.IsValid && _nearest.IsValid && _params.IsValid && _rotation.IsValid;
+        _ready = _pipeline.IsValid && _nearest.IsValid && _params.IsValid && _rotation.IsValid &&
+            (!_fable3 || InitialiseFable3());
     }
 
     /// <summary>
@@ -196,9 +201,11 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
         static byte Quantise(float f) => (byte)Math.Clamp((int)((f + 1f) * 0.5f * 255f), 0, 255);
     }
 
-    private void EnsureTarget(Vector2I size)
+    /// <summary>The target for a frame of <paramref name="frame"/> pixels; Fable 3's is half as wide and high.</summary>
+    private void EnsureTarget(Vector2I frame)
     {
-        if (Refii.Core.Engine_RdHealth.IsDeviceLost || (_target.IsValid && size == _targetSize))
+        Vector2I size = _fable3 ? MaskSize(frame) : frame;
+        if (Refii.Core.Engine_RdHealth.IsDeviceLost || (_target.IsValid && size == _targetSize && _targetFable3 == _fable3))
         {
             return;
         }
@@ -206,7 +213,8 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
         Refii.Core.Engine_RdRetire.Retire(_target);
         _target = _rd!.Texture(new RDTextureFormat
         {
-            Width = (uint)size.X, Height = (uint)size.Y, Format = RenderingDevice.DataFormat.R8Unorm,
+            Width = (uint)size.X, Height = (uint)size.Y,
+            Format = _fable3 ? RenderingDevice.DataFormat.R8G8B8A8Unorm : RenderingDevice.DataFormat.R8Unorm,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit
                 | RenderingDevice.TextureUsageBits.CanCopyFromBit,
         }, new RDTextureView());
@@ -216,11 +224,12 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
             return;
         }
         _targetSize = size;
+        _targetFable3 = _fable3;
         Rid rid = _target;
         Callable.From(() =>
         {
             Mask.TextureRdRid = rid;
-            Size = size;
+            Size = frame;
         }).CallDeferred();
     }
 
@@ -240,6 +249,11 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
         if (sceneBuffers is not RenderSceneBuffersRD buffers ||
             renderData.GetRenderSceneData() is not RenderSceneDataRD scene)
         {
+            return;
+        }
+        if (_fable3)
+        {
+            RenderFable3(buffers, scene, shadows);
             return;
         }
         if (shadows.CascadeTexture(0) is not Texture2Drd c0 || shadows.CascadeTexture(1) is not Texture2Drd c1 ||
@@ -263,35 +277,8 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
             shadows.CopyForView(_rd, view);
         }
 
-        // Godot view -> Godot world -> guest world ((x, y, z) -> (-x, z, y)).
-        Projection inverse = scene.GetCamProjection().Inverse();
-        Transform3D camera = scene.GetCamTransform();
-        var toGuest = new Transform3D(new Basis(new Vector3(-1f, 0f, 0f), new Vector3(0f, 0f, 1f), new Vector3(0f, 1f, 0f)), Vector3.Zero);
-        Transform3D viewToGuest = toGuest * camera;
-        int at = 0;
-        void Column(float x, float y, float z, float w)
-        {
-            _floats[at++] = x; _floats[at++] = y; _floats[at++] = z; _floats[at++] = w;
-        }
-        Column(inverse.X.X, inverse.X.Y, inverse.X.Z, inverse.X.W);
-        Column(inverse.Y.X, inverse.Y.Y, inverse.Y.Z, inverse.Y.W);
-        Column(inverse.Z.X, inverse.Z.Y, inverse.Z.Z, inverse.Z.W);
-        Column(inverse.W.X, inverse.W.Y, inverse.W.Z, inverse.W.W);
-        Column(viewToGuest.Basis.Column0.X, viewToGuest.Basis.Column0.Y, viewToGuest.Basis.Column0.Z, 0f);
-        Column(viewToGuest.Basis.Column1.X, viewToGuest.Basis.Column1.Y, viewToGuest.Basis.Column1.Z, 0f);
-        Column(viewToGuest.Basis.Column2.X, viewToGuest.Basis.Column2.Y, viewToGuest.Basis.Column2.Z, 0f);
-        Column(viewToGuest.Origin.X, viewToGuest.Origin.Y, viewToGuest.Origin.Z, 1f);
-        // The cascade rows exactly as the materials read them (PS c36..c43), and c12, c19: the
-        // view's own block.
-        Span<float> row = _row;
-        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.DirectionalLightShadowTransform0, row);
-        row.CopyTo(_floats.AsSpan(at, 32));
-        at += 32;
-        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.EyePosition, row.Slice(0, 4));
-        Column(row[0], row[1], row[2], 1f);
-        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.ShadowRangeConstants, row.Slice(0, 4));
-        Column(row[0], row[1], row[2], row[3]);
-        Column(size.X, size.Y, 1f / Engine_ClassicShadows.MapSize, 0f);
+        int at = WriteView(scene, view);
+        _floats[at] = size.X; _floats[at + 1] = size.Y; _floats[at + 2] = 1f / Engine_ClassicShadows.MapSize; _floats[at + 3] = 0f;
         Buffer.BlockCopy(_floats, 0, _bytes, 0, ParamsBytes);
         _rd.BufferUpdate(_params, 0, ParamsBytes, _bytes);
 
@@ -334,6 +321,42 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
         _rd.ComputeListEnd();
     }
 
+    /// <summary>
+    /// Fills the block's head, the same for both titles: the projection's inverse, the view in the
+    /// guest's axes, the view's cascade rows, its eye and its shadow ranges. Returns the next float.
+    /// </summary>
+    private int WriteView(RenderSceneDataRD scene, int view)
+    {
+        // Godot view -> Godot world -> guest world ((x, y, z) -> (-x, z, y)).
+        Projection inverse = scene.GetCamProjection().Inverse();
+        Transform3D camera = scene.GetCamTransform();
+        var toGuest = new Transform3D(new Basis(new Vector3(-1f, 0f, 0f), new Vector3(0f, 0f, 1f), new Vector3(0f, 1f, 0f)), Vector3.Zero);
+        Transform3D viewToGuest = toGuest * camera;
+        int at = 0;
+        void Column(float x, float y, float z, float w)
+        {
+            _floats[at++] = x; _floats[at++] = y; _floats[at++] = z; _floats[at++] = w;
+        }
+        Column(inverse.X.X, inverse.X.Y, inverse.X.Z, inverse.X.W);
+        Column(inverse.Y.X, inverse.Y.Y, inverse.Y.Z, inverse.Y.W);
+        Column(inverse.Z.X, inverse.Z.Y, inverse.Z.Z, inverse.Z.W);
+        Column(inverse.W.X, inverse.W.Y, inverse.W.Z, inverse.W.W);
+        Column(viewToGuest.Basis.Column0.X, viewToGuest.Basis.Column0.Y, viewToGuest.Basis.Column0.Z, 0f);
+        Column(viewToGuest.Basis.Column1.X, viewToGuest.Basis.Column1.Y, viewToGuest.Basis.Column1.Z, 0f);
+        Column(viewToGuest.Basis.Column2.X, viewToGuest.Basis.Column2.Y, viewToGuest.Basis.Column2.Z, 0f);
+        Column(viewToGuest.Origin.X, viewToGuest.Origin.Y, viewToGuest.Origin.Z, 1f);
+        // The cascade rows exactly as the materials read them (PS c36..c43), and c12, c19: the
+        // view's own block.
+        Span<float> row = _row;
+        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.DirectionalLightShadowTransform0, row);
+        row.CopyTo(_floats.AsSpan(at, 32));
+        at += 32;
+        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.EyePosition, row.Slice(0, 4));
+        Column(row[0], row[1], row[2], 1f);
+        Engine_ClassicConstants.ReadFrameView(view, true, Engine_ClassicRegisters.Ps.ShadowRangeConstants, row.Slice(0, 4));
+        Column(row[0], row[1], row[2], row[3]);
+        return at;
+    }
 
     private bool _released;
 
@@ -395,6 +418,7 @@ public partial class Engine_ClassicScreenShadow : CompositorEffect
             return;
         }
         if (_params.IsValid) rd.FreeRid(_params);
+        ReleaseFable3(rd);
         if (_rotation.IsValid) rd.FreeRid(_rotation);
         if (_nearest.IsValid) rd.FreeRid(_nearest);
         if (_pipeline.IsValid) rd.FreeRid(_pipeline);

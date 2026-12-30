@@ -280,6 +280,7 @@ public static class Engine_ClassicFeed
         // shadow light's range scale (0x822664D4..0x822664E4) and scene+96, the theme's distant
         // shadow factor (0x822664B4 `lfs f11,0x60(r3)`).
         float scale = f[Fable3ShadowScale];
+        Engine_ClassicCascades.RangeScale = scale;
         float distant = theme ? _frame[Theme(ThemeDistantShadowFactor)] : 1f;
         Ps(Engine_ClassicRegisters.Ps.ShadowRangeConstants, 20f * scale, 35f * scale, 2f * scale, distant);
         Vs(Engine_ClassicRegisters.Vs.ShadowRangeConstants, 20f * scale, 35f * scale, 2f * scale, distant);

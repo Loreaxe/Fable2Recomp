@@ -36,6 +36,10 @@ namespace Refii.Models;
 /// <see cref="MaxMaps"/> at once: a spot keeps its layer while it is asked for, a new one takes
 /// a free layer, and one left over lights its groups unshadowed and is counted
 /// (<see cref="Refused"/>).
+/// FABLE 3 keeps the maps and moves the comparison into the screen shadow mask
+/// (Engine_ClassicScreenShadow, `sub_8218E8D8`): every shadowing spot of the scene draws into it,
+/// whether a visible draw's group holds the spot or not, so here every one asks for a map and no
+/// row carries one. The mask pass reads this frame's maps from <see cref="Frame"/>.
 /// </remarks>
 [Tool]
 public partial class Engine_ClassicSpotShadows : Node
@@ -86,6 +90,73 @@ public partial class Engine_ClassicSpotShadows : Node
 
     /// <summary>Maps drawn on the last frame.</summary>
     public static int Drawn { get; private set; }
+
+    /// <summary>One shadowing spot as Fable 3's mask pass reads it: its map's layer and rows, and its cone.</summary>
+    public readonly record struct MaskSpot(int Layer, float[] Rows, Vector3 Position, float Range, Vector3 Direction, float Cos);
+
+    /// <summary>What the mask pass draws in a frame: whether the sun has a caster, and the spots.</summary>
+    public sealed record MaskFrame(bool Sun, MaskSpot[] Spots);
+
+    private static readonly MaskFrame NoFrame = new(false, System.Array.Empty<MaskSpot>());
+    private static MaskFrame _frame = NoFrame;
+
+    /// <summary>Fable 3: the last placed frame. A whole new object each frame, so the render thread may read it.</summary>
+    public static MaskFrame Frame => System.Threading.Volatile.Read(ref _frame);
+
+    /// <summary>
+    /// Whether <paramref name="light"/> draws into Fable 3's mask (`sub_8218E8D8` 0x8218E930..0x8218E97C):
+    /// a spot, its shadow object active, L+340 set and L+342 clear (all three in the stated Mapped).
+    /// </summary>
+    internal static bool DrawsIntoMask(in Engine_ClassicLights.Light light, bool mapped) =>
+        light.Type == Engine_ClassicLights.Light.Spot && light.Shadowed && mapped;
+
+    /// <summary>
+    /// Whether <paramref name="light"/> is the sun the mask's first draw takes (`sub_82274678`
+    /// 0x822748D4..0x82274908): a directional with a colour, L+341 and L+340 set and L+342 clear.
+    /// </summary>
+    internal static bool SunCaster(in Engine_ClassicLights.Light light) =>
+        light.Type == Engine_ClassicLights.Light.Directional && light.Shadowed && light.Flag337 &&
+        light.Colour.LengthSquared() > 0.0001f;
+
+    /// <summary>Fable 3: asks for every shadowing spot's map; those the draws' groups hold are asked first.</summary>
+    private static void AskFable3()
+    {
+        foreach (Engine_ClassicLights.Light light in Engine_ClassicLights.Lights)
+        {
+            if (DrawsIntoMask(light, Engine_ClassicLights.TryLocal(light.Index, out Engine_ClassicLights.Local local) && local.Mapped))
+            {
+                Ask(light.Index);
+            }
+        }
+    }
+
+    /// <summary>Fable 3: this frame's sun and mapped spots for the mask pass.</summary>
+    private static MaskFrame FrameFable3()
+    {
+        bool sun = false;
+        var spots = new List<MaskSpot>();
+        foreach (Engine_ClassicLights.Light light in Engine_ClassicLights.Lights)
+        {
+            sun |= SunCaster(light);
+            if (_layerOf.TryGetValue(light.Index, out int layer) &&
+                Engine_ClassicLights.TryLocal(light.Index, out Engine_ClassicLights.Local local))
+            {
+                float[,] m = Transform(local);
+                var rows = new float[16];
+                for (int r = 0; r < 4; r++)
+                {
+                    for (int c = 0; c < 4; c++)
+                    {
+                        rows[r * 4 + c] = m[c, r];
+                    }
+                }
+                float cos = Engine_ClassicLights.TryCone(light.Index, out Engine_ClassicLights.Cone cone)
+                    ? cone.Cos : MathF.Cos(light.ConeAngle);
+                spots.Add(new MaskSpot(layer, rows, local.Origin, light.Range, local.Direction.Normalized(), cos));
+            }
+        }
+        return new MaskFrame(sun, spots.ToArray());
+    }
 
     private bool _initialized;
 
@@ -197,6 +268,7 @@ public partial class Engine_ClassicSpotShadows : Node
         }
         _asked.Clear();
         _layerOf.Clear();
+        System.Threading.Volatile.Write(ref _frame, NoFrame);
         Rid rid = _arrayRid;
         _arrayRid = default;
         Refii.Core.Engine_RdHealth.ClearTextureRdRidSafely(_array);
@@ -344,12 +416,17 @@ public partial class Engine_ClassicSpotShadows : Node
             _layerOf.Clear();
             _asked.Clear();
             _refused.Clear();
+            System.Threading.Volatile.Write(ref _frame, NoFrame);
             Drawn = 0;
             Refused = 0;
             return;
         }
 
         EnsureClassicInitialized();
+        if (Engine_ClassicTokensFable3.Active)
+        {
+            AskFable3();
+        }
         Refused = _refused.Count;
         _refused.Clear();
 
@@ -404,6 +481,10 @@ public partial class Engine_ClassicSpotShadows : Node
             ++drawn;
         }
         Drawn = drawn;
+        if (Engine_ClassicTokensFable3.Active)
+        {
+            System.Threading.Volatile.Write(ref _frame, FrameFable3());
+        }
         _asked.Clear();
     }
 

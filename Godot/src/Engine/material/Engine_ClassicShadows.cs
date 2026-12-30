@@ -27,6 +27,11 @@ namespace Refii.Models;
 /// is Godot's reversed depth for an orthographic camera with the same near and far, so the
 /// viewport's depth is the map as it is.
 ///
+/// FABLE 3 places them by the same functions (`sub_822825E8`, `sub_82CBCE98`) with its own numbers:
+/// both maps 512 (0x832A50B8, 0x832A50DC) and, from the per-frame override `sub_82292418`,
+/// (extent, back, forward) = (15, 150, 10) and (35, 150, 25), each times the shadow light's range
+/// scale L+336 (<see cref="Engine_ClassicCascades.RangeScale"/>). The biases are Fable 2's.
+///
 /// All of it is computed in the guest's axes; only the Godot camera is placed in Godot's,
 /// which are the guest's rotated ((x, y, z) -> (-x, z, y)), so the rendered map is the guest's
 /// as it is and the copy applies only the biases (classic_shadow_capture.glsl).
@@ -42,7 +47,8 @@ namespace Refii.Models;
 public partial class Engine_ClassicShadows : Node
 {
     public const int Cascades = 2;
-    public const int MapSize = 1024;
+    /// <summary>A cascade's map, square (<see cref="Engine_ClassicCascades.MapSize"/>).</summary>
+    public static int MapSize => Engine_ClassicCascades.MapSize;
     /// <summary>XR_SHADOW_PASS_LAYER in xenos_common.gdshaderinc: layer 24, used by no node.</summary>
     public const uint ShadowPassLayer = 1u << 23;
 
@@ -78,12 +84,6 @@ public partial class Engine_ClassicShadows : Node
 
     /// <summary>The cascade pass's depth biases (`sub_8228DCC8`): constant and slope scale per cascade.</summary>
     private static readonly (float Constant, float Slope)[] Biases = { (0.001f, 2.0f), (0.005f, 5.0f) };
-
-    private static readonly (float Extent, float Back, float Forward)[] Params =
-    {
-        (15f, 100f, 10f),
-        (35f, 120f, 25f),
-    };
 
     private static readonly Godot.Environment DepthOnly = new();
 
@@ -160,9 +160,9 @@ public partial class Engine_ClassicShadows : Node
             {
                 Projection = Camera3D.ProjectionType.Orthogonal,
                 KeepAspect = Camera3D.KeepAspectEnum.Height,
-                Size = Params[k].Extent * 2f,
+                Size = Engine_ClassicCascades.Placement(k).Extent * 2f,
                 Near = 0.01f,
-                Far = Params[k].Extent + Params[k].Back,
+                Far = Engine_ClassicCascades.Placement(k).Extent + Engine_ClassicCascades.Placement(k).Back,
                 Current = true,
                 Compositor = compositor,
                 // Depth is all the capture reads: an empty environment (clear colour; no sky,
@@ -288,7 +288,7 @@ public partial class Engine_ClassicShadows : Node
         Vector3 forward = ToGuest(-main.GlobalTransform.Basis.Z).Normalized();
         for (int k = 0; k < Cascades; k++)
         {
-            (float extent, float back, float ahead) = Params[k];
+            (float extent, float back, float ahead) = Engine_ClassicCascades.Placement(k);
             Vector3 centre = eye + forward * ahead;
 
             // The first placement, to snap the centre to the texel grid in the light's plane.
@@ -323,6 +323,11 @@ public partial class Engine_ClassicShadows : Node
             if (_cameras[set * Cascades + k] is not { } camera)
             {
                 continue;
+            }
+            if (Engine_ClassicTokensFable3.Active)
+            {
+                camera.Size = extent * 2f;
+                camera.Far = extent + back;
             }
             // This cascade's casters plus the shadow-pass marker the shaders test.
             camera.CullMask = (k == 0 ? NearCasterLayer : FarCasterLayer) | ShadowPassLayer;

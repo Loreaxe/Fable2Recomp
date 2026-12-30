@@ -332,9 +332,8 @@ public static class Engine_ClassicLitInstances
 
     /// <summary>
     /// Fable 3: a shared row's block, packed by `sub_821FC990`'s rule from the lights' current
-    /// values, PS c80..c119 and VS c44..c79. The host has no Fable 3 spot shadow maps, so a
-    /// slot's SpotLightShadowMask is cleared as Fable 2's row clears it when its map is refused
-    /// (Engine_ClassicSpotShadows.WriteRow); its spot lights unshadowed.
+    /// values, PS c80..c119 and VS c44..c79. A slot whose SpotLightShadowMask is set multiplies by
+    /// the screen mask's spot channel (Engine_ClassicScreenShadow), so the row carries no map.
     /// </summary>
     private static void WriteFable3(SharedRow shared)
     {
@@ -348,7 +347,6 @@ public static class Engine_ClassicLitInstances
             }
         }
         Engine_ClassicLights.Fable3Group.PackGroup(_block3, _members, _stated3);
-        Array.Clear(_block3, Engine_ClassicLights.Fable3Group.SpotLightShadowMask * 4, 8);
         Engine_ClassicConstants.SetRowBlock(true, shared.Row, Engine_ClassicRegisters.Ps.LightPositions,
             _block3.AsSpan(0, Engine_ClassicLights.Fable3Group.PixelRegisters * 4));
         Engine_ClassicConstants.SetRowBlock(false, shared.Row, Engine_ClassicRegisters.Vs.LightPositions,
