@@ -123,4 +123,24 @@ public class ClassicPostFable3Tests
         AssertThat(stored).IsGreater(classic);
         AssertThat(reduce.Substring(modern, classic - modern).Contains("if (params.reserved1.z > 0.5)", StringComparison.Ordinal)).IsTrue();
     }
+
+    /// <summary>
+    /// The composite goes out through the television ramp the title's graphics library loads: sRGB
+    /// decoded, BT.709 encoded. The ends stay, the low end is darker, and the order is kept.
+    /// </summary>
+    [TestCase]
+    public void TheCompositeGoesOutThroughTheDisplaysRamp()
+    {
+        AssertThat(Engine_ClassicPostFable3.DisplayRamp(0f)).IsEqual(0f);
+        AssertThat(Engine_ClassicPostFable3.DisplayRamp(1f)).IsEqualApprox(1f, 1e-4f);
+        AssertThat(MathF.Round(255f * Engine_ClassicPostFable3.DisplayRamp(25f / 255f))).IsEqual(11f);
+        AssertThat(MathF.Round(255f * Engine_ClassicPostFable3.DisplayRamp(108f / 255f))).IsEqual(94f);
+        for (int i = 1; i < 256; i++)
+        {
+            float before = Engine_ClassicPostFable3.DisplayRamp((i - 1) / 255f), here = Engine_ClassicPostFable3.DisplayRamp(i / 255f);
+            AssertThat(here > before && here <= (i / 255f) + 1e-4f).IsTrue();
+        }
+        string classic = RepoSourceHelper.ReadGodotFile("src/Engine/Lighting/Engine_PostFxEffect.Classic.cs");
+        AssertThat(classic.Contains("Engine_ClassicPostFable3.Active ? CompositeStoreFable3 : CompositeStore", StringComparison.Ordinal)).IsTrue();
+    }
 }

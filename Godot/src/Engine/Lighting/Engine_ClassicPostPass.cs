@@ -575,7 +575,8 @@ public sealed class Engine_ClassicPostPass
         // 8-bit back buffer; Godot sRGB-encodes this target on output, so the composite decodes.
         "vec3 xr_srgb_decode(vec3 c) {\n" +
         "\treturn mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n" +
-        "}\n";
+        "}\n" +
+        Engine_ClassicPostFable3.DisplayGlsl;
 
     /// <summary>
     /// One stage's text as compute source: its declarations into <paramref name="globals"/>

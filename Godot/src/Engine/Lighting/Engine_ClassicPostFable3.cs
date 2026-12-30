@@ -24,6 +24,8 @@ namespace Refii.Lighting;
 /// scene's depth into a quarter target, DOF_DILATE_FILTER over it, then the two depth-aware
 /// gaussians; the composite reads it as g_DepthOfFieldFactorSampler beside the blurred scene.
 ///
+/// THE PICTURE GOES OUT THROUGH THE DISPLAY'S RAMP (<see cref="DisplayGlsl"/>), after the composite.
+///
 /// THE DUST STORM's planes, texture and switch are <see cref="Refii.Models.Engine_ClassicDust"/>'s.
 /// </remarks>
 public static class Engine_ClassicPostFable3
@@ -98,6 +100,29 @@ public static class Engine_ClassicPostFable3
         "\treturn vec4(mix(e + x * exp2(3.0 - e) - 1.0, x * 4.0, lessThan(x, vec3(0.25))), c.a);\n" +
         "}\n" +
         "#define xr_tfetch2D_float10(t, uv, offset) xr_float10_encode(xr_tfetch2D(t, uv, offset))\n";
+
+    /// <summary>
+    /// The composite's value as the display shows it. The title's graphics library loads the video
+    /// output's gamma ramp for a television (the display type the system reports): it takes the picture
+    /// as sRGB, decodes it and encodes it with the BT.709 curve, which has the darker low end — 25 of
+    /// 255 goes out as 11, 255 as 255. The original picture is the one behind that ramp.
+    /// </summary>
+    /// <remarks>
+    /// The title's ramp is a table of 1024 steps; the function is stated here without them. The game's
+    /// own interface goes through the same ramp in the original; Godot draws it after the composite,
+    /// without it.
+    /// </remarks>
+    public const string DisplayGlsl =
+        "vec3 xr_display_encode(vec3 light) {\n" +
+        "\treturn mix(light * 4.5, 1.099 * pow(max(light, vec3(0.018)), vec3(0.45)) - 0.099, step(vec3(0.018), light));\n" +
+        "}\n";
+
+    /// <summary>What the display shows for a composite value, both 0..1 (the CPU twin of <see cref="DisplayGlsl"/>).</summary>
+    public static float DisplayRamp(float value)
+    {
+        float light = value <= 0.04045f ? value / 12.92f : MathF.Pow((value + 0.055f) / 1.055f, 2.4f);
+        return light < 0.018f ? light * 4.5f : 1.099f * MathF.Pow(light, 0.45f) - 0.099f;
+    }
 
     /// <summary>The pixel stage with the named samplers' fetches going through <see cref="Float10Glsl"/>.</summary>
     public static string EncodeFetches(string pixel, IReadOnlyList<string> samplers)

@@ -61,6 +61,10 @@ public partial class Engine_PostFxEffect
     private const string CompositeStore =
         "vec4(xr_srgb_decode(clamp((c).rgb, 0.0, 1.0)), imageLoad(xr_target, xr_pixel).a)";
 
+    /// <summary>Fable 3's: the same behind the display's ramp (<see cref="Engine_ClassicPostFable3.DisplayGlsl"/>).</summary>
+    private const string CompositeStoreFable3 =
+        "vec4(xr_srgb_decode(clamp(xr_display_encode(xr_srgb_decode(clamp((c).rgb, 0.0, 1.0))), 0.0, 1.0)), imageLoad(xr_target, xr_pixel).a)";
+
     private Engine_ClassicPostPass? _cDownscale4;
     private Engine_ClassicPostPass? _cLuminance;
     private Engine_ClassicPostPass? _cRadial;
@@ -441,7 +445,7 @@ public partial class Engine_PostFxEffect
             // g_ActualFramebufferBrightness is P+0x41AC: the exposure the materials took.
             pass = Engine_ClassicPostPass.Build(_rd!, entry,
                 new[] { ("ps_g_ActualFramebufferBrightness", $"vec4(xr_state.v[{Engine_PostFxState.ExposureFrame}])") },
-                CompositeStore, out string error);
+                Engine_ClassicPostFable3.Active ? CompositeStoreFable3 : CompositeStore, out string error);
             _cComposite[entry] = pass;
             if (pass is null)
             {
