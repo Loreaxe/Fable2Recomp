@@ -95,15 +95,13 @@ public class ClassicWindowTests
 	}
 
 	/// <summary>
-	/// The driver's interlock path does not draw our games yet: no config can choose it, and a card that has no
-	/// other gets the scene from Godot and words that name the card.
+	/// Neither of the driver's two paths is refused by the host, and a card that has none of them gets the scene
+	/// from Godot and words that name the card.
 	/// </summary>
 	[TestCase]
-	public void ACardThatOnlyHasTheInterlockPathGetsGodotsScene()
+	public void ACardTheDriverCannotUseGetsGodotsScene()
 	{
-		string host = RepoSourceHelper.ReadRepoFile("src/host/refii_app.h");
-		int configured = host.IndexOf("rex::Result<void> OnConfigure(", System.StringComparison.Ordinal);
-		AssertThat(host.IndexOf("KeepInterlockPathOff(settings)", configured, System.StringComparison.Ordinal)).IsGreater(configured);
+		AssertThat(RepoSourceHelper.ReadRepoFile("src/runtime/src/core/locked_settings.cpp").Contains("interlock")).IsFalse();
 		string module = RepoSourceHelper.ReadRepoFile("src/host/guest_gpu.h");
 		int refused = module.IndexOf("RefiiVfsSetGuestGpuRefused(refused", System.StringComparison.Ordinal);
 		AssertThat(refused).IsGreater(0);

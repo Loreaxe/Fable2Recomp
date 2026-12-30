@@ -45,11 +45,6 @@ struct SaveFolders {
 /// once the title has its graphics driver, which owns the setting.
 [[nodiscard]] rex::Result<void> KeepReadbackOn(rex::SettingsRegistry& settings);
 
-/// The driver's pixel shader interlock path does not draw our games yet: Fable 2 stands still on its load
-/// screen until its memory runs out. A driver that would take it, because a config names it or because the
-/// graphics card has no other, gets no title, and Godot draws. Called before the driver is loaded.
-[[nodiscard]] rex::Result<void> KeepInterlockPathOff(rex::SettingsRegistry& settings);
-
 /// The title may use more memory than the 480 MB of a console. In 0.10 it had no such limit; at Bowerstone
 /// Market 16 to 23 MB were left of it, and past it the game ends. The game is still told a console's free
 /// memory, and the pages cost the player nothing until it uses them. The player's own config still decides.

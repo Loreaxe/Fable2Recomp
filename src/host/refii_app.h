@@ -563,9 +563,6 @@ protected:
         return set;
       }
     }
-    if (auto off = refii::settings::KeepInterlockPathOff(settings); !off) {
-      return off;
-    }
 #endif
 
     // The hosted guest opens no window and shows no dialog of its own.

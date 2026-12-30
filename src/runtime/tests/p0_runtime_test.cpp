@@ -2079,27 +2079,17 @@ void TestTheReadbackIsNeverOffWhileTheGameDraws() {
   }
 }
 
-/// Whatever a config or the command line says, the driver may not take the interlock path; and the host can
-/// tell a driver that is there from none.
-void TestTheInterlockPathIsNeverAllowed() {
-  using rex::SettingLayer;
+/// The host can tell a driver that is there, with or without a title, from none.
+void TestADriverIsKnownByItsSettings() {
   struct Xenos final : rex::SettingOwner {
     Xenos() : rex::SettingOwner("gpu.xenos") {}
     REX_SETTING(std::string, readback_resolve, "none", "test");
-    REX_SETTING(bool, allow_interlock_path, true, "test", rex::kInitOnly);
   };
   rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
   assert(!refii::settings::IsXenosDriverLoaded(settings));
-  // The order of a start: the host states it before the driver, whose settings it is, is loaded.
-  assert(refii::settings::KeepInterlockPathOff(settings).has_value());
   Xenos xenos;
   assert(settings.Register(xenos).has_value());
   assert(refii::settings::IsXenosDriverLoaded(settings));
-  assert(!xenos.allow_interlock_path.Get());
-  for (const SettingLayer layer : {SettingLayer::kFile, SettingLayer::kCommandLine}) {
-    (void)settings.SetText(layer, "gpu.xenos.allow_interlock_path", "true");
-    assert(!xenos.allow_interlock_path.Get());
-  }
 }
 
 /// The title gets more memory than a console has, and a player's config still decides.
@@ -2288,7 +2278,7 @@ int main() {
   TestPortsFollowTheOnlineSwitch();
   TestTheOnlineSwitchInEveryFile();
   TestTheReadbackIsNeverOffWhileTheGameDraws();
-  TestTheInterlockPathIsNeverAllowed();
+  TestADriverIsKnownByItsSettings();
   TestTheTitleGetsMoreMemory();
   TestCoopTransportWithNobody();
   TestRendererMode();
