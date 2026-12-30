@@ -90,6 +90,21 @@ public static class Engine_ClassicBlockFable3
     public static int DeclaredRows(string family, bool grass) =>
         family != Engine_ClassicTokensFable3.Repeated ? Rows : grass ? 1 : 2;
 
+    /// <summary>
+    /// g_Colour (PS c48) of an overlay cluster. The register is absolute and other families' frame
+    /// constants stand at it, so the overlay stages read this uniform in its place.
+    /// </summary>
+    public const string OverlayColour = "ps_g_OverlayColour";
+
+    private const string OverlayColourRegister = "xr_const(xr_ps_constants, 48)";
+
+    /// <summary>An overlay cluster's pixel stage reading its colour from <see cref="OverlayColour"/>; any other stage as it is.</summary>
+    internal static string AdaptOverlayStage(string pixelEntry, string pixel) =>
+        pixelEntry.StartsWith("PSHADER_" + Engine_ClassicTokensFable3.Overlay, StringComparison.Ordinal)
+            ? "uniform vec4 " + OverlayColour + " = vec4(1.0);\n" +
+              pixel.Replace(OverlayColourRegister, OverlayColour, StringComparison.Ordinal)
+            : pixel;
+
     private static void SetRows(ShaderMaterial result, StringName name, ReadOnlySpan<Vector4> rows)
     {
         var array = new Godot.Collections.Array();

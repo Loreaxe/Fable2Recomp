@@ -342,6 +342,70 @@ public static partial class HostBridge
 	public static void ClearEntityTextureLayers() => _entityTextureLayers.Clear();
 
 	/// <summary>
+	/// One overlay cluster of a Fable 3 character, a scar, a worn tattoo or a Will line: the regions
+	/// whose token hashes to <paramref name="Region"/> drawn again with these textures (the command
+	/// `sub_82C4B5B8` serialises, disc). Colour is the guest's bytes B, G, R, A in memory order.
+	/// </summary>
+	/// <param name="Part">The model hash of the one part it is for; 0 for any.</param>
+	/// <param name="Normal">0 for the flat default.</param>
+	/// <param name="Mode">0 cutout, 1 and 2 alpha blend, 3 additive.</param>
+	public readonly record struct GuestOverlayCluster(
+		uint Region, uint Id, uint Part, uint Diffuse, uint Normal, int Mode, uint Colour,
+		float GlowR, float GlowG, float GlowB);
+
+	/// <summary>As REFII_OVERLAY_CLUSTER_WORDS and REFII_OVERLAY_CLUSTERS (payload_bridge.h).</summary>
+	private const int OverlayClusterWords = 11;
+
+	private static readonly uint[] _overlayClusterWords = new uint[64 * OverlayClusterWords];
+	private static bool _overlayClustersMissing;
+
+	/// <summary>
+	/// The entity's overlay clusters in the order stated, or null when they are as they were at
+	/// <paramref name="generation"/>, which moves to the read's. Main thread.
+	/// </summary>
+	public static GuestOverlayCluster[]? GetEntityOverlayClusters(uint entity, ref uint generation)
+	{
+		if (_overlayClustersMissing || entity == 0 || TryGetAbiVersion() is null || !IsGuestUp)
+		{
+			return null;
+		}
+		try
+		{
+			uint count = RefiiHostGetEntityOverlayClusters(
+				entity, generation, _overlayClusterWords, (uint)_overlayClusterWords.Length, out uint read);
+			if (count == StatedUnchangedSentinel)
+			{
+				return null;
+			}
+			generation = read;
+			return DecodeOverlayClusters(_overlayClusterWords, count);
+		}
+		catch (EntryPointNotFoundException)
+		{
+			// A module built before the hook.
+			_overlayClustersMissing = true;
+			return null;
+		}
+	}
+
+	internal static GuestOverlayCluster[] DecodeOverlayClusters(uint[] words, uint count)
+	{
+		var clusters = new GuestOverlayCluster[Math.Min((int)count, words.Length / OverlayClusterWords)];
+		for (int i = 0; i < clusters.Length; i++)
+		{
+			ReadOnlySpan<uint> w = words.AsSpan(i * OverlayClusterWords, OverlayClusterWords);
+			clusters[i] = new GuestOverlayCluster(w[0], w[1], w[2], w[3], w[4], (int)w[5], w[6],
+				BitConverter.UInt32BitsToSingle(w[7]), BitConverter.UInt32BitsToSingle(w[8]),
+				BitConverter.UInt32BitsToSingle(w[9]));
+		}
+		return clusters;
+	}
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	private static extern uint RefiiHostGetEntityOverlayClusters(
+		uint entity, uint knownGeneration, [Out] uint[] outWords, uint wordCapacity, out uint generation);
+
+	/// <summary>
 	/// Row kind 3, Fable 3's dye (`sub_827771B0`: command +4 original, +8 "ColourMask" texture,
 	/// +12..15 colour 1, +16 strength 1, +20..23 colour 2, +24 strength 2). The hook stages it as
 	/// two rows {mask, 0, strength, tinted, colour, 0, 0}; the decoder folds them into the

@@ -1160,6 +1160,7 @@
 0x82C80340 = { name = "rex_MorphDescriptor_Ctor" }
 0x82C7FB48 = { name = "rex_TextureCommand_Serialise" }
 0x82C808B0 = { name = "rex_ColourMaskCommand_Serialise" }
+0x82C7FE30 = { name = "rex_OverlayClusterCommand_Serialise" }
 # The CRT's double-precision math, answered by the host's libm (src/payload/src/core/crt_math.cpp;
 # each matched to Fable 2's routine by entry signature and size, see that file).
 0x821EED90 = { name = "rex_pow" }

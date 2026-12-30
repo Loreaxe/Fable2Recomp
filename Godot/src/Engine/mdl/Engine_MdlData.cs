@@ -231,6 +231,16 @@ public sealed class MdlMeshBuffer
     /// </summary>
     public int SharedVertexBase { get; set; } = -1;
 
+    /// <summary>
+    /// Fable 3: where a skinned part's second UV set starts, -1 without one. The guest binds it as
+    /// vertex stream 1 for the overlay clusters alone (`sub_82CE9308`), whose stage reads it as
+    /// TEXCOORD3 and never the part's own UVs.
+    /// </summary>
+    public int OverlayUvOffset { get; set; } = -1;
+
+    /// <summary>The second UV set's bytes a vertex: 4 for two halves, 8 for two floats.</summary>
+    public int OverlayUvStride { get; set; }
+
     public List<MdlSubMesh> SubMeshes { get; } = new();
 }
 

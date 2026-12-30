@@ -1391,6 +1391,83 @@ public static class Engine_ClassicMaterial
         return glass;
     }
 
+    /// <summary>
+    /// Fable 3's overlay cluster (a scar, tattoo or Will line) over a part drawn with
+    /// <paramref name="part"/>, or null while its pair is missing or <paramref name="compiling"/>. Everything the
+    /// overlay does not state stands from the part's own draw (`sub_82CE9308` runs straight after
+    /// it): the material block, the ambient source, the frame's textures. `sub_82CFF788` binds the
+    /// rest: its diffuse and normal, the black default specular, and the blend by
+    /// <paramref name="mode"/>: 0 opaque behind an alpha test at 128, 1 and 2 SRCALPHA /
+    /// INVSRCALPHA, 3 ONE / ONE. All draw in the blended pass here, so that the body they lie on is
+    /// already down; ALPHA enters as the instance's fade (<see cref="GlassFadeDefines"/>).
+    /// </summary>
+    public static ShaderMaterial? OverlayCluster(ShaderMaterial part, Texture2D diffuse, Texture2D? normal, int mode, out bool compiling)
+    {
+        compiling = false;
+        if (!Fable3Selected(part) || !part.HasMeta(PixelTokensMeta) || !part.HasMeta(VertexTokensMeta))
+        {
+            return null;
+        }
+        const string family = Engine_ClassicTokensFable3.Overlay;
+        List<string> pixelTokens = Engine_ClassicTokensFable3.OverlayPixelTokens(
+            part.GetMeta(PixelTokensMeta).AsString().Split(' ', StringSplitOptions.RemoveEmptyEntries), mode);
+        List<string> vertexTokens = Engine_ClassicTokensFable3.OverlayVertexTokens(
+            part.GetMeta(VertexTokensMeta).AsString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        string pixel = Find("PSHADER", family, pixelTokens);
+        string vertex = Find("VSHADER", family, vertexTokens);
+        if (pixel.Length == 0 || vertex.Length == 0)
+        {
+            return null;
+        }
+        string renderMode = mode == 3
+            ? "unshaded, blend_add, depth_draw_never, cull_back"
+            : "unshaded, blend_mix, depth_draw_never, cull_back";
+        // Godot's additive blend still scales by alpha, and the opaque draw's is no blend factor.
+        string defines = mode is 1 or 2
+            ? "#define XR_ALPHA_OUT(a) ((a) * ALPHA)"
+            : "#define XR_ALPHA_OUT(a) (ALPHA)";
+        Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, renderMode, 0, defines);
+        compiling = shader is not null && !Engine_ClassicShaders.Settled(shader);
+        if (shader is null || compiling)
+        {
+            return null;
+        }
+        var result = DuplicateOwn(part);
+        result.Shader = shader;
+        result.NextPass = null;
+        result.RemoveMeta(TranslucentPassMeta);
+        result.RemoveMeta(VertexEntryMeta);
+        result.SetMeta(FamilyMeta, family);
+        result.SetMeta(PixelTokensMeta, string.Join(' ', pixelTokens));
+        result.SetMeta(VertexTokensMeta, string.Join(' ', vertexTokens));
+        result.SetMeta(RenderModeMeta, renderMode);
+        result.SetMeta(DefinesMeta, defines);
+        result.SetShaderParameter("ps_g_DiffuseTextureSampler", diffuse);
+        result.SetShaderParameter("ps_g_NormalTextureSampler", normal ?? DefaultNormal());
+        result.SetShaderParameter("ps_g_SpecularTextureSampler", DefaultSpecular());
+        result.SetShaderParameter("xr_spec_constants", mode == 0 ? 2u : 0u);
+        result.SetShaderParameter("xr_alpha_threshold", (128f + 0.5f) / 255f);
+        ApplyFable3Axes(result, pixelTokens);
+        return result;
+    }
+
+    /// <summary>Sets a parameter on a source and on the light-group variants already made from it.</summary>
+    public static void SetWithVariants(ShaderMaterial source, StringName parameter, Variant value)
+    {
+        source.SetShaderParameter(parameter, value);
+        if (!source.HasMeta(GroupVariantsMeta))
+        {
+            return;
+        }
+        foreach (Variant held in source.GetMeta(GroupVariantsMeta).AsGodotDictionary().Values)
+        {
+            if (held.Obj is ShaderMaterial variant && GodotObject.IsInstanceValid(variant))
+            {
+                variant.SetShaderParameter(parameter, value);
+            }
+        }
+    }
+
     /// <summary>Marks the head of a material whose NextPass chain is layers drawn in order (a landscape patch), each lit on its own.</summary>
     public static readonly StringName LayerChainMeta = "xenos_layer_chain";
 

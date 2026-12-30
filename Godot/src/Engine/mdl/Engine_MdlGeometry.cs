@@ -451,7 +451,8 @@ public static class Engine_MdlGeometry
             if (mb.SubMeshes.Count > 1)
             {
                 AddSubMeshSurfaces(geometry, meshes, hideRegions, mb, positions, uvs, normals,
-                    tangents, boneIds, boneWeights, strip, bufferBase, clothRecord, lazyVertices);
+                    tangents, boneIds, boneWeights, strip, bufferBase, clothRecord, lazyVertices,
+                    DecodeOverlayUvs(data, mb));
                 ArrayPool<ushort>.Shared.Return(stripWords);
                 if (rented)
                 {
@@ -818,7 +819,7 @@ public static class Engine_MdlGeometry
         IReadOnlyList<string> hideRegions, MdlMeshBuffer mb,
         float[] positions, float[] uvs, float[]? normals,
         float[]? tangents, int[]? boneIds, float[]? boneWeights, ReadOnlySpan<ushort> strip,
-        int bufferBase, int clothRecord, bool lazyVertices)
+        int bufferBase, int clothRecord, bool lazyVertices, float[]? overlayUvs)
     {
         // One of each for the whole buffer: `remap` is put back after each submesh by walking
         // `order`, the buffer's vertices the submesh reached, in the order it reached them.
@@ -937,6 +938,8 @@ public static class Engine_MdlGeometry
 
             var subPositions = new float[used * 3];
             var subUvs = new float[used * 2];
+            string region = RegionName(hideRegions, sub);
+            float[] pieceUvs = overlayUvs is not null && IsOverlayRegion(region) ? overlayUvs : uvs;
             float[]? subNormals = normals is null ? null : new float[used * 3];
             float[]? subTangents = tangents is not null ? new float[used * 4] : null;
             int[]? subBoneIds = boneIds is not null ? new int[used * 4] : null;
@@ -948,8 +951,8 @@ public static class Engine_MdlGeometry
                 subPositions[nv * 3] = positions[v * 3];
                 subPositions[(nv * 3) + 1] = positions[(v * 3) + 1];
                 subPositions[(nv * 3) + 2] = positions[(v * 3) + 2];
-                subUvs[nv * 2] = uvs[v * 2];
-                subUvs[(nv * 2) + 1] = uvs[(v * 2) + 1];
+                subUvs[nv * 2] = pieceUvs[v * 2];
+                subUvs[(nv * 2) + 1] = pieceUvs[(v * 2) + 1];
 
                 if (subNormals is not null && normals is not null)
                 {
@@ -993,7 +996,7 @@ public static class Engine_MdlGeometry
                 BoneWeights = subBoneWeights ?? Array.Empty<float>(),
                 Name = ResolveName(meshes, mb.MeshIndex, si),
                 ClothRecord = clothRecord,
-                Region = RegionName(hideRegions, sub),
+                Region = region,
                 Material = ResolveMaterial(meshes, mb.MeshIndex, sub.MaterialIndex),
                 SourceVertices = subSource,
                 SharesLod0Vertices = mb.SharesLod0Vertices,
@@ -1003,6 +1006,38 @@ public static class Engine_MdlGeometry
         ArrayPool<uint>.Shared.Return(remap);
         ArrayPool<uint>.Shared.Return(order);
         ArrayPool<uint>.Shared.Return(scratch);
+    }
+
+    /// <summary>
+    /// A Fable 3 region the ordinary draw leaves out: any whose name says "overlay", in any case
+    /// (`sub_82CA1100`). Its batches repeat the skin's triangles for the scars, tattoos and Will
+    /// lines drawn over it (Engine_OverlayClusters).
+    /// </summary>
+    public static bool IsOverlayRegion(string region) =>
+        region.Contains("overlay", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A skinned part's second UV set (<see cref="MdlMeshBuffer.OverlayUvOffset"/>), which its
+    /// overlay regions are drawn with; null without one.
+    /// </summary>
+    internal static float[]? DecodeOverlayUvs(byte[] data, MdlMeshBuffer mb)
+    {
+        int count = (int)mb.VertexCount;
+        if (mb.OverlayUvOffset < 0 || mb.OverlayUvStride is not (4 or 8) ||
+            mb.OverlayUvOffset + ((long)count * mb.OverlayUvStride) > data.Length)
+        {
+            return null;
+        }
+        var uvs = new float[count * 2];
+        int half = mb.OverlayUvStride / 2;
+        for (int i = 0; i < uvs.Length; i++)
+        {
+            ReadOnlySpan<byte> at = data.AsSpan(mb.OverlayUvOffset + (i * half), half);
+            uvs[i] = half == 2
+                ? (float)BinaryPrimitives.ReadHalfBigEndian(at)
+                : BinaryPrimitives.ReadSingleBigEndian(at);
+        }
+        return uvs;
     }
 
     private static string RegionName(IReadOnlyList<string> hideRegions, MdlSubMesh sub) =>

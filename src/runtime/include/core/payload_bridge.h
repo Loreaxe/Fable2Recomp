@@ -795,6 +795,25 @@ uint32_t refii_bridge_texture_layers_read_checked(uint32_t entity, uint32_t know
                                                   uint32_t* out, uint32_t capacity,
                                                   uint32_t kind_mask, uint32_t* out_generation,
                                                   uint64_t* out_statements);
+// - a character's OVERLAY CLUSTERS (Fable 3's scars, tattoos and Will lines): the regions of its
+//   model drawn a second time with a texture of their own. Kept apart from the texture layers and
+//   out of the dirty queue: a Will line's glow is restated every frame and must not make the host
+//   recompose the character. Eleven words each: 0 region (crc32 of its token), 1 entry id,
+//   2 part's model hash (0 any part), 3 diffuse, 4 normal (0 flat), 5 blend mode, 6 the colour's
+//   four bytes in memory order B G R A, 7..10 self-illumination colour (float bits). An entry is
+//   one (region, id); a diffuse of 0 takes it away. `begin` drops every entry for a rebuild; what
+//   is stated shows to a reader at `end`.
+#define REFII_OVERLAY_CLUSTER_WORDS 11u
+#define REFII_OVERLAY_CLUSTERS 64u
+void refii_bridge_overlay_clusters_begin(uint32_t entity);
+void refii_bridge_overlay_clusters_stated(uint32_t entity,
+                                          const uint32_t words[REFII_OVERLAY_CLUSTER_WORDS]);
+void refii_bridge_overlay_clusters_end(uint32_t entity);
+//   Count of entries written, or REFII_STATED_UNCHANGED_SENTINEL at the known generation. An
+//   entity that never stated one reads 0 entries at generation 0.
+uint32_t refii_bridge_overlay_clusters_read(uint32_t entity, uint32_t known_generation,
+                                            uint32_t* out_words, uint32_t word_capacity,
+                                            uint32_t* out_generation);
 // - guest-captured MorphParts and PartHides (P4.3: captured on guest thread inside RebuildParts):
 void refii_bridge_morph_parts_set(uint32_t entity, const uint32_t* hashes, uint32_t count,
                                   uint32_t built_count, uint64_t displaced_mask);

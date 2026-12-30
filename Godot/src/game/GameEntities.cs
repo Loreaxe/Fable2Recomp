@@ -1468,6 +1468,7 @@ public partial class GameEntities : Node3D
                 }
 
                 AttachDisplacementParts(rec, node, mesh);
+                Refii.Entities.Engine_OverlayClusters.Adopt(entity.Address, node, mesh);
                 Refii.Entities.Engine_HiddenClusters.Apply(node, entity.Address);
                 rec.DirtyMask &= ~HostBridge.AppearanceDirtyMask.PartHides;
                 if (Refii.Models.Engine_ClassicMaterial.Active)
@@ -1602,6 +1603,7 @@ public partial class GameEntities : Node3D
                     Refii.Models.Engine_ModernFur.Refresh(node);
                     Refii.Models.Engine_ClassicFur.Instance?.Refresh(node);
                     AttachDisplacementParts(rec, node, mesh);
+                    Refii.Entities.Engine_OverlayClusters.Adopt(entity.Address, node, mesh);
                     Refii.Entities.Engine_HiddenClusters.Apply(node, entity.Address);
                     rec.DirtyMask &= ~HostBridge.AppearanceDirtyMask.PartHides;
                     if (rec.HasFlag(EntityStateFlags.Unrigged))
@@ -2254,6 +2256,7 @@ public partial class GameEntities : Node3D
         CloseRow();
         ApplyNonSkeletonOracleVisibility();
         DrainPostCreateWork();
+        Refii.Entities.Engine_OverlayClusters.Pump(LightNode);
 
         long batchFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         _poseBatch.Finish();
@@ -3222,6 +3225,8 @@ public partial class GameEntities : Node3D
     private static NodePath? _interiorChildPath;
     private static NodePath InteriorChildPath => _interiorChildPath ??= new NodePath(InteriorChildName);
 
+    private static readonly System.Action<GeometryInstance3D> LightNode = LightEntity;
+
     private static void LightEntity(GeometryInstance3D node)
     {
         Refii.Lighting.Engine_LevelBakedLighting.ApplyInstanceLighting(
@@ -3232,6 +3237,11 @@ public partial class GameEntities : Node3D
         {
             Refii.Lighting.Engine_LevelBakedLighting.ApplyInstanceLighting(
                 cloth, Refii.Level.Engine_SkyEnvironmentNode.Current?.Lighting);
+        }
+        if (Refii.Entities.Engine_OverlayClusters.Of(node) is { } overlays)
+        {
+            Refii.Lighting.Engine_LevelBakedLighting.ApplyInstanceLighting(
+                overlays, Refii.Level.Engine_SkyEnvironmentNode.Current?.Lighting);
         }
 
         if (node.GetNodeOrNull<GeometryInstance3D>(InteriorChildPath) is { } interior)
@@ -3256,6 +3266,10 @@ public partial class GameEntities : Node3D
         if (Refii.Physics.Engine_ClothBody.Of(node) is { } cloth)
         {
             Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(cloth, local, sky.Lighting);
+        }
+        if (Refii.Entities.Engine_OverlayClusters.Of(geometry) is { } overlays)
+        {
+            Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(overlays, local, sky.Lighting);
         }
         if (node.GetNodeOrNull<GeometryInstance3D>(InteriorChildPath) is { } interior)
         {

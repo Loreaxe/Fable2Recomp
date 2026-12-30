@@ -30,9 +30,8 @@ namespace Refii.Models;
 ///   OVERLAYCLUSTERMATERIAL, `sub_82CE9308`, straight after a skinned part's own draw:
 ///     PS dword_83290C00[72 SP + 18 AMB + 9 MIST + LIGHTS] -> unk_83290E40[5 rec]
 ///     VS dword_83290790[32 SP + 16 FIX + 4 SKN + AMB] -> unk_83290890[5 rec]  (0x82CE9638..0x82CE96CC)
-///   KNOWN GAP: the overlays are the hero's scars, tattoos and Will lines, which the guest states
-///   with its primitive update 32 (`sub_82CA0F68`, `sub_82CF18F8`). Nothing carries that update to
-///   the host, so no draw asks for this family yet.
+///   The overlays are the scars, tattoos and Will lines the guest states with its primitive update
+///   32 (`sub_82CA0F68`, `sub_82CF18F8`); Refii.Entities.Engine_OverlayClusters draws them.
 ///
 /// THE INPUTS, as the draw states them (offsets on the draw item `a1`, its owner `a1+4`, its
 /// material): LIGHTS the light group's count `*(*(a1+0x2C)+0xC)+0x10`, 0..8; AMB the item's +0x24,
@@ -71,6 +70,7 @@ public static class Engine_ClassicTokensFable3
     public const int DoStaticSpecularLighting = 9;
     public const int DoSpecularLighting = 10;
     public const int DoFresnelLighting = 11;
+    public const int AlphaBlendDiffuse = 8;
     public const int IsColourMorphed = 12;
 
     /// <summary>|SpecularColour.rgb|^2 below this keeps SP0 (`flt_82074084`, 2^-14, compared at 0x8220DACC).</summary>
@@ -170,6 +170,40 @@ public static class Engine_ClassicTokensFable3
         "AMB" + ambient, Bit("CLF", cliff),
     };
 
+    /// <summary>
+    /// An overlay cluster's, over the tokens of the part it is drawn on: the ambient, specular and
+    /// Fresnel state is the part's own draw's, still standing (`sub_82CE9308`). The last two name no
+    /// axis of the table; they are the booleans every overlay stage reads at run time, FR the
+    /// part's g_DoFresnelLighting and ABD g_AlphaBlendDiffuse, set for blend modes 0 and 1
+    /// (`sub_82CFF788`).
+    /// </summary>
+    public static List<string> OverlayPixelTokens(IEnumerable<string> part, int mode)
+    {
+        Dictionary<string, int> axes = Axes(part);
+        int V(string axis) => axes.GetValueOrDefault(axis);
+        return new List<string>
+        {
+            "LGHTS1", "MIST0", "AMB" + V("AMB"), Bit("SP", V("SP") != 0),
+            Bit("STSP", V("STSP") != 0), Bit("FR", V("FR") != 0), Bit("ABD", mode is 0 or 1),
+        };
+    }
+
+    public static List<string> OverlayVertexTokens(IEnumerable<string> part) => new()
+    {
+        "AMB" + Axes(part).GetValueOrDefault("AMB"), "SKN0", "FIX0", Bit("SP", Axes(part).GetValueOrDefault("SP") != 0),
+    };
+
+    private static Dictionary<string, int> Axes(IEnumerable<string> tokens)
+    {
+        var axes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (string token in tokens)
+        {
+            (string axis, int value) = Split(token);
+            axes[axis] = value;
+        }
+        return axes;
+    }
+
     /// <summary>The same tokens with the light count (and, for a pixel stage, the mist) of a light group.</summary>
     public static List<string> WithLights(IEnumerable<string> tokens, int lights, bool? mist)
     {
@@ -228,6 +262,7 @@ public static class Engine_ClassicTokensFable3
                 "STSP" => PixelBoolean(DoStaticSpecularLighting),
                 "SH" => PixelBoolean(DoSHLighting),
                 "FR" => PixelBoolean(DoFresnelLighting),
+                "ABD" => PixelBoolean(AlphaBlendDiffuse),
                 "CMRPH" => PixelBoolean(IsColourMorphed),
                 "SELF" => PixelBoolean(NeedsSelfIllumination),
                 "ENV" => PixelBoolean(NeedsEnvmapping),
@@ -245,12 +280,7 @@ public static class Engine_ClassicTokensFable3
     /// </summary>
     public static string Entry(string stage, string family, IEnumerable<string> tokens)
     {
-        var axes = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (string token in tokens)
-        {
-            (string axis, int value) = Split(token);
-            axes[axis] = value;
-        }
+        Dictionary<string, int> axes = Axes(tokens);
         int V(string axis) => axes.TryGetValue(axis, out int value) ? value : 0;
         bool pixel = stage == "PSHADER";
         return family switch

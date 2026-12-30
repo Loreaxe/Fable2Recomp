@@ -268,6 +268,10 @@ public static class Engine_HiddenClusters
 		return hidden;
 	}
 
+	/// <summary>The clusters the entity's other parts cover on the part <paramref name="part"/>; null when none are stated.</summary>
+	internal static HashSet<string>? CoveredOn(uint entity, uint part) =>
+		HiddenFor(entity) is { } hidden && hidden.TryGetValue(part, out HashSet<string>? set) ? set : null;
+
 	private static bool Covered(string region, HashSet<string> set)
 	{
 		if (region.Length == 0 || set.Count == 0)
@@ -438,7 +442,7 @@ public static class Engine_HiddenClusters
 	/// The mesh's part tables, its surface regions (<see cref="Engine_MdlMesh.SurfaceRegions"/>, cached
 	/// per mesh for good) and its instance id, which never change after it is built.
 	/// </summary>
-	private sealed record PartTables(int[] SurfaceParts, uint[] PartHashes, ulong MeshId, string[] Regions);
+	private sealed record PartTables(int[] SurfaceParts, uint[] PartHashes, ulong MeshId, string[] Regions, UInt128 Overlays);
 
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, PartTables> _partTables = new();
 
@@ -485,7 +489,8 @@ public static class Engine_HiddenClusters
 					? Array.ConvertAll(mesh.GetMeta(Engine_MdlComposite.PartHashesMetaName).AsInt64Array(), v => unchecked((uint)v))
 					: Array.Empty<uint>(),
 				mesh.GetInstanceId(),
-				meshRegions);
+				meshRegions,
+				Engine_OverlayClusters.RegionMask(meshRegions));
 			_partTables.AddOrUpdate(mesh, tables);
 		}
 
@@ -507,11 +512,12 @@ public static class Engine_HiddenClusters
 			: null;
 
 		int count = 0;
-		int surfaces = hidden is null && state.IsClear ? 0 : Math.Min(mesh.GetSurfaceCount(), regions.Length);
+		int surfaces = hidden is null && state.IsClear && tables.Overlays == UInt128.Zero ? 0 : Math.Min(mesh.GetSurfaceCount(), regions.Length);
 		for (int s = 0; s < surfaces; s++)
 		{
-			bool hide = false;
-			if (hidden is not null && s < surfaceParts.Length)
+			// Fable 3's overlay regions are never part of the ordinary draw (Engine_OverlayClusters).
+			bool hide = s < 128 && (tables.Overlays >> s & UInt128.One) != UInt128.Zero;
+			if (!hide && hidden is not null && s < surfaceParts.Length)
 			{
 				int part = surfaceParts[s];
 				if (part >= 0 && part < partHashes.Length &&

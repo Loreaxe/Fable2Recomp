@@ -734,8 +734,8 @@ public static class Engine_MdlEngine47
     /// A skinned part (<c>sub_82CEC260</c>, 168-byte object): u8 narrow-extra flag, u32 LOD-0 twin,
     /// u32 material, u32, u32 index count, u32 vertex count, batches; with the vertex stream
     /// (<c>sub_82CED378</c>) vc × 20 (position, UBYTE4 indices, D3DCOLOR weights, UV) and vc × 8
-    /// (normal, tangent); then a u8 extra flag with vc × (narrow ? 4 : 8) bytes — a second UV set
-    /// no consumer reads, skipped — then ic × u16 and a u32 cloth flag. No fur block.
+    /// (normal, tangent); then a u8 extra flag with vc × (narrow ? 4 : 8) bytes — a second UV set,
+    /// which the overlay clusters alone read (<c>sub_82CE9308</c>) — then ic × u16 and a u32 cloth flag. No fur block.
     /// </summary>
     private static bool ReadSkinned(
         MdlReader r, byte[] data, bool vertexStream, BodyWriter body, MdlInfo clothTarget,
@@ -770,7 +770,14 @@ public static class Engine_MdlEngine47
         }
 
         if (!r.U8(out byte extra)) return false;
-        if (extra != 0 && !r.Skip((int)(vc * (narrow != 0 ? 4u : 8u)))) return false;
+        if (extra != 0)
+        {
+            uint stride = narrow != 0 ? 4u : 8u;
+            int at = r.Position;
+            if (!r.Skip((int)(vc * stride))) return false;
+            mb.OverlayUvOffset = body.Copy(data, at, (int)(vc * stride));
+            mb.OverlayUvStride = (int)stride;
+        }
 
         if (!ReadIndices(r, data, ic, body, mb)) return false;
         return ReadCloth(r, data, body, clothTarget, recIndex);

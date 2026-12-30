@@ -65,6 +65,24 @@
 // order) and its DyeBrightness in the brightness word. The tint command's lane order is not
 // traced, so it is not stated.
 //
+// OVERLAY CLUSTERS. Scars, worn tattoos and the Will lines are regions of the skin drawn again
+// with a texture of their own: primitive update 32, to component 6's render instance. The virtual
+// is the only sender: the scars with the rebuild (disc sub_82777E08 at disc 0x8222E5CC), the worn
+// tattoos in the loop after it (0x8222D9F0) and the Will lines through component 140 (sub_8266BAE8),
+// which restates them every frame while they glow. sub_82C7FE30(ring r3, cmd r4), reached through
+// the vtable's stub 0x82C7FE20, serialises
+//   cmd+4   entry id
+//   cmd+8   the region: crc32 of its token (Overlay_Tattoo_Back, ...)
+//   cmd+12  diffuse texture, 0 to take the entry away
+//   cmd+16  normal texture, 0 the flat default (a scar's ScarTextureBump)
+//   cmd+20  blend mode (material+156): 0 cutout, 1 and 2 alpha blend, 3 additive
+//   cmd+24  the colour's four bytes, B G R A in memory
+//   cmd+32  self-illumination colour, four floats
+//   cmd+48  the handle of the one built part it is for, -1 for any
+// The part is stated by its model hash: the record at comp20+0x38..+0x3C whose handle (+32) is the
+// command's (sub_827AD660 takes it from there). A rebuild releases the handles and sends every
+// entry again, so it begins from none.
+//
 // WHOLE, ON RETURN. Statements are staged from the rebuild (sub_827AB7E8) and published when the
 // virtual returns, so the host never composes from half of a rebuild.
 
@@ -85,11 +103,14 @@ REX_EXTERN(__imp__rex_GraphicAppearanceMorph_RebuildParts);
 REX_EXTERN(__imp__rex_MorphDescriptor_Ctor);
 REX_EXTERN(__imp__rex_TextureCommand_Serialise);
 REX_EXTERN(__imp__rex_ColourMaskCommand_Serialise);
+REX_EXTERN(__imp__rex_OverlayClusterCommand_Serialise);
 
 namespace {
 
 constexpr uint32_t kReplaceOpcode = 11u;
 constexpr uint32_t kOne = 0x3F800000u;
+constexpr uint32_t kBuiltRecordSize = 128u;
+constexpr uint32_t kAnyPart = 0xFFFFFFFFu;
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
@@ -102,6 +123,26 @@ bool PlausibleGuest(uint32_t address) { return address >= 0x10000u && address < 
 /// The entity whose draw virtual runs on this thread, and whether its rebuild has begun a stage.
 thread_local uint32_t t_entity = 0u;
 thread_local bool t_begun = false;
+/// That virtual's component 20, whose built records name the part an overlay is for.
+thread_local uint32_t t_component = 0u;
+
+/// The model hash of the built part with this handle; 0, any part, when no record holds it.
+uint32_t PartOfHandle(const uint8_t* base, uint32_t handle) {
+  if (handle == kAnyPart || !PlausibleGuest(t_component)) {
+    return 0u;
+  }
+  const uint32_t begin = LoadGuestU32(base, t_component + 0x38u);
+  const uint32_t end = LoadGuestU32(base, t_component + 0x3Cu);
+  if (!PlausibleGuest(begin) || end <= begin || (end - begin) > kBuiltRecordSize * 64u) {
+    return 0u;
+  }
+  for (uint32_t at = begin; at + kBuiltRecordSize <= end; at += kBuiltRecordSize) {
+    if (LoadGuestU32(base, at + 32u) == handle) {
+      return LoadGuestU32(base, at);
+    }
+  }
+  return 0u;
+}
 
 void Begin() {
   if (t_entity != 0u && !t_begun) {
@@ -115,7 +156,9 @@ void Begin() {
 REX_EXTERN(rex_GraphicAppearanceMorph_Draw) {
   const uint32_t outer = t_entity;
   const bool outer_begun = t_begun;
+  const uint32_t outer_component = t_component;
   const uint32_t self = ctx.r3.u32;
+  t_component = self >= 12u ? self - 12u : 0u;
   t_entity = self >= 12u && PlausibleGuest(self - 8u) ? LoadGuestU32(base, self - 8u) : 0u;
   t_begun = false;
   __imp__rex_GraphicAppearanceMorph_Draw(ctx, base);
@@ -124,14 +167,17 @@ REX_EXTERN(rex_GraphicAppearanceMorph_Draw) {
     refii_bridge_morph_touch(t_entity);
     refii::fable3::walk::MarkPartitionEntityDirty(t_entity);
   }
+  refii_bridge_overlay_clusters_end(t_entity);
   t_entity = outer;
   t_begun = outer_begun;
+  t_component = outer_component;
 }
 
 REX_EXTERN(rex_GraphicAppearanceMorph_RebuildParts) {
   const uint32_t morph_arg = ctx.r3.u32;
   if (t_entity != 0u) {
     refii_bridge_morph_touch(t_entity);
+    refii_bridge_overlay_clusters_begin(t_entity);
   }
   Begin();
   __imp__rex_GraphicAppearanceMorph_RebuildParts(ctx, base);
@@ -208,4 +254,25 @@ REX_EXTERN(rex_ColourMaskCommand_Serialise) {
     }
   }
   __imp__rex_ColourMaskCommand_Serialise(ctx, base);
+}
+
+REX_EXTERN(rex_OverlayClusterCommand_Serialise) {
+  const uint32_t command = ctx.r4.u32;
+  if (t_entity != 0u && PlausibleGuest(command)) {
+    const uint32_t words[REFII_OVERLAY_CLUSTER_WORDS] = {
+        LoadGuestU32(base, command + 8u),
+        LoadGuestU32(base, command + 4u),
+        PartOfHandle(base, LoadGuestU32(base, command + 48u)),
+        LoadGuestU32(base, command + 12u),
+        LoadGuestU32(base, command + 16u),
+        LoadGuestU32(base, command + 20u),
+        LoadGuestU32(base, command + 24u),
+        LoadGuestU32(base, command + 32u),
+        LoadGuestU32(base, command + 36u),
+        LoadGuestU32(base, command + 40u),
+        LoadGuestU32(base, command + 44u),
+    };
+    refii_bridge_overlay_clusters_stated(t_entity, words);
+  }
+  __imp__rex_OverlayClusterCommand_Serialise(ctx, base);
 }

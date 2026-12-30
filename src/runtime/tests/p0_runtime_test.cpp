@@ -881,6 +881,39 @@ void TestUnifiedAppearancePartHidesAndGenFastSkip() {
               tl_buf[0] == 0xCAFEBABEu,
           "TextureLayers generation fast-skip avoids memcpy");
 
+  // Overlay clusters: published at `end`, restated in place, removed by a zero texture, dropped
+  // by a rebuild, and never in the dirty queue.
+  uint32_t overlay[REFII_OVERLAY_CLUSTER_WORDS] = {0x11u, 7u, 0u, 0xD1FFu, 0u, 2u, 0xFFFFFFFFu, 0u, 0u, 0u, 0u};
+  uint32_t ov_buf[4u * REFII_OVERLAY_CLUSTER_WORDS]{};
+  uint32_t ov_gen = 0u;
+  refii_bridge_overlay_clusters_stated(entity, overlay);
+  Require(refii_bridge_overlay_clusters_read(entity, REFII_STATED_UNCHANGED_SENTINEL, ov_buf, 44u, &ov_gen) == 0u,
+          "an overlay stated mid-draw is not read before its end");
+  overlay[1] = 8u;
+  refii_bridge_overlay_clusters_stated(entity, overlay);
+  refii_bridge_overlay_clusters_end(entity);
+  Require(refii_bridge_overlay_clusters_read(entity, 0u, ov_buf, 44u, &ov_gen) == 2u && ov_gen != 0u &&
+              ov_buf[1] == 7u && ov_buf[REFII_OVERLAY_CLUSTER_WORDS + 1u] == 8u,
+          "overlay clusters read back in the order stated");
+  refii_bridge_overlay_clusters_end(entity);
+  Require(refii_bridge_overlay_clusters_read(entity, ov_gen, ov_buf, 44u, &ov_gen) == REFII_STATED_UNCHANGED_SENTINEL,
+          "an unchanged statement keeps the overlay generation");
+  overlay[7] = 0x3F800000u;
+  refii_bridge_overlay_clusters_stated(entity, overlay);
+  refii_bridge_overlay_clusters_end(entity);
+  Require(refii_bridge_overlay_clusters_read(entity, ov_gen, ov_buf, 44u, &ov_gen) == 2u &&
+              ov_buf[REFII_OVERLAY_CLUSTER_WORDS + 7u] == 0x3F800000u,
+          "a glow restates its own entry");
+  overlay[3] = 0u;
+  refii_bridge_overlay_clusters_stated(entity, overlay);
+  refii_bridge_overlay_clusters_end(entity);
+  Require(refii_bridge_overlay_clusters_read(entity, ov_gen, ov_buf, 44u, &ov_gen) == 1u && ov_buf[1] == 7u,
+          "a zero texture removes the overlay entry");
+  refii_bridge_overlay_clusters_begin(entity);
+  refii_bridge_overlay_clusters_end(entity);
+  Require(refii_bridge_overlay_clusters_read(entity, ov_gen, ov_buf, 44u, &ov_gen) == 0u,
+          "a rebuild that states no overlay leaves none");
+
   refii_bridge_morph_touch(entity);
   refii_bridge_appearance_mark_dirty(entity, REFII_APPEARANCE_DIRTY_WORN_DYES);
   RefiiAppearanceDirtyEvent dirty[8]{};

@@ -178,6 +178,16 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityTextureLayers(uint32_t entity,
         entity, known_generation, out_words, word_capacity, kShellKinds, out_generation, out_statements);
 }
 
+/// Fable 3's overlay clusters (scars, tattoos, Will lines), REFII_OVERLAY_CLUSTER_WORDS a row.
+REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityOverlayClusters(uint32_t entity,
+                                                                 uint32_t known_generation,
+                                                                 uint32_t* out_words,
+                                                                 uint32_t word_capacity,
+                                                                 uint32_t* out_generation) {
+    return refii_bridge_overlay_clusters_read(entity, known_generation, out_words, word_capacity,
+                                              out_generation);
+}
+
 /// Unified P4.3 guest-captured MorphParts + comp 7 eye hashes + displaced mask.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityMorphParts(uint32_t entity, uint32_t known_generation,
                                                            uint32_t* out_hashes,

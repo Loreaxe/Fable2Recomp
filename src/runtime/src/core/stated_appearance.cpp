@@ -1,6 +1,7 @@
 // refii — shared appearance stated cache (core/payload_bridge.h):
 //   - per-part morph targets (PartMorphs)
 //   - per-original-texture layer composites / overlays / swaps / colour masks (TextureLayers)
+//   - per-region overlay clusters: Fable 3's scars, tattoos and Will lines (OverlayClusters)
 //   - guest-captured built parts & eye models (MorphParts)
 //   - guest-captured body-cluster cover sets from rebuilt std::set<LHString> RB-trees (PartHides)
 //   - coalesced dirty-appearance event queue (RefiiHostDrainAppearanceDirty)
@@ -9,6 +10,8 @@
 // while RB-trees and staging buffers are live, and hostcore exports read with generation
 // fast-skip (REFII_STATED_UNCHANGED_SENTINEL before any memcpy/formatting).
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -275,6 +278,21 @@ void Commit(uint32_t* out_committed_entity) {
     *out_committed_entity = t_staging.entity;
   }
 }
+
+// --- Overlay clusters: per entity, the regions drawn again with a texture of their own. ------
+
+using OverlayWords = std::array<uint32_t, REFII_OVERLAY_CLUSTER_WORDS>;
+
+struct EntityOverlays {
+  std::vector<OverlayWords> stated;     // the guest thread's, in the order first stated
+  std::vector<OverlayWords> published;  // what a reader sees
+  uint32_t generation = 0u;
+};
+
+std::mutex g_overlay_lock;
+std::unordered_map<uint32_t, EntityOverlays> g_overlays;
+// One counter for every entity, so a forgotten entity's address never repeats a generation.
+uint32_t g_overlay_generation = 0u;
 
 // --- MorphParts & PartHides: guest-captured inside RebuildParts ---------------------------
 
@@ -559,6 +577,76 @@ uint32_t refii_bridge_texture_layers_read(uint32_t entity, uint32_t* out, uint32
       entity, REFII_STATED_UNCHANGED_SENTINEL, out, capacity, kind_mask, out_generation, out_statements);
 }
 
+void refii_bridge_overlay_clusters_begin(uint32_t entity) {
+  std::lock_guard<std::mutex> guard(g_overlay_lock);
+  if (auto it = g_overlays.find(entity); it != g_overlays.end()) {
+    it->second.stated.clear();
+  }
+}
+
+void refii_bridge_overlay_clusters_stated(uint32_t entity,
+                                          const uint32_t words[REFII_OVERLAY_CLUSTER_WORDS]) {
+  if (entity == 0u || words == nullptr) {
+    return;
+  }
+  OverlayWords entry;
+  std::copy_n(words, REFII_OVERLAY_CLUSTER_WORDS, entry.begin());
+  const auto same = [&entry](const OverlayWords& held) {
+    return held[0] == entry[0] && held[1] == entry[1];
+  };
+  std::lock_guard<std::mutex> guard(g_overlay_lock);
+  auto it = g_overlays.find(entity);
+  if (entry[3] == 0u) {
+    if (it != g_overlays.end()) {
+      std::vector<OverlayWords>& stated = it->second.stated;
+      stated.erase(std::remove_if(stated.begin(), stated.end(), same), stated.end());
+    }
+    return;
+  }
+  std::vector<OverlayWords>& stated =
+      (it != g_overlays.end() ? it->second : g_overlays[entity]).stated;
+  if (auto held = std::find_if(stated.begin(), stated.end(), same); held != stated.end()) {
+    *held = entry;
+  } else if (stated.size() < REFII_OVERLAY_CLUSTERS) {
+    stated.push_back(entry);
+  }
+}
+
+void refii_bridge_overlay_clusters_end(uint32_t entity) {
+  std::lock_guard<std::mutex> guard(g_overlay_lock);
+  auto it = g_overlays.find(entity);
+  if (it != g_overlays.end() && it->second.stated != it->second.published) {
+    it->second.published = it->second.stated;
+    it->second.generation = BumpNonZeroGen(g_overlay_generation);
+  }
+}
+
+uint32_t refii_bridge_overlay_clusters_read(uint32_t entity, uint32_t known_generation,
+                                            uint32_t* out_words, uint32_t word_capacity,
+                                            uint32_t* out_generation) {
+  std::lock_guard<std::mutex> guard(g_overlay_lock);
+  const auto it = g_overlays.find(entity);
+  const uint32_t generation = it != g_overlays.end() ? it->second.generation : 0u;
+  if (out_generation != nullptr) {
+    *out_generation = generation;
+  }
+  if (generation == known_generation) {
+    return REFII_STATED_UNCHANGED_SENTINEL;
+  }
+  if (generation == 0u || out_words == nullptr) {
+    return 0u;
+  }
+  uint32_t count = 0u;
+  for (const OverlayWords& entry : it->second.published) {
+    if ((count + 1u) * REFII_OVERLAY_CLUSTER_WORDS > word_capacity) {
+      break;
+    }
+    std::copy(entry.begin(), entry.end(), out_words + count * REFII_OVERLAY_CLUSTER_WORDS);
+    ++count;
+  }
+  return count;
+}
+
 void refii_bridge_morph_parts_set(uint32_t entity, const uint32_t* hashes, uint32_t count,
                                   uint32_t built_count, uint64_t displaced_mask) {
   if (entity == 0u) {
@@ -838,6 +926,10 @@ void refii_bridge_appearance_forget(uint32_t entity) {
     }
   }
   {
+    std::lock_guard<std::mutex> guard(g_overlay_lock);
+    g_overlays.erase(entity);
+  }
+  {
     std::lock_guard<std::mutex> guard(g_built_lock);
     g_morph_parts.erase(entity);
     g_part_hides.erase(entity);
@@ -878,6 +970,10 @@ void refii_bridge_appearance_clear_all(void) {
         BumpNonZeroGen(records[i].generation);
       }
     }
+  }
+  {
+    std::lock_guard<std::mutex> guard(g_overlay_lock);
+    g_overlays.clear();
   }
   {
     std::lock_guard<std::mutex> guard(g_built_lock);

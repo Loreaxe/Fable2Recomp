@@ -509,6 +509,28 @@ void vertex() {
 #endif
 }
 
+#ifdef FABLE_OVERLAY_CLUSTER
+// FABLE 3'S SCARS, TATTOOS AND WILL LINES (Engine_OverlayClusters): the title's overlay stage ends
+// `colour = texture^2 * g_Colour`, lit as the skin is, plus coverage * g_SelfIllumColour. The
+// coverage is the texture's alpha, or its red squared for blend modes 0 and 1 (g_AlphaBlendDiffuse).
+// The square root of the colour comes in, because the texture is squared further down.
+uniform vec3 overlay_colour_root = vec3(1.0);
+uniform vec3 overlay_glow = vec3(0.0);
+uniform bool overlay_red_coverage = false;
+// 0 blended by the coverage, 1 cut out at 128, 2 added whole.
+uniform int overlay_blend = 0;
+
+float overlay_coverage(vec4 texel) {
+    return overlay_red_coverage ? texel.r * texel.r : texel.a;
+}
+
+vec4 fable_overlay_cluster(vec4 texel) {
+    float coverage = overlay_coverage(texel);
+    float alpha = overlay_blend == 0 ? coverage : (overlay_blend == 1 ? step(128.5 / 255.0, coverage) : 1.0);
+    return vec4(texel.rgb * overlay_colour_root, alpha);
+}
+#endif
+
 void fragment() {
     // D3D12 / Intel Arc DXIL warning (godot#118719 / #120857 / PR #122994):
     // NEVER emit `discard;` in Forward+ PASS_MODE_COLOR (`!MODE_RENDER_DEPTH`), and NEVER wrap
@@ -615,6 +637,9 @@ void fragment() {
 #endif
 
     vec4 alb = textureGrad(albedo_tex, uv, base_uv_dx, base_uv_dy);
+#ifdef FABLE_OVERLAY_CLUSTER
+    alb = fable_overlay_cluster(alb);
+#endif
     // FABLE_SOLID: no discard either — the second thing that refuses the shared shadow material.
     // A culled material has an albedo without alpha, so its scissor is never on (see vertex()).
 #if !defined(FABLE_SOLID) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE)
@@ -984,6 +1009,11 @@ void fragment() {
             EMISSION += fable_legacy_emissive_hdr(selfIllum * selfIllum, fable_emission_boost) * self_illum_scale;
         }
     }
+
+#ifdef FABLE_OVERLAY_CLUSTER
+    EMISSION += fable_legacy_emissive_hdr(overlay_glow * overlay_coverage(textureGrad(albedo_tex, uv, base_uv_dx, base_uv_dy)),
+            fable_emission_boost);
+#endif
 
 #ifdef FABLE_GLASS_ENABLED
     if (is_glass) {
