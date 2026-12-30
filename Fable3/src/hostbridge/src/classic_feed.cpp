@@ -671,7 +671,8 @@ uint32_t Fable3GetClassicSceneLights(float* out, uint32_t capacity) {
 /// records are the sim's, n of 48 bytes, as the quad writer sub_831AA340 took them to build the
 /// frame's vertices, stated by classic_particle_hooks.cpp for the object R's id was posted to;
 /// [2] count is that n. A group whose writer wrote nothing is left out, as the guest's draw skips
-/// it (R+432 == -1, sub_82C88688). [7] owner, [51..53] the lit ambient and [54] probes are 0.
+/// it (R+432 == -1, sub_82C88688). [55..58] the user colour and alpha R+384, [59] one more than the
+/// internal scattering R+400 (0 = neither stated), [60] whether it asks for haze, R+404. [7] owner, [51..53] the lit ambient and [54] probes are 0.
 /// out[0] = groups, out[1] = floats used; returns the floats used, 0 when none.
 uint32_t Fable3GetClassicParticles(float* out, uint32_t capacity) {
     constexpr uint32_t kHeader = 340u;
@@ -733,6 +734,9 @@ uint32_t Fable3GetClassicParticles(float* out, uint32_t capacity) {
             h[44] = static_cast<float>(GuestByteAt(base, material + 53u));
             h[45] = static_cast<float>(GuestByteAt(base, material + 56u));
             Floats(base, data + 32u, h + 46, 4u);
+            Floats(base, r + 384u, h + 55, 4u);
+            h[59] = 1.0f + Float(base, r + 400u);
+            h[60] = static_cast<float>(GuestByteAt(base, r + 404u));
             const uint32_t keys_begin = Word(base, material + 8u);
             const uint32_t keys_end = Word(base, material + 12u);
             uint32_t keys = Plausible(keys_begin) && keys_end >= keys_begin ? (keys_end - keys_begin) / 40u : 0u;
@@ -768,7 +772,8 @@ uint32_t Fable3GetClassicParticles(float* out, uint32_t capacity) {
 /// buffer, the sim ring unrolled with its end points, under Fable 2's guard (n >= 2, n <= c <=
 /// 4096), stated by classic_particle_hooks.cpp for the object R's id was posted to; a trail whose
 /// writer wrote nothing is left out, as the guest's draw skips it. [6] closed is 0 (the writer
-/// made its own end points). [38] owner, [51..53] and [54] are 0. out[0] = groups, out[1] =
+/// made its own end points). [39..41] and [49] the user colour and alpha R+384, [11] one more than
+/// the internal scattering R+400 (0 = neither stated). [38] owner, [51..53] and [54] are 0. out[0] = groups, out[1] =
 /// floats used; returns the floats used, 0 when none.
 uint32_t Fable3GetClassicTrails(float* out, uint32_t capacity) {
     constexpr uint32_t kHeader = 288u;
@@ -835,6 +840,9 @@ uint32_t Fable3GetClassicTrails(float* out, uint32_t capacity) {
                 h[33] = static_cast<float>(GuestByteAt(base, m + 0x38u));
             }
             Floats(base, d + 48u, h + 34, 4u);
+            Floats(base, r + 384u, h + 39, 3u);
+            h[49] = Float(base, r + 396u);
+            h[11] = 1.0f + Float(base, r + 400u);
             const uint32_t blend = m + (kind == 2u ? 0x24u : 0x18u);
             h[42] = static_cast<float>(Word(base, blend));
             h[43] = static_cast<float>(Word(base, blend + 4u));

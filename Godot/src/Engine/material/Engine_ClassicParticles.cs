@@ -144,17 +144,17 @@ public partial class Engine_ClassicParticles : Node
     /// depth (Engine_ClassicDisplacement), no soft-particle or lighting constants.
     /// </summary>
     /// <summary>
-    /// The camera axes (VS c114 up, c115 right) replaced by the group's fixed axes when its
-    /// material states them; the translated particle stages read those registers through
-    /// XR_VS_CONST.
+    /// The camera axes (the title's own registers for up and right) replaced by the group's fixed
+    /// axes when its material states them; the translated particle stages read those registers
+    /// through XR_VS_CONST.
     /// </summary>
-    private static readonly string FixedAxesDefines =
+    private static string FixedAxesDefines =>
         ViewDefines + "\n" +
         "uniform bool xr_fixed_axes = false;\n" +
         "uniform vec4 xr_fixed_up = vec4(0.0, 0.0, 1.0, 0.0);\n" +
         "uniform vec4 xr_fixed_right = vec4(1.0, 0.0, 0.0, 0.0);\n" +
-        "#define XR_VS_CONST(reg_index, reg_value) (xr_fixed_axes && (reg_index) == 114 ? xr_fixed_up : " +
-        "(xr_fixed_axes && (reg_index) == 115 ? xr_fixed_right : (reg_value)))";
+        "#define XR_VS_CONST(reg_index, reg_value) (xr_fixed_axes && (reg_index) == " + Engine_ClassicRegisters.Vs.CameraUpVector +
+        " ? xr_fixed_up : (xr_fixed_axes && (reg_index) == " + Engine_ClassicRegisters.Vs.CameraRightVector + " ? xr_fixed_right : (reg_value)))";
 
     private const string DisplacementDefines =
         "global uniform sampler2D " + Engine_ClassicDisplacement.SceneDepthName + ";\n" +
@@ -825,7 +825,7 @@ public partial class Engine_ClassicParticles : Node
 
         if (changed || liveChanged || fadeModeChanged)
         {
-            int staticHash = HashRange(at + 12, 9) ^ (HashRange(at + 38, 16) * 3) ^ (HashRange(at + 64, 270) * 7) ^
+            int staticHash = HashRange(at + 12, 9) ^ (HashRange(at + 38, 16) * 3) ^ (HashRange(at + 55, 5) * 5) ^ (HashRange(at + 64, 270) * 7) ^
                 (int)group.TextureSignature ^ (int)(group.TextureSignature >> 32) ^ (disableDistanceFade ? 0x5BD1E995 : 0);
             if (staticHash != group.StaticHash || liveChanged || fadeModeChanged)
             {
@@ -892,6 +892,8 @@ public partial class Engine_ClassicParticles : Node
                 bool uvScalesMoved = group.UvScales.Take(_uvScales) | liveChanged;
                 foreach (ShaderMaterial m in _chain)
                 {
+                    Engine_ClassicEffectsFable3.Send(m,
+                        new Vector4(_buffer[at + 55], _buffer[at + 56], _buffer[at + 57], _buffer[at + 58]), _buffer[at + 59], (int)_buffer[at + 39]);
                     m.SetShaderParameter(FixedAxesName, fixedAxes);
                     m.SetShaderParameter(FixedUpName, new Vector4(up.X, up.Y, up.Z, 0f));
                     m.SetShaderParameter(FixedRightName, new Vector4(right.X, right.Y, right.Z, 0f));

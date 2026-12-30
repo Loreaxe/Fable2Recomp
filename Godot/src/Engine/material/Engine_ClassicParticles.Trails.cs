@@ -471,6 +471,9 @@ public partial class Engine_ClassicParticles
             {
                 m.SetShaderParameter(TrailSelfIllumName, trail.SelfIllum.Value);
             }
+            Engine_ClassicEffectsFable3.Send(m,
+                new Vector4(_trailBuffer[at + 39], _trailBuffer[at + 40], _trailBuffer[at + 41], _trailBuffer[at + 49]),
+                _trailBuffer[at + 11], (int)_trailBuffer[at + 42]);
             m.SetShaderParameter(TrailParticleTrailPropertiesName,
                 new Vector4(_trailBuffer[at + 8], _trailBuffer[at + 9], _trailBuffer[at + 10], 0f));
 

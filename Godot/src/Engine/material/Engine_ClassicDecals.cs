@@ -184,6 +184,7 @@ public partial class Engine_ClassicDecals : Node
         // g_DecalAlpha = min(life x 0.5, 1): the life is FLT_MAX, so 1.
         material.SetShaderParameter("vs_g_DecalAlpha", new Vector4(1f, 0f, 0f, 0f));
         Vector3 at = ToGodot(decal.Position);
+        Engine_ClassicEffectsFable3.SendDecalLight(material, at);
         var node = new MeshInstance3D
         {
             Name = $"Decal{index}",
@@ -285,6 +286,7 @@ public partial class Engine_ClassicDecals : Node
         Vector3 ambient = Engine_ClassicFeed.GlobalAmbient;
         float fade = distance < 44.8f ? 1f : 1f - (distance - 44.8f) / 19.2f;
         m.SetShaderParameter("ps_g_GlobalAmbientAndDistanceAlpha", new Vector4(ambient.X, ambient.Y, ambient.Z, fade));
+        Engine_ClassicEffectsFable3.SendDecalFade(m, fade);
         m.SetShaderParameter("xr_use_guest_position", true);
         slot.Node!.GlobalPosition = ToGodot(decal.Position);
     }
