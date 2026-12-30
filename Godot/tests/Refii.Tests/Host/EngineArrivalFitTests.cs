@@ -228,6 +228,66 @@ public class EngineArrivalFitTests
 		AssertThat(line.FittingArrivals).IsTrue();
 	}
 
+	/// <summary>
+	/// The hero turns around on the spot: 34 to 47 degrees a tick, more than half a turn within the
+	/// five statements the line is fitted through. The body turns that way in every frame and never
+	/// jumps, at every picture rate and in both directions.
+	/// </summary>
+	[TestCase(30, 1f)]
+	[TestCase(30, -1f)]
+	[TestCase(60, 1f)]
+	[TestCase(60, -1f)]
+	[TestCase(144, 1f)]
+	[TestCase(144, -1f)]
+	public void ATurnOfMoreThanHalfACircleIsDrawnTheWayItIsStated(int framesPerSecond, float side)
+	{
+		float[] degrees = { 0f, 47f, 94f, 141f, 187f, 225f };
+		var line = new Engine_TickTimeline();
+		line.Reset(0.0, Transform3D.Identity);
+		float turned = 0f, back = 0f, largest = 0f;
+		Fitting(() =>
+		{
+			Quaternion last = Quaternion.Identity;
+			int stated = 0;
+			for (int frame = 1; frame <= framesPerSecond; frame++)
+			{
+				int tick = Math.Min((frame * 15 / framesPerSecond) + 1, 15);
+				if (tick != stated)
+				{
+					stated = tick;
+					float angle = Mathf.DegToRad(degrees[Math.Min(tick, degrees.Length - 1)]) * side;
+					line.Observe(tick, new Transform3D(new Basis(Vector3.Up, angle), Vector3.Zero));
+				}
+
+				ulong now = 70_000_000UL + ((ulong)frame * 1_000_000UL / (ulong)framesPerSecond);
+				Quaternion drawn = line.Advance(now, double.NaN).Basis.GetRotationQuaternion();
+				Vector3 step = Engine_ArrivalFit.Log(last.Inverse() * drawn);
+				float along = Mathf.RadToDeg(step.Y) * side;
+				turned += along;
+				back = Math.Min(back, along);
+				largest = Math.Max(largest, Math.Abs(along));
+				last = drawn;
+			}
+
+			return 0;
+		});
+
+		AssertThat(Math.Abs(turned - 225f) < 2f).OverrideFailureMessage($"turned {turned:0.0} of 225 degrees").IsTrue();
+		AssertThat(largest < 47f * 15f / framesPerSecond * 1.6f)
+			.OverrideFailureMessage($"turned {largest:0.0} degrees in one frame").IsTrue();
+		AssertThat(back > -400f / framesPerSecond).OverrideFailureMessage($"turned back {-back:0.0} degrees in one frame").IsTrue();
+	}
+
+	[TestCase]
+	public void ARotationIsContinuedFromItsNeighbour()
+	{
+		Vector3 up = Vector3.Up;
+		AssertThat(Engine_ArrivalFit.Continue(up * -3.0f, up * 2.5f).DistanceTo(up * (Mathf.Tau - 3.0f))).IsLess(1e-4f);
+		AssertThat(Engine_ArrivalFit.Continue(up * 1.0f, up * 0.4f)).IsEqual(up * 1.0f);
+		AssertThat(Engine_ArrivalFit.Continue(up * -1.0f, Vector3.Zero)).IsEqual(up * -1.0f);
+		AssertThat(Engine_ArrivalFit.Continue(Vector3.Zero, up * 6.2f).DistanceTo(up * Mathf.Tau)).IsLess(1e-4f);
+	}
+
 	private static string Source(string relative, [CallerFilePath] string source = "") =>
 		Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, relative));
 }

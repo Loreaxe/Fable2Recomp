@@ -456,7 +456,8 @@ public sealed class Engine_ArrivalFit
 	/// (the frame less <see cref="DelayUsec"/>, held <see cref="CoastUsec"/> past the newest
 	/// arrival), and its slope — none once held. Offsets are taken from the newest statement, so a
 	/// ring of one is that statement exactly. The rotation is fitted as rotation vectors in the
-	/// newest's frame.
+	/// newest's frame, each continued from the statement after it (<see cref="Continue"/>): a body
+	/// that turns around on the spot can state more than half a turn within one ring.
 	/// </summary>
 	private void Line(ulong nowUsec, out Vector3 target, out Quaternion turn, out float scalarTarget,
 		out Vector3 velocity, out Vector3 spin, out float scalarRate)
@@ -466,12 +467,14 @@ public sealed class Engine_ArrivalFit
 		double meanT = 0.0;
 		Vector3 meanP = Vector3.Zero, meanR = Vector3.Zero;
 		double meanS = 0.0;
+		System.Span<Vector3> turns = stackalloc Vector3[RingSize];
 		for (int back = 0; back < _count; back++)
 		{
 			ref Arrival a = ref Back(back);
 			meanT += ((double)a.Usec - newest.Usec) * 1e-6;
 			meanP += a.Origin - newest.Origin;
-			meanR += Log(inverse * a.Rotation);
+			turns[back] = Continue(Log(inverse * a.Rotation), back > 0 ? turns[back - 1] : Vector3.Zero);
+			meanR += turns[back];
 			meanS += a.Scalar - newest.Scalar;
 		}
 
@@ -489,7 +492,7 @@ public sealed class Engine_ArrivalFit
 			double dt = (((double)a.Usec - newest.Usec) * 1e-6) - meanT;
 			variance += dt * dt;
 			slopeP += (a.Origin - newest.Origin - meanP) * (float)dt;
-			slopeR += (Log(inverse * a.Rotation) - meanR) * (float)dt;
+			slopeR += (turns[back] - meanR) * (float)dt;
 			slopeS += (a.Scalar - newest.Scalar - meanS) * dt;
 		}
 
@@ -572,6 +575,20 @@ public sealed class Engine_ArrivalFit
 		}
 
 		return v * (2f * Mathf.Atan2(s, q.W) / s);
+	}
+
+	/// <summary>
+	/// The same rotation as <paramref name="r"/>, written with the whole turns that bring it nearest
+	/// to <paramref name="near"/>. The short way round changes sides at half a turn: a statement just
+	/// past it counted as a turn the other way, the line sloped backwards, and the drawn body turned
+	/// the wrong way for a few frames and then snapped by up to 96 degrees.
+	/// </summary>
+	internal static Vector3 Continue(Vector3 r, Vector3 near)
+	{
+		float angle = r.Length();
+		Vector3 axis = angle > 1e-6f ? r / angle : near.Normalized();
+		float turns = Mathf.Round((near.Dot(axis) - angle) / Mathf.Tau);
+		return turns == 0f ? r : r + (axis * (turns * Mathf.Tau));
 	}
 
 	/// <summary>A rotation vector as a unit quaternion.</summary>
