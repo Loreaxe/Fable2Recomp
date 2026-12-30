@@ -135,6 +135,17 @@ public sealed partial class Engine_UiSpellAssignSet
 	/// </summary>
 	private string _gateReport = string.Empty;
 
+	/// <summary>The game was left, and <see cref="Follow"/> with it: no wheel is up, and the drawn one goes.</summary>
+	public void Leave()
+	{
+		_spells = default;
+		_wheelWasUp = false;
+		if (_wheel is not null && GodotObject.IsInstanceValid(_wheel))
+		{
+			_wheel.Visible = false;
+		}
+	}
+
 	public void Follow(bool revealed)
 	{
 		if (Host is null || !revealed)

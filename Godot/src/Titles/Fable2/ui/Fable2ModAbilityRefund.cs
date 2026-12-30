@@ -50,6 +50,6 @@ public static class Fable2ModAbilityRefund
 		{
 			Engine_UiModAbilities.Refund(ability, reader);
 			Engine_UiHostBoxes.Tell(result);
-		});
+		}, null, Engine_UiAbilitySource.QuestionKey + "refund");
 	}
 }

@@ -239,9 +239,15 @@ public static class Engine_UiPropertySource
 				HostBridge.PostFrontEndAction($"Property:repair:{player}:{uidText}");
 			},
 			null,
-			"property:repair:" + uidText);
+			PropertyQuestionKey + "repair:" + uidText);
 		return true;
 	}
+
+	/// <summary>What the keys of the repair questions start with (Engine_UiHostBoxes).</summary>
+	internal const string PropertyQuestionKey = "property:";
+
+	/// <summary>What the keys of the partnership questions start with.</summary>
+	internal const string PartnerQuestionKey = "partner:";
 
 	/// <summary>The row name of Repair All, for its page.</summary>
 	private const string RepairAllRow = "Property:all";
@@ -286,7 +292,7 @@ public static class Engine_UiPropertySource
 				HostBridge.PostFrontEndAction($"Property:repairall:{player}");
 			},
 			null,
-			"property:repairall");
+			PropertyQuestionKey + "repairall");
 	}
 
 	/// <summary>
@@ -311,12 +317,12 @@ public static class Engine_UiPropertySource
 				}
 
 				Engine_UiHostBoxes.Ask(Say("REFII_F2_PROPERTY_PROPOSE_ASK"),
-					() => AskPartner?.Invoke(ProposalKind), null, "partner:propose");
+					() => AskPartner?.Invoke(ProposalKind), null, PartnerQuestionKey + "propose");
 				break;
 			case "business":
 				Engine_UiHostBoxes.Ask(
 					Say("REFII_F2_PROPERTY_BUSINESS_ASK"),
-					() => AskPartner?.Invoke(BusinessKind), null, "partner:business");
+					() => AskPartner?.Invoke(BusinessKind), null, PartnerQuestionKey + "business");
 				break;
 			case "divorce":
 			case "end":
@@ -333,7 +339,7 @@ public static class Engine_UiPropertySource
 						}
 					},
 					null,
-					"partner:" + verb);
+					PartnerQuestionKey + verb);
 				break;
 		}
 	}

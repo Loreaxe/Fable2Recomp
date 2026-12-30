@@ -339,9 +339,12 @@ public static class Engine_UiAbilitySource
 		}
 
 		Engine_UiHostBoxes.Ask(Text("GUI_SCREEN_ABILITIES_DISCARD_CONFIRM"), () =>
-			Engine_UiSource.Current.PostPlayerLever("Ability", $"unlearn:{type}"));
+			Engine_UiSource.Current.PostPlayerLever("Ability", $"unlearn:{type}"), null, QuestionKey + "unlearn");
 		return true;
 	}
+
+	/// <summary>What the keys of the abilities book's questions start with (Engine_UiHostBoxes).</summary>
+	internal const string QuestionKey = "ability:";
 
 	/// <summary>
 	/// A will's name as the abilities book shows its first level, by spell type 0..7 (0 Lightning ..

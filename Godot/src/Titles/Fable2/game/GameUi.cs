@@ -310,6 +310,14 @@ public partial class GameUi : Node, IGameTitleUi
 			_worldIconsTwo.Clear();
 		}
 
+		// The pause book's banner and the spells wheel are the host's own clones: their drives run in
+		// game only, so whatever stood when the game went would stand over the title.
+		_pauseTreeUp = false;
+		DrivePauseBanner(null);
+		_spells.Leave();
+		Fable2Input.SpellsMenuPlayer = 0;
+		LeaveCoopBoxes();
+
 		_boxes.Clear();
 		LeaveGuiNativeModels();
 		_menuModel.Reset();
@@ -1283,7 +1291,9 @@ public partial class GameUi : Node, IGameTitleUi
 
 	/// <summary>
 	/// Keeps the owned banner standing and its title current — the cycler's single live text
-	/// is the current screen's NAME ("Paused", "Abilities", …), as the guest tells it.
+	/// is the current screen's NAME ("Paused", "Player 2 Paused", "Abilities", …), as the guest tells it.
+	/// Driven by the pause menu's frame, which runs in game only: whoever takes the pause tree down
+	/// calls it with no pause, or the banner stays up over the title.
 	/// </summary>
 	private void DrivePauseBanner(Engine_UiModel.PauseState? pause)
 	{
@@ -9970,6 +9980,7 @@ public partial class GameUi : Node, IGameTitleUi
 		if (drawn.Name == PausePresentation)
 		{
 			_pauseTreeUp = false;
+			DrivePauseBanner(null);
 			if (_pauseView is not null)
 			{
 				_pauseView.Visible = false;

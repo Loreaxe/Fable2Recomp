@@ -123,7 +123,44 @@ public partial class GameUi
 		DriveNotices(inGame);
 	}
 
-	private static string JoinAskKey(string userId) => "joinask:" + userId;
+	private const string JoinAskKeyPrefix = "joinask:";
+
+	private const string GamerCardKeyPrefix = "gamercard:";
+
+	private static string JoinAskKey(string userId) => JoinAskKeyPrefix + userId;
+
+	/// <summary>
+	/// The keys of the questions that are about the game being played: the partner's consent, an ask to
+	/// join it, an orb's gamer card, the host's mods, property, partnership and unlearning. Not among
+	/// them: a mod's own boxes, the save gate's page and the console's system boxes.
+	/// </summary>
+	internal static readonly string[] GameQuestionKeys =
+	{
+		ConsentKeyPrefix, JoinAskKeyPrefix, GamerCardKeyPrefix, ModSyncBoxKey,
+		Engine_UiPropertySource.PropertyQuestionKey, Engine_UiPropertySource.PartnerQuestionKey,
+		Engine_UiAbilitySource.QuestionKey,
+	};
+
+	/// <summary>
+	/// The game was left (a quit, the partner gone, the link lost): its questions and notices go with it.
+	/// Left up, a question moves to the front end's dialog, which takes the pad from the title until it is
+	/// answered. An ask to join stays listed on the Multiplayer page, and the mods question is asked again
+	/// while its session stands.
+	/// </summary>
+	private void LeaveCoopBoxes()
+	{
+		DropConsents(leftGame: true);
+		if (_crimeRelay is not null)
+		{
+			_crimeRelay = null;
+			HostBridge.ScreenOnPeer = 0u;
+		}
+
+		Engine_UiHostBoxes.WithdrawStartingWith(GameQuestionKeys);
+		TakeDownModSyncNotice();
+		_joinAsked = string.Empty;
+		_coopNotices.Tick(0.0, string.Empty, inGame: false);
+	}
 
 	private string _partnerName = string.Empty;
 	private ulong _partnerNameAtMs;
@@ -249,7 +286,7 @@ public partial class GameUi
 						OpenAchievementsOf(listOf, name, player);
 					}
 				},
-				view, null, "gamercard:" + peer);
+				view, null, GamerCardKeyPrefix + peer);
 			return;
 		}
 
@@ -282,7 +319,7 @@ public partial class GameUi
 					}
 				},
 				Engine_UiGamerCard.Accept(offer) ?? string.Empty, Refii.Text.Engine_OwnWords.Say("REFII_BACK"), view,
-				"gamercard:" + peer);
+				GamerCardKeyPrefix + peer);
 			return;
 		}
 
@@ -293,7 +330,7 @@ public partial class GameUi
 					Act();
 				}
 			},
-			Engine_UiGamerCard.Accept(offer), null, "gamercard:" + peer);
+			Engine_UiGamerCard.Accept(offer), null, GamerCardKeyPrefix + peer);
 	}
 
 	/// <summary>The in-world question's answer, through the same store the page answers with.</summary>

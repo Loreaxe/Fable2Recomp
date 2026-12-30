@@ -149,6 +149,11 @@ public partial class GameUi
 		DriveCoopCrime(delta);
 		Engine_UiPropertySource.AskPartner ??= AskPartnerConsent;
 		Engine_UiPropertySource.Told ??= _coopNotices.Tell;
+		if (_consentAsks.Count != 0 && !CoopSession.LocalCoop && !CoopSession.PeerStanding)
+		{
+			DropConsents(leftGame: false);
+		}
+
 		if (Refii.Core.Engine_GuestFrame.Changed)
 		{
 			while (Fable2Bridge.ConsentTake() is { } taken)
@@ -282,7 +287,36 @@ public partial class GameUi
 		GD.Print($"[coop-consent] question {ask.Ticket} answered {(yes ? "yes" : "no")}");
 	}
 
-	private static string ConsentKey(uint ticket) => "consent:" + ticket.ToString(CultureInfo.InvariantCulture);
+	private const string ConsentKeyPrefix = "consent:";
+
+	/// <summary>
+	/// What an unfinished question comes to once there is no partner to answer it: null for nothing to
+	/// say (the peer's own question, or a partnership with nobody), else the answer its script gets. In
+	/// play that is the rule a question asked without a partner has, nobody objects; an answer already
+	/// given stands, and a game that was left goes on with nothing.
+	/// </summary>
+	internal static bool? ConsentWithoutPartner(bool fromPeer, bool partnership, int answer, bool leftGame) =>
+		fromPeer || partnership ? null : answer >= 0 ? answer == 1 : !leftGame;
+
+	/// <summary>The partner is gone or the game was left: every question between the two players goes.</summary>
+	private void DropConsents(bool leftGame)
+	{
+		_consentOwner = 0;
+		foreach (ConsentAsk ask in _consentAsks)
+		{
+			Engine_UiHostBoxes.Withdraw(ConsentKey(ask.Ticket));
+			if (ConsentWithoutPartner(ask.FromPeer, ask.OnAnswer is not null, ask.Answer, leftGame) is { } yes)
+			{
+				Fable2Bridge.ConsentGive(ask.Ticket, yes);
+			}
+
+			GD.Print($"[coop-consent] question {ask.Ticket} dropped, {(leftGame ? "the game was left" : "the partner is gone")}");
+		}
+
+		_consentAsks.Clear();
+	}
+
+	private static string ConsentKey(uint ticket) => ConsentKeyPrefix + ticket.ToString(CultureInfo.InvariantCulture);
 
 	/// <summary>
 	/// A consent message from the peer: its script's question for this machine's player, or this

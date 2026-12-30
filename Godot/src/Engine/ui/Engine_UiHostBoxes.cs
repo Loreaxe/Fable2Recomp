@@ -204,6 +204,22 @@ public static class Engine_UiHostBoxes
 		Next();
 	}
 
+	/// <summary>
+	/// Closes every question, up or waiting, whose key starts with one of <paramref name="prefixes"/>,
+	/// without running an answer: what they asked about is gone. The others keep their turn.
+	/// </summary>
+	public static void WithdrawStartingWith(params string[] prefixes)
+	{
+		bool Matches(string key) => System.Array.Exists(prefixes,
+			prefix => prefix.Length != 0 && key.StartsWith(prefix, StringComparison.Ordinal));
+
+		_questions.RemoveAll(q => Matches(q.Key));
+		if (Question is not null && Matches(_key))
+		{
+			Withdraw(_key);
+		}
+	}
+
 	/// <summary>The next queued question, when none is up.</summary>
 	private static void Next()
 	{
