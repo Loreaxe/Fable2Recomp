@@ -236,7 +236,7 @@ function(refii_define_guest_address_check)
             list(APPEND _refii_address_inputs ${_refii_found})
         endforeach()
     endforeach()
-    list(FILTER _refii_address_inputs EXCLUDE REGEX "/thirdparty/")
+    list(FILTER _refii_address_inputs EXCLUDE REGEX "/thirdparty/|/assetbrowser-sdk/")
     set(_refii_address_stamp "${CMAKE_BINARY_DIR}/guest_addresses_checked")
     add_custom_command(
         OUTPUT "${_refii_address_stamp}"

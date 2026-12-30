@@ -17,8 +17,10 @@ import sys
 
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent)
 
-# Third-party code, code without guest memory, and tests that lay out their own memory.
-SKIPPED = re.compile(r"/thirdparty/|/tests/|^/Fable2/src/lua/|^/src/(?:xmadecode|shader|extractor)/")
+# Third-party code (the asset browser's submodule too), code without guest memory, and tests that lay
+# out their own memory.
+SKIPPED = re.compile(
+    r"/thirdparty/|/tests/|^/Fable2/src/lua/|^/src/(?:xmadecode|shader|extractor|assetbrowser/assetbrowser-sdk)/")
 
 # Files that refuse every address from 0xE0000000 up before the addition, and that plain tests
 # compile without the SDK.
