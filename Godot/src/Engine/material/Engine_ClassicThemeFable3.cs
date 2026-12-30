@@ -6,7 +6,8 @@ namespace Refii.Models;
 
 /// <summary>
 /// Fable 3's own theme block, for the parameters <see cref="Engine_ClassicTheme"/> has no Fable 2
-/// slot for: the water's waves, extinction and glitter, and the dust. Read once a frame.
+/// slot for: the water's waves, extinction and glitter, the dust, and the Fresnel
+/// materials' fade. Read once a frame.
 /// </summary>
 /// <remarks>
 /// The block is packed, one parameter behind the other, at the scene's +16; the parameters are
@@ -22,7 +23,7 @@ public static class Engine_ClassicThemeFable3
         WaterFresnelPower = 776, WaterPerturbation = 780, WaterReflection = 784, WaterDepthFadeStart = 788,
         WaterDepthFadeEnd = 792, WaterGlitterScatter = 796, WaterGlitterStrength = 800, WaterGlitterShininess = 804,
         DustAlpha = 832, DustBrightness = 836, DustMultiply = 840, DustWindSpeed = 844, DustWindDirection = 848,
-        DustColour = 880;
+        DustColour = 880, FresnelScale = 896, FresnelFalloffStart = 900, FresnelFalloffEnd = 904;
 
     private const int BlockWords = 229;
     private const int Pairs = 8;
@@ -38,6 +39,7 @@ public static class Engine_ClassicThemeFable3
         (WaterDepthFadeEnd, 4f), (WaterGlitterScatter, 0.1f), (WaterGlitterStrength, 0.1f), (WaterGlitterShininess, 128f),
         (DustAlpha, 0f), (DustBrightness, 1f), (DustMultiply, 0f), (DustWindSpeed, 30f), (DustWindDirection, 1f),
         (DustColour, 0.98f), (DustColour + 4, 0.84f), (DustColour + 8, 0.42f), (DustColour + 12, 1f),
+        (FresnelScale, 1f), (FresnelFalloffStart, 100f), (FresnelFalloffEnd, 100f),
     };
 
     private static readonly float[] _values = Default();

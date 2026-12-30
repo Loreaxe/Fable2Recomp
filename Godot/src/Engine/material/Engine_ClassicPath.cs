@@ -234,6 +234,7 @@ public static class Engine_ClassicPath
             Engine_ClassicConstants.Publish();
             Engine_ClassicVertexBakes.Flush();
             Engine_ClassicPrtRows.Flush();
+            Engine_ClassicOwnerRows.Flush();
         }
     }
 

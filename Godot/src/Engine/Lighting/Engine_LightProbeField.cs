@@ -8,6 +8,12 @@ public struct ProbeSample
     public Vector4 R;
     public Vector4 G;
     public Vector4 B;
+
+    /// <summary>
+    /// Fable 3's whole order-3 sample, <see cref="LightProbeField.ShCoefficients"/> colours in the
+    /// file's order; null where no cell holds the point, and in Fable 2.
+    /// </summary>
+    public Vector3[]? Harmonics;
 }
 
 public sealed class LightProbeField
@@ -309,14 +315,15 @@ public sealed class LightProbeField
         var g = Vector4.Zero;
         var b = Vector4.Zero;
         float summed = 0f;
-        AccumulateProbe(containing, p, ref r, ref g, ref b, ref summed);
+        var harmonics = new Vector3[ShCoefficients];
+        AccumulateProbe(containing, p, ref r, ref g, ref b, ref summed, harmonics);
         if (containing < CellLinks.Length)
         {
             foreach (int neighbour in CellLinks[containing])
             {
                 if (neighbour >= 0 && neighbour != containing)
                 {
-                    AccumulateProbe(neighbour, p, ref r, ref g, ref b, ref summed);
+                    AccumulateProbe(neighbour, p, ref r, ref g, ref b, ref summed, harmonics);
                 }
             }
         }
@@ -330,14 +337,19 @@ public sealed class LightProbeField
         sample.R = r * inv;
         sample.G = g * inv;
         sample.B = b * inv;
+        for (int c = 0; c < harmonics.Length; c++)
+        {
+            harmonics[c] *= inv;
+        }
+        sample.Harmonics = harmonics;
         return sample;
     }
 
-    /// <summary>One probe's L0/L1 at the guest's inverse-square-distance weight (sub_821C22B0).</summary>
-    private void AccumulateProbe(int probe, Vector3 p, ref Vector4 r, ref Vector4 g, ref Vector4 b, ref float summed)
+    /// <summary>One probe's sample at the guest's inverse-square-distance weight (sub_821C22B0).</summary>
+    private void AccumulateProbe(int probe, Vector3 p, ref Vector4 r, ref Vector4 g, ref Vector4 b, ref float summed, Vector3[] harmonics)
     {
         int first = probe * ShCoefficients;
-        if (probe < 0 || probe >= ProbePositions.Length || first + 3 >= ProbeCoefficients.Length)
+        if (probe < 0 || probe >= ProbePositions.Length || first + ShCoefficients > ProbeCoefficients.Length)
         {
             return;
         }
@@ -351,6 +363,10 @@ public sealed class LightProbeField
         r += new Vector4(c0.X, c1.X, c2.X, c3.X) * w;
         g += new Vector4(c0.Y, c1.Y, c2.Y, c3.Y) * w;
         b += new Vector4(c0.Z, c1.Z, c2.Z, c3.Z) * w;
+        for (int c = 0; c < harmonics.Length; c++)
+        {
+            harmonics[c] += ProbeCoefficients[first + c] * w;
+        }
         summed += w;
     }
 

@@ -118,6 +118,28 @@ public class Fable3ProbeSetTests
     }
 
     [TestCase]
+    public void Sample_BlendsAllNineCoefficientsAsTheyStand()
+    {
+        Engine_LightProbeField.TryParseProbeSet(TwoCellSet(), out LightProbeField field, out _);
+        // Probe 0's coefficient c is (c, 1, 0), probe 1's (10 c, 0, 2).
+        for (int c = 0; c < LightProbeField.ShCoefficients; c++)
+        {
+            field.ProbeCoefficients[c] = new Vector3(c, 1f, 0f);
+            field.ProbeCoefficients[LightProbeField.ShCoefficients + c] = new Vector3(10f * c, 0f, 2f);
+        }
+        ProbeSample blended = field.Sample(new Vector3(0.75f, 0.5f, 0.5f));
+        AssertThat(blended.Harmonics!.Length).IsEqual(LightProbeField.ShCoefficients);
+        for (int c = 0; c < LightProbeField.ShCoefficients; c++)
+        {
+            AssertThat(blended.Harmonics[c].X).IsEqualApprox(1.9f * c, 1e-3f);
+            AssertThat(blended.Harmonics[c].Y).IsEqualApprox(0.9f, 1e-4f);
+            AssertThat(blended.Harmonics[c].Z).IsEqualApprox(0.2f, 1e-4f);
+        }
+        // Nothing outside the cells: the owner keeps what it had.
+        AssertThat(field.Sample(new Vector3(0.5f, 1.5f, 0.5f)).Harmonics is null).IsTrue();
+    }
+
+    [TestCase]
     public void Sample_TakesTheProbeAloneWhereTheCellLinksToNothing()
     {
         Engine_LightProbeField.TryParseProbeSet(TwoCellSet(), out LightProbeField field, out _);

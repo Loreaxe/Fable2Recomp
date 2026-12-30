@@ -513,6 +513,17 @@ public static class Engine_ClassicMaterial
             "REPEATEDMATERIAL" when !fable3 => RepeatedBakeDefines,
             _ => string.Empty,
         };
+        var ownerReads = Engine_ClassicOwnersFable3.Reads.None;
+        if (fable3 && standard)
+        {
+            byte lighting = info?.GlobalLightingMode ?? 0;
+            ownerReads = Engine_ClassicOwnersFable3.For(lighting,
+                Engine_ClassicTokensFable3.AmbientFor(lighting, false), material.FresnelClass);
+            if (ownerReads != Engine_ClassicOwnersFable3.Reads.None)
+            {
+                defines = Engine_ClassicOwnerRows.Define;
+            }
+        }
         Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, renderMode, 0, defines);
         if (shader is null)
         {
@@ -526,6 +537,10 @@ public static class Engine_ClassicMaterial
             result.SetMeta(DefinesMeta, defines);
         }
         result.SetMeta(ClassicMeta, true);
+        if (ownerReads != Engine_ClassicOwnersFable3.Reads.None)
+        {
+            result.SetMeta(Engine_ClassicOwnersFable3.ReadsMeta, (int)ownerReads);
+        }
         result.SetMeta(PixelTokensMeta, string.Join(' ', pixelTokens));
         result.SetMeta(VertexTokensMeta, string.Join(' ', vertexTokens));
         result.SetMeta(RenderModeMeta, renderMode);
@@ -849,6 +864,10 @@ public static class Engine_ClassicMaterial
 
     /// <summary>Set when an ambient variant waited for its shader to settle; the caller clears it before asking.</summary>
     public static bool AmbientPending;
+
+    /// <summary>A pass's defines over a material whose stages read their owner's row (Engine_ClassicOwnerRows).</summary>
+    private static string WithOwnerRow(string defines, ShaderMaterial over) =>
+        over.HasMeta(Engine_ClassicOwnersFable3.ReadsMeta) ? defines + "\n" + Engine_ClassicOwnerRows.Define : defines;
 
     private static ShaderMaterial? BuildWithAmbient(ShaderMaterial classic, int ambient, Texture2D? lightmap, bool wait = false,
         int bakeSurface = -1, string extraDefine = "", Texture2D? intensity = null)
@@ -1366,7 +1385,8 @@ public static class Engine_ClassicMaterial
             return null;
         }
         const string mode = "unshaded, blend_premul_alpha, depth_draw_never, cull_back";
-        Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, mode, 0, GlassFadeDefines);
+        string defines = WithOwnerRow(GlassFadeDefines, opaque);
+        Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, mode, 0, defines);
         if (shader is null)
         {
             return null;
@@ -1378,7 +1398,7 @@ public static class Engine_ClassicMaterial
         glass.SetMeta(PixelTokensMeta, string.Join(' ', tokens));
         glass.SetMeta(RenderModeMeta, mode);
         // Its ambient and light-group variants compose from these.
-        glass.SetMeta(DefinesMeta, GlassFadeDefines);
+        glass.SetMeta(DefinesMeta, defines);
         glass.SetShaderParameter("xr_spec_constants", 0u);
         if (Fable3Selected(opaque))
         {
@@ -1426,6 +1446,7 @@ public static class Engine_ClassicMaterial
         string defines = mode is 1 or 2
             ? "#define XR_ALPHA_OUT(a) ((a) * ALPHA)"
             : "#define XR_ALPHA_OUT(a) (ALPHA)";
+        defines = WithOwnerRow(defines, part);
         Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, renderMode, 0, defines);
         compiling = shader is not null && !Engine_ClassicShaders.Settled(shader);
         if (shader is null || compiling)

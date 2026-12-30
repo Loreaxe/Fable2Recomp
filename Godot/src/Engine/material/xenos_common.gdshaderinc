@@ -181,6 +181,27 @@ vec4 xr_prt(int index) {
 }
 #endif
 
+// A Fable 3 placement's own constants (Engine_ClassicOwnerRows), on the slot Fable 2's transfer row
+// has above: 64 rows across and 16 down a layer, ten texels each. A negative row is a batch's, one
+// behind the other by copy; row 0 is nobody's and reads as zeros.
+#ifdef XR_OWNER_ROW_FETCH
+global uniform sampler2DArray xr_owner_constants;
+instance uniform int xr_owner_row : instance_index(14) = 0;
+vec4 xr_owner(int index, int copy) {
+	int row = xr_owner_row < 0 ? copy - xr_owner_row : xr_owner_row;
+	return row == 0 ? vec4(0.0)
+		: texelFetch(xr_owner_constants, ivec3((row & 63) * 10 + index, (row >> 6) & 15, row >> 10), 0);
+}
+
+// The theme's part of a Fresnel material's strength (Engine_ClassicFresnelFable3): the sphere is
+// the model's, falloff the frame's (end, 1 / range, scale).
+const int XR_VS_HOST_FRESNEL = 201;
+float xr_fresnel_weight(vec4 sphere, mat4 world, vec3 eye, vec3 falloff) {
+	float metres = distance((world * vec4(sphere.xyz, 1.0)).xyz, eye) - sphere.w * length(world[0].xyz);
+	return clamp((falloff.x - metres) * falloff.y, 0.0, 1.0) * falloff.z;
+}
+#endif
+
 // A vertex stage's register read the composition may replace (the particle family's fixed axes).
 #ifndef XR_VS_CONST
 #define XR_VS_CONST(reg_index, reg_value) (reg_value)

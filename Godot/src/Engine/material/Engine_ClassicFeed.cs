@@ -159,6 +159,11 @@ public static class Engine_ClassicFeed
 
         Engine_ClassicTheme.Pump();
         Engine_ClassicThemeFable3.Pump();
+        if (Engine_ClassicTokensFable3.Active)
+        {
+            (float end, float inverseRange, float scale) = Engine_ClassicFresnelFable3.Current();
+            Vs(Engine_ClassicFresnelFable3.Register, end, inverseRange, scale, 0f);
+        }
 
         // The title's cloud layers: viewer and the main light (the sun twin's +208 colour and
         // +304 direction, as the rig's last directional light carries them).

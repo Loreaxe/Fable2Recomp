@@ -397,6 +397,10 @@ xr_prt_constants={
 "type": "sampler2D",
 "value": ""
 }
+xr_owner_constants={
+"type": "sampler2DArray",
+"value": ""
+}
 dynamic_surface_weather={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

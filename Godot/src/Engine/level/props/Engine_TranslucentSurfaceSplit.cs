@@ -48,6 +48,7 @@ public static class Engine_TranslucentSurfaceSplit
     private static readonly StringName[] LightingMetaKeys =
     [
         Engine_LevelBakedLighting.ProbeMetaName,
+        Engine_LevelBakedLighting.HarmonicsMetaName,
         Engine_LevelBakedLighting.BakeModeMetaName,
         Engine_LevelBakedLighting.BakeKeyMeta,
         Engine_LevelBakedLighting.ObjectLightmapLevelMeta,

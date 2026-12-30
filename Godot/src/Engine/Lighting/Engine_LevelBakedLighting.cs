@@ -185,6 +185,7 @@ public static class Engine_LevelBakedLighting
 		public Vector3 SampledAt;
 		public bool HasProbe;
 		public bool HasSampledAt;
+		public Vector3[]? Harmonics;
 	}
 
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, RuntimeProbeCache> RuntimeProbes = new();
@@ -215,6 +216,7 @@ public static class Engine_LevelBakedLighting
 					cache.G = sample.G;
 					cache.B = sample.B;
 					cache.HasProbe = true;
+					cache.Harmonics = sample.Harmonics;
 				}
 				else
 				{
@@ -328,6 +330,69 @@ public static class Engine_LevelBakedLighting
 		};
 		node.SetMeta(ProbeMetaName, probe);
 		GC.KeepAlive(probe);
+		if (sample.Harmonics is { } harmonics)
+		{
+			node.SetMeta(HarmonicsMetaName, harmonics);
+		}
+	}
+
+	/// <summary>
+	/// The metadata of Fable 3's whole samples, <see cref="LightProbeField.ShCoefficients"/> colours
+	/// each: one for a node, one per copy for a batch. The classic renderer reads them.
+	/// </summary>
+	public static StringName HarmonicsMetaName => _harmonicsMetaName ??= "probe_harmonics";
+
+	private static StringName? _harmonicsMetaName;
+
+	/// <summary>
+	/// Stores a batch's samples, one per copy at its own place: the title draws every probe-lit
+	/// placement on its own. A copy no cell holds has zeros. Nothing is stored without a sample.
+	/// </summary>
+	public static void StoreBatchHarmonics(Node node, IReadOnlyList<Transform3D> copies, LightProbeField? probes)
+	{
+		if (probes is not { HasCells: true })
+		{
+			return;
+		}
+		const int each = LightProbeField.ShCoefficients;
+		var all = new Vector3[copies.Count * each];
+		bool any = false;
+		for (int i = 0; i < copies.Count; i++)
+		{
+			Vector3 at = copies[i].Origin;
+			if (probes.Sample(new Vector3(at.X, at.Z, at.Y)).Harmonics is { } one)
+			{
+				one.CopyTo(all, i * each);
+				any = true;
+			}
+		}
+		if (any)
+		{
+			node.SetMeta(HarmonicsMetaName, all);
+		}
+	}
+
+	/// <summary>
+	/// Fable 3's samples of a node, a moving one's latest first; null when it has none. A cloth is
+	/// lit by its owner's.
+	/// </summary>
+	internal static Vector3[]? HarmonicsOf(Node node)
+	{
+		if (RuntimeProbes.TryGetValue(node, out RuntimeProbeCache? cache) && cache.HasSampledAt)
+		{
+			return cache.Harmonics;
+		}
+		if (node is Refii.Physics.Engine_ClothBody && !node.HasMeta(HarmonicsMetaName) && node.GetParent() is { } owner)
+		{
+			return HarmonicsOf(owner);
+		}
+		if (!node.HasMeta(HarmonicsMetaName))
+		{
+			return null;
+		}
+		using Variant stored = node.GetMeta(HarmonicsMetaName);
+		return stored.VariantType == Variant.Type.PackedVector3Array &&
+			stored.AsVector3Array() is { Length: >= LightProbeField.ShCoefficients } samples ? samples : null;
 	}
 
 	/// <summary>
@@ -392,11 +457,31 @@ public static class Engine_LevelBakedLighting
 			CopyOrClearMeta(batched, proxy, BakeModeMetaName);
 			CopyOrClearMeta(batched, proxy, InstanceBakedAoMetaName);
 		}
+		CopySlotHarmonics(batched, slot, proxy);
 
 		if (!Refii.Core.Engine_AppRoot.IsTestHost && proxy.Mesh is not null)
 		{
 			LightingFrame? frame = Refii.Level.Engine_SkyEnvironmentNode.Current?.Lighting;
 			ApplyInstanceLighting(proxy, frame, staticProp: true);
+		}
+	}
+
+	/// <summary>A batch slot's own sample, or the batch's one, onto the node standing in for that copy.</summary>
+	private static void CopySlotHarmonics(MultiMeshInstance3D batched, int slot, MeshInstance3D proxy)
+	{
+		const int each = LightProbeField.ShCoefficients;
+		if (HarmonicsOf(batched) is not { } all)
+		{
+			if (proxy.HasMeta(HarmonicsMetaName))
+			{
+				proxy.RemoveMeta(HarmonicsMetaName);
+			}
+			return;
+		}
+		int at = all.Length == each ? 0 : slot * each;
+		if (at >= 0 && at + each <= all.Length)
+		{
+			proxy.SetMeta(HarmonicsMetaName, all.AsSpan(at, each).ToArray());
 		}
 	}
 

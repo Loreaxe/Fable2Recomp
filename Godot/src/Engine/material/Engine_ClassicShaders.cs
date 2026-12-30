@@ -423,6 +423,12 @@ public static class Engine_ClassicShaders
             vertex = System.Text.RegularExpressions.Regex.Replace(vertex, @"\bvs_g_PRTConstants\[([^\]]*)\]", "xr_prt($1)");
         }
 
+        // XR_OWNER_ROW_FETCH: what a Fable 3 stage reads of the placement it draws.
+        if (defines.Contains(Engine_ClassicOwnerRows.Define, StringComparison.Ordinal))
+        {
+            Engine_ClassicOwnerRows.Adapt(ref vertex, ref pixel);
+        }
+
         // XR_VERTEX_BAKE_FETCH: the AMB1 stage's bake stream (COLOR) comes from the placement's
         // block of the shared bake texture instead (Engine_ClassicVertexBakes).
         if (defines.Contains("XR_VERTEX_BAKE_FETCH", StringComparison.Ordinal))

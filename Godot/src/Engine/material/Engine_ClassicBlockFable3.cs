@@ -23,9 +23,8 @@ namespace Refii.Models;
 /// for the Fresnel class). The names and offsets are the class maps `sub_82CBB370` and
 /// `sub_82CBBFB0`.
 ///
-/// KNOWN GAP: `sub_8220CC60` scales the Fresnel strength by the theme's Fresnel Material Scale and
-/// by the owner's distance (theme +896..+904); a material here is shared by its owners, so the
-/// strength is the stated one. The theme's defaults leave it unchanged up to 100 m.
+/// The Fresnel strength is the stated one here; the theme's scale and the owner's distance are
+/// applied in the shader (Engine_ClassicFresnelFable3).
 /// </remarks>
 public static class Engine_ClassicBlockFable3
 {

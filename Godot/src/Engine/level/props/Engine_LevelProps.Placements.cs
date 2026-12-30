@@ -1184,6 +1184,11 @@ public static partial class Engine_LevelProps
                         node, bounds.GetCenter(), probes);
                 }
 
+                if (classicBakedSingles && fable3Title && !block.Foliage && block.ModelClass == PropModelClass.Static)
+                {
+                    Refii.Lighting.Engine_LevelBakedLighting.StoreBatchHarmonics(node, batchedTransforms, probes);
+                }
+
                 if (role == PropRole.Main)
                 {
                     stats.BatchedInstances += spatialBatch.Count;

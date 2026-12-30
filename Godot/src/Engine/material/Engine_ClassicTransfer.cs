@@ -54,6 +54,12 @@ public static class Engine_ClassicTransfer
         ApplyTreeAmbient(geometry);
         ApplyRepeatedConstants(geometry);
         ApplyRepeatedBake(geometry);
+        if (Engine_ClassicMaterial.Active && Engine_ClassicTokensFable3.Active)
+        {
+            // Fable 3 has no radiance transfer: its AMB2 stages take the placement's harmonics whole.
+            Engine_ClassicOwnersFable3.Apply(geometry);
+            return;
+        }
         if (!Engine_ClassicMaterial.Active || geometry is not MeshInstance3D node || node.Mesh is not { } mesh)
         {
             return;
