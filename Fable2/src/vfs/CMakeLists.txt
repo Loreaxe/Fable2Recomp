@@ -170,6 +170,7 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_receive_items.cpp
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_shared.cpp
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_shop.cpp
+    ${REFII_VFS_ROOT}/src/hooks/coop_join_failed.cpp
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_small_screens.cpp
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_support.cpp
     ${REFII_VFS_ROOT}/src/hooks/gui_screen_stub_world_map.cpp
