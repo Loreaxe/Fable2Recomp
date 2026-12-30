@@ -1860,8 +1860,7 @@ public partial class GameEntities : Node3D
                     if (rec.EntityLayers != layers || created)
                     {
                         rec.EntityLayers = layers;
-                        node.Layers = layers;
-                        Refii.Physics.Engine_ClothBody.FollowLayers(node);
+                        Refii.Lighting.Engine_LightZones.StateEntityLayers(node, layers);
                         Refii.Entities.Engine_ShadowProxy.Sync(node);
                     }
 

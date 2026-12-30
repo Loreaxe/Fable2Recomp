@@ -739,7 +739,23 @@ public static class Engine_LightZones
         }
     }
 
-    /// <summary>The ambient scale and the indoor flag of a static draw.</summary>
+    /// <summary>
+    /// Puts a character or a loose prop in <paramref name="layers"/>, its cloth with it, and states
+    /// the ambient and the indoor flag that go with them. The shaders choose between a building's
+    /// baked lamps and the street's by that flag, and a body standing still is not lit again.
+    /// </summary>
+    public static void StateEntityLayers(GeometryInstance3D node, uint layers)
+    {
+        node.Layers = layers;
+        StateAmbient(node);
+        Refii.Physics.Engine_ClothBody.FollowLayers(node);
+        if (Refii.Physics.Engine_ClothBody.Of(node) is { } cloth)
+        {
+            StateAmbient(cloth);
+        }
+    }
+
+    /// <summary>The ambient scale and the indoor flag of a draw, from its layers.</summary>
     private static void StateAmbient(GeometryInstance3D node)
     {
         Refii.Core.Engine_InstanceParams.Set(node, Engine_LevelBakedLighting.Param_ambient_scale,

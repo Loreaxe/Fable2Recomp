@@ -66,7 +66,7 @@ public partial class GameEntities
                                1u | Refii.Lighting.Engine_LevelLights.EntityCasterLayerMask))
                         : cleanedLayers;
                     childRec.EntityLayers = updatedLayers;
-                    node.Layers = updatedLayers;
+                    Refii.Lighting.Engine_LightZones.StateEntityLayers(node, updatedLayers);
                     syncProxy = true;
                 }
             }
@@ -642,7 +642,7 @@ public partial class GameEntities
 
         if (intNode.Layers != intLayers)
         {
-            intNode.Layers = intLayers;
+            Refii.Lighting.Engine_LightZones.StateEntityLayers(intNode, intLayers);
             Refii.Entities.Engine_ShadowProxy.Sync(intNode);
         }
 

@@ -136,6 +136,35 @@ public class LightZonesAndPlacementsTests
     }
 
     [TestCase]
+    [RequireGodotRuntime]
+    public void EntityLayers_CarryTheIndoorFlagWithoutTheBodyMoving()
+    {
+        float Indoor(GeometryInstance3D node) =>
+            Refii.Core.Engine_InstanceParams.Get(node, Engine_LevelBakedLighting.Param_surface_indoor).AsSingle();
+        float Ambient(GeometryInstance3D node) =>
+            Refii.Core.Engine_InstanceParams.Get(node, Engine_LevelBakedLighting.Param_ambient_scale).AsSingle();
+        var body = new MeshInstance3D();
+        try
+        {
+            uint street = 1u | Engine_LevelLights.EntityCasterLayerMask;
+            uint house = Engine_LightZones.IndoorMask | Engine_LevelLights.IndoorEntityCasterMask;
+            Engine_LightZones.StateEntityLayers(body, street);
+            AssertThat(Indoor(body)).IsEqual(0f);
+            AssertThat(Ambient(body)).IsEqual(1f);
+            Engine_LightZones.StateEntityLayers(body, house);
+            AssertThat(body.Layers).IsEqual(house);
+            AssertThat(Indoor(body)).IsEqual(1f);
+            AssertThat(Ambient(body)).IsEqual(Engine_LevelBakedLighting.BuildingInteriorAmbientScale);
+            Engine_LightZones.StateEntityLayers(body, street);
+            AssertThat(Indoor(body)).IsEqual(0f);
+        }
+        finally
+        {
+            body.Free();
+        }
+    }
+
+    [TestCase]
     public void LightBearing_IncludesBothAuthoredLightsAndFlameFxFixtures()
     {
         var db = new GdbPatchDatabase();
