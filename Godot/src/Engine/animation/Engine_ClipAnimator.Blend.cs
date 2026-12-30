@@ -355,6 +355,16 @@ public sealed partial class Engine_ClipAnimator
 			: Mathf.Lerp(c.RecordPrevious, c.RecordCurrent, (float)System.Math.Clamp(pairAt, 0.0, 1.0));
 
 	/// <summary>
+	/// Which of two channels flagged as the guest's partner is the partner now. A channel the guest
+	/// no longer states keeps the flag of its last statement while it ramps out, and the partner is
+	/// drawn at the whole rest of the crossfade whatever weight it has left: elected over the stated
+	/// one, a standing pose that was almost gone covered the whole body for two or three frames at
+	/// the end of a turn. So a stated channel always goes first; between two alike, the heavier.
+	/// </summary>
+	public static bool IsBetterRunner(bool seen, float weight, bool bestSeen, float bestWeight) =>
+		seen != bestSeen ? seen : weight > bestWeight;
+
+	/// <summary>
 	/// Whether a channel should freewheel on the host clock instead of steering toward the guest's
 	/// stated time pair: unseen channels ramping out, autonomous prop rigs, and fading runner-up
 	/// primaries whose guest `(prev, cur)` pair is frozen while their weight drops.

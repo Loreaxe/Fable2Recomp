@@ -314,6 +314,72 @@ public class EngineClipAnimatorTests
             .OverrideFailureMessage($"ended on {playhead.Time:0.000}s instead of {turnEnd:0.000}s").IsTrue();
     }
 
+    [TestCase(30)]
+    [TestCase(60)]
+    [TestCase(144)]
+    public void TestTurnTheGuestEndsEarlyIsSpreadAtEveryFrameRate(int framesPerSecond)
+    {
+        // The pair 0.187 -> 0.524 is stated for one tick, then held; the draw point runs a tick behind.
+        double[] stated = { 0.116, 0.142, 0.187, 0.524, 0.524, 0.524 };
+        double ticksPerFrame = 15.0 / framesPerSecond;
+        var playhead = new Engine_ClipPlayhead();
+        double largestStep = 0.0;
+        for (int frame = 0; frame * ticksPerFrame < stated.Length - 1; ++frame)
+        {
+            int index = 1 + (int)(frame * ticksPerFrame);
+            double drawTick = 99.0 + (frame * ticksPerFrame);
+            double before = playhead.Time;
+            playhead.Observe(stated[index - 1], stated[index], tick: 99u + (uint)index, length: 0.567,
+                loop: false, cut: stated[index - 1] == stated[index], drawTick: drawTick);
+            double after = playhead.Advance(1.0 / framesPerSecond, drawTick);
+            if (frame > 0)
+            {
+                largestStep = Math.Max(largestStep, after - before);
+            }
+        }
+
+        double share = (0.524 - 0.187) * ticksPerFrame;
+        AssertThat(largestStep < (share * 1.25) + 0.01)
+            .OverrideFailureMessage($"took {largestStep:0.000}s in one frame, a frame's share is {share:0.000}s").IsTrue();
+        AssertThat(Math.Abs(playhead.Time - 0.524) < 0.005)
+            .OverrideFailureMessage($"ended on {playhead.Time:0.000}s").IsTrue();
+    }
+
+    [TestCase(30, true)]
+    [TestCase(30, false)]
+    [TestCase(60, true)]
+    [TestCase(60, false)]
+    [TestCase(144, true)]
+    [TestCase(144, false)]
+    public void TestThePartnerTheGuestStatesGoesBeforeOneItNoLongerStates(int framesPerSecond, bool oldFirst)
+    {
+        // The end of a turn: the new standing pose wins, the turn is stated as its partner, and the
+        // old standing pose, the turn's own partner until now, still ramps out with the flag set.
+        // Whichever the channel table lists first, the turn must be drawn in every frame.
+        const int oldPose = 1;
+        const int turn = 2;
+        for (float oldWeight = 0.4f; oldWeight > 1e-4f; oldWeight -= 1f / (0.15f * framesPerSecond))
+        {
+            (int Id, bool Seen, float Weight)[] channels = oldFirst
+                ? new[] { (oldPose, false, oldWeight), (turn, true, 0.3f) }
+                : new[] { (turn, true, 0.3f), (oldPose, false, oldWeight) };
+            (int Id, bool Seen, float Weight) best = channels[0];
+            if (Engine_ClipAnimator.IsBetterRunner(channels[1].Seen, channels[1].Weight, best.Seen, best.Weight))
+            {
+                best = channels[1];
+            }
+
+            AssertThat(best.Id).IsEqual(turn);
+        }
+    }
+
+    [TestCase]
+    public void TestWithoutAStatedPartnerTheHeavierOldOneIsDrawn()
+    {
+        AssertThat(Engine_ClipAnimator.IsBetterRunner(false, 0.4f, false, 0.2f)).IsTrue();
+        AssertThat(Engine_ClipAnimator.IsBetterRunner(false, 0.2f, false, 0.4f)).IsFalse();
+    }
+
     [TestCase]
     public void TestStaticVisemeCutsDoNotInferNonZeroPlaybackRate()
     {

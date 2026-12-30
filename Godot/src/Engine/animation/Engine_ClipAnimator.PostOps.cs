@@ -715,6 +715,8 @@ public sealed partial class Engine_ClipAnimator
 		// equal weights the record nearest the head survives; the winner scan runs backward.
 		uint runnerUid = 0;
 		float runnerWeight = 0f;
+		bool runnerSeen = false;
+		float runnerLeafWeight = 0f;
 		_extraRunners.Clear();
 		foreach (Channel c in _channels.Values)
 		{
@@ -726,9 +728,14 @@ public sealed partial class Engine_ClipAnimator
 			{
 				if (!statesPartnerSet)
 				{
-					runnerUid = c.Leaf.Uid;
-					runnerWeight = _recordWeight.GetValueOrDefault(runnerUid);
-					break;
+					if (runnerUid == 0 || IsBetterRunner(c.Seen, c.Weight, runnerSeen, runnerLeafWeight))
+					{
+						runnerUid = c.Leaf.Uid;
+						runnerWeight = _recordWeight.GetValueOrDefault(runnerUid);
+						runnerSeen = c.Seen;
+						runnerLeafWeight = c.Weight;
+					}
+					continue;
 				}
 
 				// THE PARTNER IS A SET: the heaviest member names it, every member samples into it
