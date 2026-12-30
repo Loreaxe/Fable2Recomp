@@ -112,6 +112,12 @@ public static class Fable3OptionsModel
 		_ => 0,
 	};
 
+	/// <summary>
+	/// The picture's gamma for the gamma bar's level: 1 + 0.4 (1 - 2 level), the title's formula at every
+	/// place it applies the option (the start, a changed profile, the Options screen). 1 at the default 0.5.
+	/// </summary>
+	public static float DisplayGamma(float level) => 1f + (0.4f * (1f - (2f * level)));
+
 	public static bool IsBar(Fable3OptionSetting setting) =>
 		setting is Fable3OptionSetting.Gamma or Fable3OptionSetting.Music or Fable3OptionSetting.Sfx or Fable3OptionSetting.Voice;
 

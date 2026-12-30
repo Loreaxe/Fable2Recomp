@@ -104,6 +104,12 @@ public sealed class Fable3Title : Engine_TitleGame
 	public override void PumpMods(bool guestUp)
 	{
 		DriveModScreen(guestUp);
+		// The gamma bar, from the level the game's own calls state (options_hooks.cpp), as Fable 2's GameUi feeds it.
+		if (guestUp && Refii.Core.Engine_GuestFrame.Changed && Refii.Host.HostBridge.GetOptionSliders() is { Known: true } sliders)
+		{
+			Refii.Lighting.Engine_PostFxParams.UserGamma = Fable3OptionsModel.DisplayGamma(sliders.Gamma);
+		}
+
 		// The mods' own morphs (Engine_ModMorphs) for the morph hook to answer, as Fable 2's GameCharacterMorphs
 		// publishes them: again after each mount.
 		if (_morphRegistry != Refii.Hero.Engine_ModMorphs.Generation)

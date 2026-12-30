@@ -367,4 +367,15 @@ public class Fable3OptionsModelTests
 		AssertThat(Fable3OptionsModel.Line(new Fable3OptionsModel.Row("Gamma", "Gamma", "50%", string.Empty))).IsEqual("Gamma    50%");
 		AssertThat(Fable3OptionsModel.Line(new Fable3OptionsModel.Row("Save", "Save", string.Empty, string.Empty))).IsEqual("Save");
 	}
+
+	/// <summary>The default level leaves the picture exactly as it was without the option; the ends are the title's 1.4 and 0.6.</summary>
+	[TestCase]
+	public void TheDefaultGammaLevelLeavesThePictureAlone()
+	{
+		AssertThat(Fable3OptionsModel.DisplayGamma(0.5f)).IsEqual(1f);
+		// A profile the game wrote after stepping the bar and back holds the float just below one half.
+		AssertThat(Fable3OptionsModel.DisplayGamma(System.MathF.BitDecrement(0.5f))).IsEqual(1f);
+		AssertThat(Fable3OptionsModel.DisplayGamma(0f)).IsEqualApprox(1.4f, 1e-6f);
+		AssertThat(Fable3OptionsModel.DisplayGamma(1f)).IsEqualApprox(0.6f, 1e-6f);
+	}
 }
