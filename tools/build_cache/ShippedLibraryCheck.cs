@@ -2,12 +2,15 @@ namespace Refii.BuildCache;
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 /// <summary>
 /// Refuses a package with a library no player could use: one that brings its own <c>operator new</c>
-/// and <c>delete</c>, or one built to start only with a copy of the saves.
+/// and <c>delete</c>, one built to start only with a copy of the saves, or one that needs a library
+/// neither the package nor the system has.
 /// </summary>
 /// <remarks>
 /// The operators: the program that loads our libraries is Godot's, whose .NET has bound the C++ standard library to
@@ -16,6 +19,7 @@ using System.Text;
 /// option <c>REXGLUE_REPLACE_OPERATOR_NEW</c> has to stay off (<c>cmake/refii_build_sdk.cmake</c>).
 /// The saves: <c>REFII_TRIAL_SAVES</c> of <c>core/trial_switches.h</c> refuses every start without a
 /// marked trial folder, which no player has.
+/// The needed libraries: Linux and Windows. macOS load commands are not read.
 /// </remarks>
 internal static class ShippedLibraryCheck
 {
@@ -30,13 +34,22 @@ internal static class ShippedLibraryCheck
     private static readonly byte[] TrialSavesRefusal =
         Encoding.ASCII.GetBytes("this build may not touch real saves");
 
+    /// <summary>What every Linux system our packages run on has.</summary>
+    private static readonly HashSet<string> LinuxSystemLibraries = new(StringComparer.Ordinal)
+    {
+        "ld-linux-aarch64.so.1", "ld-linux-x86-64.so.2", "libc.so.6", "libdl.so.2", "libgcc_s.so.1",
+        "libm.so.6", "libpthread.so.0", "librt.so.1", "libstdc++.so.6",
+    };
+
     /// <summary>
     /// Looks at every library below <paramref name="root"/>, whatever system it is for.
     /// </summary>
     /// <returns>What is wrong with the first bad library, or <see langword="null"/>.</returns>
     public static string? FindFault(string root)
     {
-        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        string[] files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+        var shipped = new HashSet<string>(files.Select(file => Path.GetFileName(file)), StringComparer.OrdinalIgnoreCase);
+        foreach (string file in files)
         {
             string name = Path.GetFileName(file);
             bool library = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
@@ -70,6 +83,30 @@ internal static class ShippedLibraryCheck
                 return $"{file} sends operator new to the SDK's host allocator: the SDK was built with " +
                        "REXGLUE_REPLACE_OPERATOR_NEW on.";
             }
+
+            if (FindMissingLibrary(file, image, shipped) is { } missing)
+            {
+                return $"{file} needs {missing}, which is not in the package and not part of the system.";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindMissingLibrary(string file, ReadOnlySpan<byte> image, HashSet<string> shipped)
+    {
+        if (IsElf64(image))
+        {
+            return ReadNeededLibraries(image).Find(name => !shipped.Contains(name) && !LinuxSystemLibraries.Contains(name));
+        }
+
+        // Only a Windows PC can say what Windows has. api-ms-win and ext-ms are names, not files.
+        if (OperatingSystem.IsWindows() && StagePackageCommand.TryReadPeImportsManaged(file, out List<string> imports))
+        {
+            return imports.Find(name => !shipped.Contains(name) &&
+                                        !name.StartsWith("api-ms-win-", StringComparison.OrdinalIgnoreCase) &&
+                                        !name.StartsWith("ext-ms-", StringComparison.OrdinalIgnoreCase) &&
+                                        !File.Exists(Path.Combine(Environment.SystemDirectory, name)));
         }
 
         return null;
@@ -93,24 +130,21 @@ internal static class ShippedLibraryCheck
     {
         const uint dynamicSymbols = 11;
         const int symbolSize = 24;
-        if (image.Length < 64 || !image[..6].SequenceEqual(new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 2, 1 }))
+        if (!IsElf64(image))
         {
             return null;
         }
 
-        long sections = BinaryPrimitives.ReadInt64LittleEndian(image[0x28..]);
-        int sectionSize = BinaryPrimitives.ReadUInt16LittleEndian(image[0x3A..]);
-        int sectionCount = BinaryPrimitives.ReadUInt16LittleEndian(image[0x3C..]);
+        int sectionCount = SectionCount(image);
         for (int i = 0; i < sectionCount; i++)
         {
-            ReadOnlySpan<byte> section = image.Slice(checked((int)(sections + ((long)i * sectionSize))), sectionSize);
+            ReadOnlySpan<byte> section = Section(image, i);
             if (BinaryPrimitives.ReadUInt32LittleEndian(section[4..]) != dynamicSymbols)
             {
                 continue;
             }
 
-            int linked = BinaryPrimitives.ReadInt32LittleEndian(section[0x28..]);
-            ReadOnlySpan<byte> strings = Content(image, image.Slice(checked((int)(sections + ((long)linked * sectionSize))), sectionSize));
+            ReadOnlySpan<byte> strings = LinkedContent(image, section);
             ReadOnlySpan<byte> symbols = Content(image, section);
             for (int at = 0; at + symbolSize <= symbols.Length; at += symbolSize)
             {
@@ -120,8 +154,7 @@ internal static class ShippedLibraryCheck
                     continue;
                 }
 
-                ReadOnlySpan<byte> name = strings[BinaryPrimitives.ReadInt32LittleEndian(symbols[at..])..];
-                name = name[..name.IndexOf((byte)0)];
+                ReadOnlySpan<byte> name = NameAt(strings, BinaryPrimitives.ReadInt32LittleEndian(symbols[at..]));
                 if (name.StartsWith("_Znw"u8) || name.StartsWith("_Zna"u8) ||
                     name.StartsWith("_Zdl"u8) || name.StartsWith("_Zda"u8))
                 {
@@ -131,6 +164,59 @@ internal static class ShippedLibraryCheck
         }
 
         return null;
+    }
+
+    /// <summary>The libraries a 64-bit little-endian ELF library cannot be loaded without.</summary>
+    internal static List<string> ReadNeededLibraries(ReadOnlySpan<byte> image)
+    {
+        const uint dynamicEntries = 6;
+        const long needed = 1;
+        const int entrySize = 16;
+        var names = new List<string>();
+        int sectionCount = IsElf64(image) ? SectionCount(image) : 0;
+        for (int i = 0; i < sectionCount; i++)
+        {
+            ReadOnlySpan<byte> section = Section(image, i);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(section[4..]) != dynamicEntries)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<byte> strings = LinkedContent(image, section);
+            ReadOnlySpan<byte> entries = Content(image, section);
+            for (int at = 0; at + entrySize <= entries.Length; at += entrySize)
+            {
+                if (BinaryPrimitives.ReadInt64LittleEndian(entries[at..]) == needed)
+                {
+                    int name = checked((int)BinaryPrimitives.ReadInt64LittleEndian(entries[(at + 8)..]));
+                    names.Add(Encoding.ASCII.GetString(NameAt(strings, name)));
+                }
+            }
+        }
+
+        return names;
+    }
+
+    private static bool IsElf64(ReadOnlySpan<byte> image) =>
+        image.Length >= 64 && image[..6].SequenceEqual(new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 2, 1 });
+
+    private static int SectionCount(ReadOnlySpan<byte> image) => BinaryPrimitives.ReadUInt16LittleEndian(image[0x3C..]);
+
+    private static ReadOnlySpan<byte> Section(ReadOnlySpan<byte> image, int index)
+    {
+        long sections = BinaryPrimitives.ReadInt64LittleEndian(image[0x28..]);
+        int size = BinaryPrimitives.ReadUInt16LittleEndian(image[0x3A..]);
+        return image.Slice(checked((int)(sections + ((long)index * size))), size);
+    }
+
+    /// <summary>The string table a section names as its own.</summary>
+    private static ReadOnlySpan<byte> LinkedContent(ReadOnlySpan<byte> image, ReadOnlySpan<byte> section) =>
+        Content(image, Section(image, BinaryPrimitives.ReadInt32LittleEndian(section[0x28..])));
+
+    private static ReadOnlySpan<byte> NameAt(ReadOnlySpan<byte> strings, int at)
+    {
+        ReadOnlySpan<byte> name = strings[at..];
+        return name[..name.IndexOf((byte)0)];
     }
 
     private static ReadOnlySpan<byte> Content(ReadOnlySpan<byte> image, ReadOnlySpan<byte> section) =>

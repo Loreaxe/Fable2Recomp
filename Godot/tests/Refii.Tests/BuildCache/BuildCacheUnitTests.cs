@@ -493,7 +493,8 @@ public sealed class BuildCacheUnitTests
 
     /// <summary>
     /// A package may not hold a library that defines operator new or delete, or that sends them to
-    /// the SDK's host allocator, on any system, nor one that only starts with a copy of the saves.
+    /// the SDK's host allocator, on any system, nor one that only starts with a copy of the saves
+    /// or that needs a library the package lacks.
     /// </summary>
     [TestCase]
     public void ShippedLibraryCheck_RefusesWhatNoPlayerCouldUse()
@@ -531,6 +532,12 @@ public sealed class BuildCacheUnitTests
             AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("REFII_TRIAL_SAVES");
             File.Delete(trial);
 
+            string translator = Path.Combine(bin, "libXenosRecomp.so");
+            File.WriteAllBytes(translator, ElfThatNeeds("libfmt.so.11"));
+            AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("needs libfmt.so.11");
+            File.WriteAllBytes(Path.Combine(root, "bin", "libfmt.so.11"), ElfThatNeeds("libc.so.6"));
+            AssertThat(ShippedLibraryCheck.FindFault(root)).IsNull();
+
             File.WriteAllBytes(Path.Combine(bin, "librexbase.so"), ElfWithSymbol("_ZdlPv", section: 5));
             AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("_ZdlPv");
         }
@@ -543,8 +550,27 @@ public sealed class BuildCacheUnitTests
     /// <summary>A 64-bit ELF file of nothing but a dynamic symbol table with one symbol.</summary>
     private static byte[] ElfWithSymbol(string name, ushort section)
     {
-        const int symbols = 64;
-        const int strings = symbols + 48;
+        // The second symbol: its name at 1, its section.
+        var symbols = new byte[48];
+        BinaryPrimitives.WriteInt32LittleEndian(symbols.AsSpan(24), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(symbols.AsSpan(24 + 6), section);
+        return ElfWithSection(type: 11, symbols, name);
+    }
+
+    /// <summary>A 64-bit ELF file of nothing but a dynamic section that needs one library.</summary>
+    private static byte[] ElfThatNeeds(string library)
+    {
+        var entries = new byte[32];
+        BinaryPrimitives.WriteInt64LittleEndian(entries, 1);
+        BinaryPrimitives.WriteInt64LittleEndian(entries.AsSpan(8), 1);
+        return ElfWithSection(type: 6, entries, library);
+    }
+
+    /// <summary>A 64-bit ELF file with one section and its string table, which holds one name at 1.</summary>
+    private static byte[] ElfWithSection(uint type, byte[] content, string name)
+    {
+        const int start = 64;
+        const int strings = start + 48;
         const int headers = 192;
         const int headerSize = 64;
         var image = new byte[headers + (3 * headerSize)];
@@ -553,11 +579,10 @@ public sealed class BuildCacheUnitTests
         BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x3A), headerSize);
         BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x3C), 3);
 
-        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(symbols + 24), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(symbols + 24 + 6), section);
+        content.CopyTo(image, start);
         Encoding.ASCII.GetBytes(name).CopyTo(image, strings + 1);
 
-        WriteSection(1, type: 11, offset: symbols, size: 48, link: 2);
+        WriteSection(1, type, offset: start, size: content.Length, link: 2);
         WriteSection(2, type: 3, offset: strings, size: headers - strings, link: 0);
         return image;
 
