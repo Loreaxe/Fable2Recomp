@@ -164,6 +164,38 @@ public static class Engine_ClassicVistaMist
         }
     }
 
+    /// <summary>
+    /// The patches under <paramref name="region"/>, off the mist variant and tracked no longer; what
+    /// <see cref="Track"/> takes to keep them again. For Engine_ClassicPark.
+    /// </summary>
+    internal static System.Collections.Generic.List<(MeshInstance3D Node, ShaderMaterial? Page)> Park(Node region)
+    {
+        var parked = new System.Collections.Generic.List<(MeshInstance3D, ShaderMaterial?)>();
+        lock (_entries)
+        {
+            for (int i = _entries.Count - 1; i >= 0; i--)
+            {
+                Entry entry = _entries[i];
+                if (!GodotObject.IsInstanceValid(entry.Node) || !region.IsAncestorOf(entry.Node))
+                {
+                    continue;
+                }
+                if (entry.Row != 0)
+                {
+                    for (int s = 0; entry.Node.Mesh is { } mesh && s < mesh.GetSurfaceCount(); s++)
+                    {
+                        entry.Node.SetSurfaceOverrideMaterial(s, entry.Page);
+                    }
+                    entry.Node.SetInstanceShaderParameter(RowUniform, 0);
+                    Engine_ClassicConstants.ReleaseRow(entry.Row);
+                }
+                parked.Add((entry.Node, entry.Page));
+                _entries.RemoveAt(i);
+            }
+        }
+        return parked;
+    }
+
     /// <summary>Clears tracked vista mist entries on region unload.</summary>
     public static void ClearRegionCaches()
     {

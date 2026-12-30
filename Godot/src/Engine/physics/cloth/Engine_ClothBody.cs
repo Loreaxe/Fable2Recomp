@@ -1620,6 +1620,7 @@ public partial class Engine_ClothBody : MeshInstance3D
         }
 
         _appliedCollapse = hidden;
+        Refii.Models.Engine_ClassicLitInstances.MaterialsChanged(this);
     }
 
     public void ResetToSkinned()

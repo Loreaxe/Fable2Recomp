@@ -42,6 +42,7 @@ public sealed class GameRegionPark
 		public object? LightZones { get; init; }
 		public Engine_BuildingVolumes.Entry[]? BuildingVolumes { get; init; }
 		public object? ClassicRoofs { get; init; }
+		public object? ClassicNodes { get; init; }
 		public List<Engine_ClassicMist.Volume>? MistVolumes { get; init; }
 	}
 

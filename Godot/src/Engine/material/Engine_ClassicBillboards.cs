@@ -265,6 +265,26 @@ public partial class Engine_ClassicBillboards : Node
         }
     }
 
+    /// <summary>The tree nodes under <paramref name="region"/> with the mesh they registered, for Engine_ClassicPark.</summary>
+    internal static List<(GeometryInstance3D Node, Mesh Mesh)> StandingUnder(Node region)
+    {
+        var standing = new List<(GeometryInstance3D, Mesh)>();
+        if (Instance is { } self)
+        {
+            foreach (Kind kind in self._kinds.Values)
+            {
+                foreach (GeometryInstance3D source in kind.Sources)
+                {
+                    if (GodotObject.IsInstanceValid(source) && region.IsAncestorOf(source))
+                    {
+                        standing.Add((source, kind.Mesh));
+                    }
+                }
+            }
+        }
+        return standing;
+    }
+
     /// <summary>The model's bound sphere in the file's axes; the mesh box's when the mesh predates the stamp.</summary>
     private static Vector4 SphereOf(Mesh mesh)
     {

@@ -50,6 +50,7 @@ public partial class GameWorld
 		object? lampHosts = Refii.Lighting.Engine_LevelLights.ParkHostRecords();
 		Refii.Level.Engine_BuildingVolumes.Entry[] buildingVolumes = Refii.Level.Engine_BuildingVolumes.Snapshot();
 		object? classicRoofs = Refii.Level.Engine_ClassicRoofs.SnapshotStatic();
+		object? classicNodes = Refii.Models.Engine_ClassicPark.Take(_region);
 		var mistVolumes = Refii.Level.Engine_ModernMist.SnapshotLevelVolumes();
 		Refii.Lighting.LightProbeField? probes = Refii.Lighting.Engine_LevelBakedLighting.CurrentProbes;
 		ImageTexture? objectAtlas = Refii.Lighting.Engine_LevelBakedLighting.BoundObjectAtlas;
@@ -106,6 +107,7 @@ public partial class GameWorld
 			LightZones = Refii.Lighting.Engine_LightZones.Park(),
 			BuildingVolumes = buildingVolumes,
 			ClassicRoofs = classicRoofs,
+			ClassicNodes = classicNodes,
 			MistVolumes = mistVolumes,
 		};
 
@@ -215,6 +217,7 @@ public partial class GameWorld
 		Dx12Skip3dMask skip3d = ResolveDx12Skip3d();
 		ApplyDx12Skip3d(parked.Region, skip3d);
 		AddChild(parked.Region);
+		Refii.Models.Engine_ClassicPark.Restore(parked.ClassicNodes);
 
 		RebindSkyEnvironment(parked.Region);
 		Refii.Level.Engine_StaticHiZCuller.RestoreParkedEntries(parked.HiZEntries);

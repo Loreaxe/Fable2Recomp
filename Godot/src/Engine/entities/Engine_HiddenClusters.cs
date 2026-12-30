@@ -670,6 +670,7 @@ public static class Engine_HiddenClusters
 		}
 
 		state.Written = wanted;
+		Refii.Models.Engine_ClassicLitInstances.MaterialsChanged(node);
 	}
 
 	private static UInt128 MaskOf(SurfaceState state)

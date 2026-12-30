@@ -187,6 +187,7 @@ public static class Engine_ClassicTransfer
                     !Refii.Entities.Engine_HiddenClusters.IsCollapsed(node.GetSurfaceOverrideMaterial(i)))
                 {
                     node.SetSurfaceOverrideMaterial(i, state.Overrides[i]);
+                    Engine_ClassicLitInstances.MaterialsChanged(node);
                     ++_applied;
                 }
             }

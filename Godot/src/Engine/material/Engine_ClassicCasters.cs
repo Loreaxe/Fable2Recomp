@@ -199,13 +199,44 @@ public static class Engine_ClassicCasters
     /// <summary>The node's signals onto its caster; apart from <see cref="Register"/> so only a new caster allocates the closures.</summary>
     private static void Hook(Entry entry, GeometryInstance3D node)
     {
-        node.TreeExiting += () => Release(entry);
         entry.Visible = node.IsVisibleInTree();
+        if (!Hooked.TryAdd(node, entry))
+        {
+            // A parked region's node, registered a second time: its signals find the caster it has now.
+            return;
+        }
+        ulong id = node.GetInstanceId();
+        node.TreeExiting += () =>
+        {
+            if (ByNode.TryGetValue(id, out Entry? now))
+            {
+                Release(now);
+            }
+        };
         node.VisibilityChanged += () =>
         {
-            entry.Visible = GodotObject.IsInstanceValid(node) && node.IsVisibleInTree();
-            Touched.Add(entry);
+            if (ByNode.TryGetValue(id, out Entry? now))
+            {
+                now.Visible = GodotObject.IsInstanceValid(node) && node.IsVisibleInTree();
+                Touched.Add(now);
+            }
         };
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GeometryInstance3D, object> Hooked = new();
+
+    /// <summary>The static drawn nodes under <paramref name="region"/> that have a caster, for Engine_ClassicPark.</summary>
+    internal static List<GeometryInstance3D> StandingUnder(Node region)
+    {
+        var standing = new List<GeometryInstance3D>();
+        foreach (Entry entry in Entries)
+        {
+            if (!entry.Dynamic && GodotObject.IsInstanceValid(entry.Node) && region.IsAncestorOf(entry.Node))
+            {
+                standing.Add(entry.Node);
+            }
+        }
+        return standing;
     }
 
     /// <summary>

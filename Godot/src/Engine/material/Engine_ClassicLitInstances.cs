@@ -177,7 +177,7 @@ public static class Engine_ClassicLitInstances
                 }
                 if (!anyLocal && !anyMist)
                 {
-                    if (entry.Groups != 0)
+                    if (entry.Groups != 0 || entry.SignatureHash == int.MinValue)
                     {
                         Release(entry);
                         ApplyGroups(entry, 0, null);
@@ -1383,6 +1383,74 @@ public static class Engine_ClassicLitInstances
             entry.Rows[g] = 0;
         }
         entry.Groups = 0;
+    }
+
+    /// <summary>
+    /// The node's materials were set by someone else: a lightmap's pair whose shader was still
+    /// compiling lands long after the light group did. The group's shape has not moved, so without
+    /// this its row stayed on a material that reads one light as the sun, no cone and no falloff.
+    /// </summary>
+    public static void MaterialsChanged(GeometryInstance3D node)
+    {
+        lock (_entries)
+        {
+            if (_entries.TryGetValue(node.GetInstanceId(), out Entry? entry))
+            {
+                Forget(entry);
+            }
+        }
+    }
+
+    /// <summary>The entry's next assignment sets its materials and rows whatever the last one set.</summary>
+    private static void Forget(Entry entry)
+    {
+        entry.SignatureHash = int.MinValue;
+        entry.Layout = long.MinValue;
+    }
+
+    /// <summary>
+    /// The entries under <paramref name="region"/>, off the light groups: each node on its own
+    /// materials and the frame's row, its rows released. Main thread, before the region leaves the tree.
+    /// </summary>
+    internal static object Park(Node region)
+    {
+        var parked = new List<KeyValuePair<ulong, object>>();
+        lock (_entries)
+        {
+            foreach (KeyValuePair<ulong, Entry> pair in _entries)
+            {
+                Entry entry = pair.Value;
+                if (entry.InTree && GodotObject.IsInstanceValid(entry.Node) && region.IsAncestorOf(entry.Node))
+                {
+                    Release(entry);
+                    Forget(entry);
+                    ApplyGroups(entry, 0, null);
+                    parked.Add(new KeyValuePair<ulong, object>(pair.Key, entry));
+                }
+            }
+            foreach (KeyValuePair<ulong, object> pair in parked)
+            {
+                _entries.Remove(pair.Key);
+            }
+        }
+        return parked;
+    }
+
+    /// <summary>Takes back what <see cref="Park"/> returned, once the region is in the tree again.</summary>
+    internal static void Restore(object parked)
+    {
+        lock (_entries)
+        {
+            foreach (KeyValuePair<ulong, object> pair in (List<KeyValuePair<ulong, object>>)parked)
+            {
+                var entry = (Entry)pair.Value;
+                if (GodotObject.IsInstanceValid(entry.Node))
+                {
+                    Forget(entry);
+                    _entries.TryAdd(pair.Key, entry);
+                }
+            }
+        }
     }
 
     /// <summary>Drops region-scoped Classic lit instances, shared light rows, and warm queues on unload.</summary>

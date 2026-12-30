@@ -489,6 +489,7 @@ public partial class Engine_PropStreamer
                 node.SetSurfaceOverrideMaterial(i, variant);
             }
         }
+        Refii.Models.Engine_ClassicLitInstances.MaterialsChanged(node);
         // After the overrides: an instance parameter needs a material that declares it.
         if (bakeStarts is not null && node.HasMeta(BakeBaseMeta))
         {
