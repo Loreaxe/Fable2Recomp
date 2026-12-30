@@ -50,6 +50,12 @@ struct SaveFolders {
 /// graphics card has no other, gets no title, and Godot draws. Called before the driver is loaded.
 [[nodiscard]] rex::Result<void> KeepInterlockPathOff(rex::SettingsRegistry& settings);
 
+/// The title may use more memory than the 480 MB of a console. In 0.10 it had no such limit; at Bowerstone
+/// Market 16 to 23 MB were left of it, and past it the game ends. The game is still told a console's free
+/// memory, and the pages cost the player nothing until it uses them. The player's own config still decides.
+/// Called before the title is loaded.
+[[nodiscard]] rex::Result<void> GiveTheTitleMoreMemory(rex::SettingsRegistry& settings);
+
 /// Whether a graphics driver of the SDK is loaded, with or without a title: its settings are there.
 [[nodiscard]] bool IsXenosDriverLoaded(const rex::SettingsRegistry& settings);
 

@@ -13,6 +13,7 @@ constexpr std::string_view kOnline = "rexnet.enabled";
 constexpr std::string_view kOpenPorts = "net.open_ports";
 constexpr std::string_view kReadback = "gpu.xenos.readback_resolve";
 constexpr std::string_view kInterlockPath = "gpu.xenos.allow_interlock_path";
+constexpr std::string_view kTitleMemory = "runtime.title_memory_mb";
 
 }  // namespace
 
@@ -67,6 +68,10 @@ rex::Result<void> KeepReadbackOn(rex::SettingsRegistry& settings) {
 
 rex::Result<void> KeepInterlockPathOff(rex::SettingsRegistry& settings) {
   return settings.SetText(rex::SettingLayer::kLock, kInterlockPath, "false");
+}
+
+rex::Result<void> GiveTheTitleMoreMemory(rex::SettingsRegistry& settings) {
+  return settings.SetText(rex::SettingLayer::kTitle, kTitleMemory, "768");
 }
 
 bool IsXenosDriverLoaded(const rex::SettingsRegistry& settings) {

@@ -2102,6 +2102,22 @@ void TestTheInterlockPathIsNeverAllowed() {
   }
 }
 
+/// The title gets more memory than a console has, and a player's config still decides.
+void TestTheTitleGetsMoreMemory() {
+  using rex::SettingLayer;
+  struct Runtime final : rex::SettingOwner {
+    Runtime() : rex::SettingOwner("runtime") {}
+    REX_SETTING(rex::u32, title_memory_mb, 480, "test", rex::Range{0, 1024}, rex::kLockedInGame);
+  };
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  Runtime runtime;
+  assert(settings.Register(runtime).has_value());
+  assert(refii::settings::GiveTheTitleMoreMemory(settings).has_value());
+  assert(runtime.title_memory_mb.Get() == 768);
+  assert(settings.SetText(SettingLayer::kFile, "runtime.title_memory_mb", "480").has_value());
+  assert(runtime.title_memory_mb.Get() == 480);
+}
+
 /// One file per case, taken the way the host takes it: looked at, carried over, loaded, locked.
 struct StartedWith {
   bool online = false;
@@ -2273,6 +2289,7 @@ int main() {
   TestTheOnlineSwitchInEveryFile();
   TestTheReadbackIsNeverOffWhileTheGameDraws();
   TestTheInterlockPathIsNeverAllowed();
+  TestTheTitleGetsMoreMemory();
   TestCoopTransportWithNobody();
   TestRendererMode();
   TestStatedLightingWorld();

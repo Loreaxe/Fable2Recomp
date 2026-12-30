@@ -547,6 +547,10 @@ protected:
       return locked;
     }
 
+    if (auto more = refii::settings::GiveTheTitleMoreMemory(settings); !more) {
+      return more;
+    }
+
 #if REFII_CLASSIC_GPU
     // THE GUEST'S OWN GPU, off unless the config, the environment or the command line says
     // otherwise. It has no window here: its finished frames are kept for the host to read. The game
