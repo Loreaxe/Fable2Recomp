@@ -24,6 +24,8 @@
 PPC_EXTERN_FUNC(__imp__rex_lhInGameState_Init);
 PPC_EXTERN_FUNC(__imp__rex_lhInGameState_Shutdown);
 
+void RefiiScreenFadeGameEnded();  // screen_fade_stated.cpp
+
 namespace {
 
 constexpr uint32_t kInGame = 56u;
@@ -45,5 +47,6 @@ REX_EXTERN(rex_lhInGameState_Shutdown) {
     REX_FUNC_PROLOGUE();
     __imp__rex_lhInGameState_Shutdown(ctx, base);
     refii_bridge_players_session_ended();
+    RefiiScreenFadeGameEnded();
     refii_bridge_stated_value(kInGame, 0u);
 }

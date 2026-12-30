@@ -15,6 +15,11 @@
 //
 // The advance's gates are not stated, so the host runs no clock: each call states the fader as
 // it left it (refii_bridge_screen_fade_started with rate 0, then the lock the advance tested).
+//
+// The fader is drawn only by a running game (`sub_822C7A80`, through `dword_83496AB8`), and nothing
+// steps it after the game ends. A game that ends while it is black, as a co-op join that fails from a
+// loaded game does, would leave the host's front end covered: the in-game state's Shutdown
+// (in_game_state_stated.cpp) states it clear.
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -73,6 +78,17 @@ void State(uint8_t* base, uint32_t fader, const char* why) {
 }
 
 }  // namespace
+
+void RefiiScreenFadeGameEnded() {
+    std::lock_guard<std::mutex> lock(g_lock);
+    if (g_stated.fader == 0u) {
+        return;
+    }
+    const uint8_t clear[4] = {0u, 0u, 0u, 0u};
+    refii_bridge_screen_fade_started(g_stated.fader, clear, clear, 1.0f, 0.0f);
+    refii_bridge_screen_fade_stepped(g_stated.fader, 1.0f, 0, 0);
+    g_stated = Stated{};  // The next game states its fader afresh, also when it lies at the same address.
+}
 
 REX_EXTERN(rex_lhScreenFade_Start) {
     REX_FUNC_PROLOGUE();
