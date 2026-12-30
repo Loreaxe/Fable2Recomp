@@ -107,6 +107,8 @@ public class ClassicShaderFetchTests
             "\tr0 = xr_tfetch2D(ps_a, r0.xy, vec2(0.5, 0.5)).xyzw;\n" +
             "\tr1 = xr_tfetch2D_lod(ps_a, r1.xy, vec2(0.5, 0.5), 1.0, xr_level(textureQueryLevels(ps_a), 1.0)).xyzw;\n" +
             "\tr3 = xr_tfetch2D_grad(ps_a, r3.xy, vec2(0.5, 0.5), xr_dx0, xr_dy0).xyzw;\n" +
+            "\tr4 = xr_tfetch2D_mirror(ps_a, r4.xy, vec2(0.5, 0.5)).xyzw;\n" +
+            "\tr5 = xr_tfetch2D_mirror_lod(ps_a, r5.xy, vec2(0.5, 0.5), 0.0, 0).xyzw;\n" +
             "\tr2 = xr_tfetch2D_lod(ps_ab, r1.xy, vec2(0.5, 0.5), 0.0, 0).xyzw;\n";
 
         Engine_ClassicShaders.RewriteViewSamplers(Engine_ClassicShaders.ViewSampler("ps_a"), ref pixel);
@@ -119,6 +121,10 @@ public class ClassicShaderFetchTests
             "xr_level(textureQueryLevels(ps_a), 1.0))).xyzw;\n", StringComparison.Ordinal)).IsTrue();
         AssertThat(pixel.Contains("\tr3 = (XR_SECOND_VIEW ? xr_tfetch2D_grad(xr_second_ps_a, r3.xy, vec2(0.5, 0.5), xr_dx0, xr_dy0) : " +
             "xr_tfetch2D_grad(ps_a, r3.xy, vec2(0.5, 0.5), xr_dx0, xr_dy0)).xyzw;\n", StringComparison.Ordinal)).IsTrue();
+        AssertThat(pixel.Contains("\tr4 = (XR_SECOND_VIEW ? xr_tfetch2D_mirror(xr_second_ps_a, r4.xy, vec2(0.5, 0.5)) : " +
+            "xr_tfetch2D_mirror(ps_a, r4.xy, vec2(0.5, 0.5))).xyzw;\n", StringComparison.Ordinal)).IsTrue();
+        AssertThat(pixel.Contains("\tr5 = (XR_SECOND_VIEW ? xr_tfetch2D_mirror_lod(xr_second_ps_a, r5.xy, vec2(0.5, 0.5), 0.0, 0) : " +
+            "xr_tfetch2D_mirror_lod(ps_a, r5.xy, vec2(0.5, 0.5), 0.0, 0)).xyzw;\n", StringComparison.Ordinal)).IsTrue();
         AssertThat(pixel.Contains("\tr2 = xr_tfetch2D_lod(ps_ab, r1.xy, vec2(0.5, 0.5), 0.0, 0).xyzw;\n", StringComparison.Ordinal)).IsTrue();
     }
 }

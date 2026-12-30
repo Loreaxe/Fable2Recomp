@@ -577,7 +577,8 @@ public static class Engine_ClassicShaders
     /// <summary>
     /// Declares each listed sampler's twin and rewrites its fetches into
     /// <c>(XR_SECOND_VIEW ? xr_tfetch2D(twin, ...) : xr_tfetch2D(name, ...))</c>, the fetches that
-    /// state their mip level (<c>xr_tfetch2D_lod</c>) or gradients (<c>xr_tfetch2D_grad</c>) alike.
+    /// state their mip level (<c>xr_tfetch2D_lod</c>) or gradients (<c>xr_tfetch2D_grad</c>) and those of
+    /// the water's mirror (<c>xr_tfetch2D_mirror</c>) alike.
     /// </summary>
     internal static void RewriteViewSamplers(string defines, ref string pixel)
     {
@@ -604,7 +605,7 @@ public static class Engine_ClassicShaders
             pixel = pixel.Insert(declaration.Index + declaration.Length,
                 "\nuniform sampler2D " + twin + declaration.Groups[1].Value + ";");
 
-            var call = new System.Text.RegularExpressions.Regex(@"\b(xr_tfetch2D(?:_lod|_grad)?)\(" + escaped + ",");
+            var call = new System.Text.RegularExpressions.Regex(@"\b(xr_tfetch2D(?:_mirror)?(?:_lod|_grad)?)\(" + escaped + ",");
             var rewritten = new System.Text.StringBuilder(pixel.Length + 256);
             int from = 0;
             while (true)
