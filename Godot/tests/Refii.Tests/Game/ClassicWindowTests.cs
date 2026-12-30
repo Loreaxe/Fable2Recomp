@@ -112,6 +112,11 @@ public class ClassicWindowTests
 		AssertThat(Engine_ClassicWindow.NotStartedKey(cardRefused: false)).IsEqual("REFII_CLASSIC_NOT_STARTED");
 	}
 
+	/// <summary>Fable 3's box shows the first channel that holds a message, and a quest's stands behind the 3rd.</summary>
+	[TestCase]
+	public void TheNoticeStandsInFrontOfAQuestsMessageInFable3()
+		=> AssertThat(RepoSourceHelper.ReadRepoFile("Fable3/src/hooks/src/mod_lua_hooks.cpp")).Contains("constexpr uint32_t kTopBoxChannel = 3u;");
+
 	/// <summary>A quest's box that stands when the level comes up does not hide the notice for its whole time.</summary>
 	[TestCase]
 	public void TheNoticeStandsOverAQuestsBox()

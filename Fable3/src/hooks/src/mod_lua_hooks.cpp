@@ -3068,13 +3068,15 @@ void QueueEdge(int32_t kind, uint32_t entity) {
 // +8 main text, +16 lifetime ms) whose main text is a CHUDTopBoxMainWideText — 12 bytes, +0 its
 // vtable (slot 0 `li r3,4`: kind 4), +8 an LHString — which the post takes without the book check
 // (`if (vf0(main) != 4)` book.Contains, 0x824d0d00). Posted on the queue ShowTopBoxMessage posts to,
-// `*(*(GUI+0x20)+0x4C)` channel 8 (0x82550f68), local only (TU3 target 3; disc broadcast 0, player
+// `*(*(GUI+0x20)+0x4C)`, on the join notice's own channel 3: the box shows the back of the first channel
+// that holds one, so on ShowTopBoxMessage's 8 (0x82550f68) a notice ran out unseen behind a quest's
+// standing message. Local only (TU3 target 3; disc broadcast 0, player
 // 0), through the hooked post, which states it to Godot as the game's own. TU3 refuses a message
 // whose main +4 equals a queued one's (0x824D0F08..0x824D0F38), so each notice carries its own.
 
 const refii::guest::Addr kGui{0x83596F84u};
 const refii::guest::Addr kWideTextVtable{0x820812E4u};
-constexpr uint32_t kTopBoxChannel = 8u;
+constexpr uint32_t kTopBoxChannel = 3u;
 constexpr uint32_t kTopBoxLocalTarget = 3u;
 std::atomic<uint32_t> g_notice_serial{0u};
 
