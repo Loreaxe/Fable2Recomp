@@ -589,28 +589,36 @@ public static class Engine_ClassicMaterial
         // The spot maps (s9), one layer per shadowing spot; the light group's row names the layer.
         result.SetShaderParameter(Engine_ClassicSpotShadows.SamplerName, Engine_ClassicSpotShadows.Maps);
 
-        // The material block as `sub_822015B8` uploads RC+112..+176 (c24..c27, and VS c50..53):
-        //   c24 = (RC+60 specular power min, RC+64 max, RC+72 self-illumination scale, RC+88)
-        //   c25 = (RC+92, RC+100, RC+104, 30.0)
-        //   c26 = (1, 1, 1, 1)
-        //   c27.w = 1 on a draw's first pass, 0 on the additive passes after it (`sub_82225100`:
-        //         the vperm at 0x822251BC puts the float in lane w; 1.0 for pass 0, 0.0 for
-        //         pass 1). Every standard pixel shader scales its ambient by it, so a later light
-        //         group adds no second ambient. The lightmap only picks sampler 3's texture.
-        // RC+88..+104 are the record's five block floats in file order.
-        float[] block = material.BlockFloats.Length >= 5 ? material.BlockFloats : new float[5];
-        var psConstants = new Godot.Collections.Array
+        if (fable3)
         {
-            new Vector4(material.SpecularPowerMin, material.SpecularPowerMax, material.SelfIlluminationScale, block[0]),
-            new Vector4(block[1], block[3], block[4], 30f),
-            new Vector4(1f, 1f, 1f, 1f),
-            new Vector4(0f, 0f, 0f, 1f),
-        };
-        result.SetShaderParameter("ps_g_StandardMaterialPSConstants", psConstants);
-        GC.KeepAlive(psConstants);
-        // The same block's first row at VS c50 (the tree vertex shaders' g_StandardMaterialVSConstants).
-        result.SetShaderParameter("vs_g_StandardMaterialVSConstants",
-            new Vector4(material.SpecularPowerMin, material.SpecularPowerMax, material.SelfIlluminationScale, block[0]));
+            // Fable 3's block has five rows of its own (Engine_ClassicBlockFable3).
+            Engine_ClassicBlockFable3.Apply(result, material, family, info is { GlobalLightingMode: 4 });
+        }
+        else
+        {
+            // The material block as `sub_822015B8` uploads RC+112..+176 (c24..c27, and VS c50..53):
+            //   c24 = (RC+60 specular power min, RC+64 max, RC+72 self-illumination scale, RC+88)
+            //   c25 = (RC+92, RC+100, RC+104, 30.0)
+            //   c26 = (1, 1, 1, 1)
+            //   c27.w = 1 on a draw's first pass, 0 on the additive passes after it (`sub_82225100`:
+            //         the vperm at 0x822251BC puts the float in lane w; 1.0 for pass 0, 0.0 for
+            //         pass 1). Every standard pixel shader scales its ambient by it, so a later light
+            //         group adds no second ambient. The lightmap only picks sampler 3's texture.
+            // RC+88..+104 are the record's five block floats in file order.
+            float[] block = material.BlockFloats.Length >= 5 ? material.BlockFloats : new float[5];
+            var psConstants = new Godot.Collections.Array
+            {
+                new Vector4(material.SpecularPowerMin, material.SpecularPowerMax, material.SelfIlluminationScale, block[0]),
+                new Vector4(block[1], block[3], block[4], 30f),
+                new Vector4(1f, 1f, 1f, 1f),
+                new Vector4(0f, 0f, 0f, 1f),
+            };
+            result.SetShaderParameter("ps_g_StandardMaterialPSConstants", psConstants);
+            GC.KeepAlive(psConstants);
+            // The same block's first row at VS c50 (the tree vertex shaders' g_StandardMaterialVSConstants).
+            result.SetShaderParameter("vs_g_StandardMaterialVSConstants",
+                new Vector4(material.SpecularPowerMin, material.SpecularPowerMax, material.SelfIlluminationScale, block[0]));
+        }
         // VS c27 g_DoubleSidedLightingSign: +1 for a draw lit from its front faces. Unset it was
         // 0, and the standard vertex shaders that read it multiply the normal by it.
         result.SetShaderParameter("vs_g_DoubleSidedLightingSign", new Vector4(1f, 1f, 1f, 1f));
