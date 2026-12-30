@@ -17,7 +17,7 @@
 #include <filesystem>
 #include <map>
 #include <smolv.h>
-#include <format>
+#include <fmt/core.h>
 #include <string>
 #include <unordered_map>
 #include <xxhash.h>

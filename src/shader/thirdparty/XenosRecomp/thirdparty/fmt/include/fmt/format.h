@@ -4181,7 +4181,7 @@ FMT_API auto vformat(string_view fmt, format_args args) -> std::string;
  *
  * **Example**:
  *
- *     #include <format>
+ *     #include <fmt/format.h>
  *     std::string message = fmt::format("The answer is {}.", 42);
  */
 template <typename... T>
