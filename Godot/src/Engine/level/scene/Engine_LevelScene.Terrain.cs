@@ -148,6 +148,47 @@ public static partial class Engine_LevelScene
             is { } composed ? Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, Refii.Textures.Engine_TextureUpload.CreateTexture(composed)) : null;
     }
 
+    /// <summary>
+    /// Fable 3's classic plants take their light from the ground's bake
+    /// (<see cref="Engine_ClassicGroundBake"/>): the pair of every stated landscape whose grid
+    /// decoded, the playable grids ahead of the vistas. Null under any other title or renderer.
+    /// </summary>
+    private static Engine_ClassicGroundBake? BuildClassicGroundBake(
+        LevelEntry level,
+        List<(StatedLandscape Landscape, GhfHeights? Grid)> grids,
+        LightmapContainer? lightmaps,
+        string gdbPath,
+        Func<string, byte[]?> source)
+    {
+        if (lightmaps is not { SharedKeyTable: true } || !Refii.Models.Engine_ClassicMaterial.Active ||
+            !Refii.Models.Engine_ClassicTokensFable3.Active)
+        {
+            return null;
+        }
+        string enginePath = Engine_LevelGdb.EngineLevelPath(level, source, gdbPath);
+        if ((source(enginePath) ?? source("data/" + enginePath)) is not { } bytes)
+        {
+            return null;
+        }
+        List<EngineLevelHeightfield> heightfields = Engine_EngineLevelFile.Parse(bytes).Heightfields;
+        var bake = new Engine_ClassicGroundBake();
+        foreach (bool vista in new[] { false, true })
+        {
+            foreach ((StatedLandscape landscape, GhfHeights? grid) in grids)
+            {
+                if (grid is null || (landscape.Ghf.Length == 0) != vista ||
+                    heightfields.Find(h => SameAsset(h.Path, landscape.Ehf)) is not { } heightfield ||
+                    !Engine_LevelBakedLighting.TryGetTerrainLightmap(lightmaps, heightfield.LightmapKey, out TerrainLightmap pair))
+                {
+                    continue;
+                }
+                bake.Add(grid, pair.Blob, pair.IntensityBlob);
+            }
+        }
+        GD.Print($"[baked] {level}: {bake.Count} landscape bake(s) for the classic plants");
+        return bake.Count > 0 ? bake : null;
+    }
+
     internal static bool TryRecordMissingLightmapKey(HashSet<ulong> seen, ulong key) => seen.Add(key);
 
     private static void BindTerrainLightmaps(

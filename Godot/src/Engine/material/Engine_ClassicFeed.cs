@@ -101,6 +101,12 @@ public static class Engine_ClassicFeed
                 return;
             }
             Array.Copy(_fable3Frame, _frame, FrameFloats);
+            Engine_ClassicThemeFable3.Pump();
+            if (HasScene())
+            {
+                OwnSceneLighting(_fable3Frame, Engine_ClassicThemeFable3.Live ? Engine_ClassicThemeFable3.Block : default);
+                Array.Copy(_fable3Frame, _frame, FrameFloats);
+            }
         }
         else if (Replay is { } replay && replay.Length >= FrameFloats)
         {
@@ -158,7 +164,6 @@ public static class Engine_ClassicFeed
         }
 
         Engine_ClassicTheme.Pump();
-        Engine_ClassicThemeFable3.Pump();
         if (Engine_ClassicTokensFable3.Active)
         {
             (float end, float inverseRange, float scale) = Engine_ClassicFresnelFable3.Current();
@@ -284,6 +289,7 @@ public static class Engine_ClassicFeed
         Vs(Engine_ClassicRegisters.Vs.AOContrast, ao, 0f, 0f, 0f);
         Ps(Engine_ClassicRegisters.Ps.LightmapFlickeringFactor, flicker, flicker, flicker, flicker);
         Vs(Engine_ClassicRegisters.Vs.LightmapFlickeringFactor, flicker, 0f, 0f, 0f);
+        Vs(Engine_ClassicPlantsFable3.TranslucencyRegister, Engine_ClassicPlantsFable3.Translucency(atlas: false), 0f, 0f, 0f);
 
         // PS c12 = VS c112 (`sub_822664B0` from the sun shadow pass, 0x822639A0): (20, 35, 2) x the
         // shadow light's range scale (0x822664D4..0x822664E4) and scene+96, the theme's distant
@@ -351,8 +357,34 @@ public static class Engine_ClassicFeed
 
     private static int Theme(int index) => ThemeBase + index * 4;
 
-    /// <summary>The theme block was read: its MAIN_LIGHT_COLOUR alpha is 1 when written.</summary>
-    private static bool HasScene() => _frame[ThemeBase + 3] != 0f;
+    /// <summary>
+    /// The theme block was read: its MAIN_LIGHT_COLOUR alpha is 1 when written. Fable 3's Sanctuary
+    /// states a black main light with no alpha, so there the block's own read answers.
+    /// </summary>
+    private static bool HasScene() => _frame[ThemeBase + 3] != 0f || (Fable3 && Engine_ClassicThemeFable3.Live);
+
+    /// <summary>
+    /// The lighting globals of the scene this frame draws. The guest refreshes them for every scene
+    /// it lights, the pause menu's among them, and the read finds whichever came last: over the
+    /// Sanctuary the ambient light was a 0.3 grey from straight above with no darkening, where the
+    /// room's theme states a blue. The values are the theme's own (T+32 the ambient, T+48 the
+    /// darkening, T+64 the local ambient, T+92 the contrast), and the direction the sun twin's.
+    /// </summary>
+    internal static void OwnSceneLighting(float[] frame, ReadOnlySpan<float> block)
+    {
+        Array.Copy(frame, Theme(ThemeAmbientColour), frame, 0, 4);
+        Array.Copy(frame, Theme(ThemeDarkeningColour), frame, 12, 4);
+        float x = frame[SunDirection], y = frame[SunDirection + 1], z = frame[SunDirection + 2];
+        if ((x * x) + (y * y) + (z * z) > 1e-6f)
+        {
+            Array.Copy(frame, SunDirection, frame, 4, 4);
+        }
+        if (block.Length > 23)
+        {
+            block.Slice(16, 4).CopyTo(frame.AsSpan(Fable3LocalAmbient, 4));
+            frame[Fable3AOContrast] = block[23];
+        }
+    }
 
     /// <summary>The sun light's colour and travel direction as the twin holds them, when up.</summary>
     public static bool TrySun(out Vector3 colour, out Vector3 direction, out float intensity)

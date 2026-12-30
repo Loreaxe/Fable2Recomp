@@ -495,6 +495,10 @@ public static class Engine_ClassicTransfer
 
     private static readonly StringName RepeatedBakeName = "xr_repeated_bake";
 
+    /// <summary>A scatter copy outside a batch: the ground's bake under it (Refii.Lighting.Engine_ClassicGroundBake).</summary>
+    public const string GroundBakeMeta = "classic_ground_bake";
+    private static readonly StringName GroundBakeMetaName = GroundBakeMeta;
+
     /// <summary>
     /// The bake of a scatter copy standing outside a batch, from the flat sample its placement
     /// stored (Engine_LevelBakedLighting.StoreFlatBakeColour), in the encoding a batch's instance
@@ -502,6 +506,15 @@ public static class Engine_ClassicTransfer
     /// </summary>
     private static void ApplyRepeatedBake(GeometryInstance3D geometry)
     {
+        if (Engine_ClassicMaterial.Active && geometry is MeshInstance3D { Mesh: { } plant } &&
+            geometry.HasMeta(GroundBakeMetaName) && UsesFamily(plant, "REPEATEDMATERIAL"))
+        {
+            // Fable 3's: the ground's bake at the copy, w its occlusion, never the uniform's unset 0.
+            Color ground = geometry.GetMeta(GroundBakeMetaName).AsColor();
+            geometry.SetInstanceShaderParameter(RepeatedBakeName, new Vector4(
+                ground.R, ground.G, ground.B, Mathf.Max(ground.A, 1f / 512f)));
+            return;
+        }
         if (!Engine_ClassicMaterial.Active || geometry is not MeshInstance3D { Mesh: { } mesh } ||
             !geometry.HasMeta(Refii.Lighting.Engine_LevelBakedLighting.ProbeMetaName) ||
             !UsesFamily(mesh, "REPEATEDMATERIAL") ||

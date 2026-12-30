@@ -40,6 +40,7 @@ public static class Engine_ClassicThemeFable3
         (DustAlpha, 0f), (DustBrightness, 1f), (DustMultiply, 0f), (DustWindSpeed, 30f), (DustWindDirection, 1f),
         (DustColour, 0.98f), (DustColour + 4, 0.84f), (DustColour + 8, 0.42f), (DustColour + 12, 1f),
         (FresnelScale, 1f), (FresnelFalloffStart, 100f), (FresnelFalloffEnd, 100f),
+        (Engine_ClassicPlantsFable3.TreeMeshTranslucency, 1f), (Engine_ClassicPlantsFable3.TreeBillboardTranslucency, 1f),
     };
 
     private static readonly float[] _values = Default();

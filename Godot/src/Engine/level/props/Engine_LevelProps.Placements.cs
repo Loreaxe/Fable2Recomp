@@ -548,7 +548,8 @@ public static partial class Engine_LevelProps
         IReadOnlyList<GdbView>? preloadedSupplemental,
         bool captureLightingBakeSnapshot,
         out StaticLightingBakeSnapshot? lightingBakeSnapshot,
-        out PropBuildStats stats)
+        out PropBuildStats stats,
+        Refii.Lighting.Engine_ClassicGroundBake? groundBake = null)
     {
         lightingBakeSnapshot = null;
         if (!TryCollectRegionBlocks(
@@ -805,6 +806,12 @@ public static partial class Engine_LevelProps
             {
                 Refii.Lighting.Engine_LevelBakedLighting.StoreProbeSample(
                     single, block.Instances[index].Origin, probes);
+            }
+
+            if (block.Foliage && groundBake is not null &&
+                groundBake.TrySample(block.Instances[index].Origin.X, block.Instances[index].Origin.Z, out Color ground))
+            {
+                single.SetMeta(Refii.Models.Engine_ClassicTransfer.GroundBakeMeta, ground);
             }
 
             if (role == PropRole.Main &&
@@ -1099,6 +1106,10 @@ public static partial class Engine_LevelProps
                 bool coloured = Refii.Lighting.Engine_LevelBakedLighting.ApplyMultiMeshProbes(
                     slots, BatchStride, batchedTransforms, probes, bakes, batchedBakeKeys,
                     batchedBakeColours, batchedAoFactors);
+                if (block.Foliage && groundBake is not null)
+                {
+                    coloured |= groundBake.Apply(slots, BatchStride, batchedTransforms);
+                }
                 if (multiMesh.UseColors)
                 {
                     Refii.Level.Engine_PropShadow.RecordBuiltColors(multiMesh, slots, BatchStride, built.Length);

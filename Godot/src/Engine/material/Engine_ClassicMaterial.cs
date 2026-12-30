@@ -513,7 +513,7 @@ public static class Engine_ClassicMaterial
         string defines = family switch
         {
             "TREEMATERIAL" => TreeDefines,
-            "REPEATEDMATERIAL" when !fable3 => RepeatedBakeDefines,
+            "REPEATEDMATERIAL" => fable3 ? Engine_ClassicPlantsFable3.Defines : RepeatedBakeDefines,
             _ => string.Empty,
         };
         var ownerReads = Engine_ClassicOwnersFable3.Reads.None;

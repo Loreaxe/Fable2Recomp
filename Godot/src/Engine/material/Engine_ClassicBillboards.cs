@@ -716,6 +716,10 @@ public partial class Engine_ClassicBillboards : Node
         Vector3 eye = ToGuest(atlas.Camera.GlobalPosition);
         SetVec(FramePs, Engine_ClassicRegisters.Ps.EyePosition, eye, 1f);
         SetVec(FrameVs, Engine_ClassicRegisters.Vs.EyePosition, eye, 1f);
+        if (Engine_ClassicTokensFable3.Active)
+        {
+            FrameVs[Engine_ClassicPlantsFable3.TranslucencyRegister * 4] = Engine_ClassicPlantsFable3.Translucency(atlas: true);
+        }
         Engine_ClassicConstants.SetRowBlock(true, atlas.Row, 0, FramePs);
         Engine_ClassicConstants.SetRowBlock(false, atlas.Row, 0, FrameVs);
     }
@@ -921,7 +925,9 @@ public partial class Engine_ClassicBillboards : Node
         if (copy.GetShaderParameter(XrBooleansName).VariantType != Variant.Type.Nil)
         {
             uint booleans = copy.GetShaderParameter(XrBooleansName).AsUInt32();
-            copy.SetShaderParameter(XrBooleansName, booleans & ~(1u << (16 + 4)));
+            // Fable 3 numbers it b3 (`sub_82221B48`).
+            int scattering = Engine_ClassicTokensFable3.Active ? Engine_ClassicTokensFable3.NeedsScattering : 4;
+            copy.SetShaderParameter(XrBooleansName, booleans & ~(1u << (16 + scattering)));
         }
         _captureMaterials[id] = copy;
         return copy;

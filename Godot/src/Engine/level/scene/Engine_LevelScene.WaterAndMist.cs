@@ -855,7 +855,8 @@ public static partial class Engine_LevelScene
                 cachedSupplemental,
                 captureBakeSnapshot,
                 out Engine_LevelProps.StaticLightingBakeSnapshot? lightingBakeSnapshot,
-                out PropBuildStats propStats);
+                out PropBuildStats propStats,
+                BuildClassicGroundBake(level, cachedGrids, bakedLightmaps, bakedGdbPath, source));
 
             if (needLightingBake)
             {
