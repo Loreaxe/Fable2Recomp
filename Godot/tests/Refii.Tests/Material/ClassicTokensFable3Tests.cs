@@ -204,4 +204,44 @@ public class ClassicTokensFable3Tests
         };
         AssertThat(Engine_ClassicTokensFable3.SpecularStated(lit)).IsTrue();
     }
+
+    /// <summary>
+    /// The overlay clusters' tables (0x83290C00 / 0x83290E40, 0x83290790 / 0x83290890): the pixel
+    /// records 1..7 are the ids 439..445, the vertex records 1..40 the ids 399..438.
+    /// </summary>
+    [TestCase]
+    public void OverlayClustersTakeTheirOwnTables()
+    {
+        static string Ps(int ambient, int lights, int mist, int specular) =>
+            Engine_ClassicTokensFable3.Entry(PS, Engine_ClassicTokensFable3.Overlay,
+                new[] { "AMB" + ambient, "LGHTS" + lights, "MIST" + mist, "SP" + specular });
+        static string Vs(int ambient, int skin, int fix, int specular) =>
+            Engine_ClassicTokensFable3.Entry(VS, Engine_ClassicTokensFable3.Overlay,
+                new[] { "AMB" + ambient, "SKN" + skin, "FIX" + fix, "SP" + specular });
+
+        for (int lights = 0; lights <= 8; lights++)
+        {
+            for (int bits = 0; bits < 4; bits++)
+            {
+                int mist = bits & 1, specular = bits >> 1;
+                AssertThat(Ps(0, lights, mist, specular)).IsEqual("PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS_ANY_MIST_ANY_AMB0_SP_ANY");
+                AssertThat(Ps(1, lights, mist, specular)).IsEqual(string.Empty);
+                AssertThat(Ps(2, lights, mist, specular)).IsEqual(lights == 1
+                    ? $"PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS1_MIST{mist}_AMB2_SP{specular}"
+                    : "PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS_ANY_MIST_ANY_AMB2_SP_ANY");
+                AssertThat(Ps(3, lights, mist, specular)).IsEqual("PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS_ANY_MIST_ANY_AMB3_SP_ANY");
+            }
+        }
+
+        int shapes = 0;
+        for (int index = 0; index < 64; index++)
+        {
+            shapes += Vs(index & 3, index >> 2 & 3, index >> 4 & 1, index >> 5).Length > 0 ? 1 : 0;
+        }
+        AssertThat(shapes).IsEqual(40);
+        AssertThat(Vs(2, 1, 1, 1)).IsEqual("VSHADER_OVERLAYCLUSTERMATERIAL_AMB2_SKN1_FIX1_SP1");
+        AssertThat(Vs(3, 3, 1, 0)).IsEqual("VSHADER_OVERLAYCLUSTERMATERIAL_AMB3_SKN3_FIX1_SP0");
+        AssertThat(Vs(3, 2, 0, 0)).IsEqual(string.Empty);
+        AssertThat(Vs(1, 0, 0, 0)).IsEqual(string.Empty);
+    }
 }

@@ -27,6 +27,12 @@ namespace Refii.Models;
 ///   LANDSCAPEMATERIAL, `sub_8220A3D0`, with k = 4 CLF + AMB (0x8220A678..0x8220A6F8):
 ///     PS dword_83292130[18 k + 9 MIST + LIGHTS] -> unk_83292370[5 rec]
 ///     VS dword_83292110[k] -> dword_83290BC4[3 rec]
+///   OVERLAYCLUSTERMATERIAL, `sub_82CE9308`, straight after a skinned part's own draw:
+///     PS dword_83290C00[72 SP + 18 AMB + 9 MIST + LIGHTS] -> unk_83290E40[5 rec]
+///     VS dword_83290790[32 SP + 16 FIX + 4 SKN + AMB] -> unk_83290890[5 rec]  (0x82CE9638..0x82CE96CC)
+///   KNOWN GAP: the overlays are the hero's scars, tattoos and Will lines, which the guest states
+///   with its primitive update 32 (`sub_82CA0F68`, `sub_82CF18F8`). Nothing carries that update to
+///   the host, so no draw asks for this family yet.
 ///
 /// THE INPUTS, as the draw states them (offsets on the draw item `a1`, its owner `a1+4`, its
 /// material): LIGHTS the light group's count `*(*(a1+0x2C)+0xC)+0x10`, 0..8; AMB the item's +0x24,
@@ -53,6 +59,7 @@ public static class Engine_ClassicTokensFable3
     public const string Tree = "TREEMATERIAL";
     public const string Repeated = "REPEATEDMATERIAL";
     public const string Landscape = "LANDSCAPEMATERIAL";
+    public const string Overlay = "OVERLAYCLUSTERMATERIAL";
 
     /// <summary>The pixel booleans (bit numbers within the pixel half of the word) the draw publishes.</summary>
     public const int EnableMist = 0;
@@ -76,7 +83,7 @@ public static class Engine_ClassicTokensFable3
     public static bool Active => Refii.Core.Engine_Title.Active == Refii.Core.Engine_Title.Fable3;
 
     /// <summary>Whether this file selects the family's shaders under Fable 3.</summary>
-    public static bool Handles(string family) => family is Standard or Tree or Repeated or Landscape;
+    public static bool Handles(string family) => family is Standard or Tree or Repeated or Landscape or Overlay;
 
     /// <summary>The pixel half's bit for boolean <paramref name="b"/> in the composed word (xenos_common.gdshaderinc).</summary>
     public static uint PixelBoolean(int b) => 1u << (16 + b);
@@ -257,6 +264,8 @@ public static class Engine_ClassicTokensFable3
             Repeated => RepeatedVertex(V("COLL") != 0, V("GRASS") != 0, V("NRM") != 0, V("WIND") != 0),
             Landscape when pixel => LandscapePixel(V("AMB"), V("LGHTS"), V("MIST") != 0, V("CLF") != 0),
             Landscape => LandscapeVertex(V("AMB"), V("CLF") != 0),
+            Overlay when pixel => OverlayPixel(V("AMB"), V("LGHTS"), V("MIST") != 0, V("SP") != 0),
+            Overlay => OverlayVertex(V("AMB"), V("SKN"), V("FIX") != 0, V("SP") != 0),
             _ => string.Empty,
         };
     }
@@ -363,6 +372,27 @@ public static class Engine_ClassicTokensFable3
 
     public static string LandscapeVertex(int ambient, bool cliff) =>
         ambient is 0 or 3 ? $"VSHADER_LANDSCAPEMATERIAL_AMB{ambient}_CLF{B(cliff)}" : string.Empty;
+
+    /// <summary>
+    /// One light in ambient 2 takes a specialised shader, everything else the uber shader. The title's
+    /// draw always reads the mist half of the table (0x82CE9638 adds 9). AMB1 has no record.
+    /// </summary>
+    public static string OverlayPixel(int ambient, int lights, bool mist, bool specular)
+    {
+        if (ambient is not (0 or 2 or 3))
+        {
+            return string.Empty;
+        }
+        return ambient == 2 && lights == 1
+            ? $"PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS1_MIST{B(mist)}_AMB2_SP{B(specular)}"
+            : $"PSHADER_OVERLAYCLUSTERMATERIAL_LGHTS_ANY_MIST_ANY_AMB{ambient}_SP_ANY";
+    }
+
+    /// <summary>As the standard vertex stage's shapes, but FIX goes with every skinning.</summary>
+    public static string OverlayVertex(int ambient, int skin, bool fix, bool specular) =>
+        ambient is 0 or 2 or 3 && skin is >= 0 and <= 3 && !(ambient == 3 && skin is 1 or 2)
+            ? $"VSHADER_OVERLAYCLUSTERMATERIAL_AMB{ambient}_SKN{skin}_FIX{B(fix)}_SP{B(specular)}"
+            : string.Empty;
 
     // ---- the material's own inputs ------------------------------------------------------------
 
