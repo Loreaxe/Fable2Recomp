@@ -157,6 +157,8 @@ The game code is compiled on your own machine from your own game files on every 
 6. Click **Install & Recompile** — the launcher will automatically extract assets, verify integrity, run code generation, and compile your native game payload.
 7. Click **Launch Game** and enjoy Albion!
 
+Going back to an older version by hand: delete the `bin` folder first, then extract the old archive over the rest. Otherwise the older version finds newer files among its own, and building the game code can fail. Your saves (`assets/saves`) and settings are not in `bin`. Changing versions in the launcher's **Updates** tab needs none of this.
+
 ### macOS (Apple Silicon)
 
 1. Download `Fable Return to Albion-macos-arm64.zip` from the [Releases](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases) tab and open it.
