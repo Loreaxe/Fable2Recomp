@@ -472,6 +472,69 @@ public sealed class BugsPerfAndPostPr121Tests
     }
 
     [TestCase]
+    public void PaintedDaySetWater_ComesFromTheThemeOfTheHour()
+    {
+        static uint FloatBits(float v) => unchecked((uint)BitConverter.SingleToInt32Bits(v));
+        const uint disableVistaWaterHash = 0xE5E4C38Bu;
+        const uint normalScaleHash = 0xA027B7EEu;
+        const uint baseWater = 0x62000001u, nightWater = 0x62000002u, dayTheme = 0x62000003u, nightTheme = 0x62000004u;
+        const uint dayKey = 0x62000005u, nightKey = 0x62000006u, daySet = 0x62000007u, baseTheme = 0x62000008u;
+
+        var db = new GdbPatchDatabase();
+        void Add(uint hash, params GdbPatchProperty[] fields)
+        {
+            var entry = new GdbPatchEntry(hash, 0x01);
+            foreach (GdbPatchProperty field in fields)
+            {
+                entry.Properties.Add(field);
+            }
+
+            db.Entries.Add(entry);
+        }
+
+        static GdbPatchProperty Ref(uint field, uint to) => new(field, GdbFieldType.Reference, to);
+        static GdbPatchProperty Num(uint field, float v) => new(field, GdbFieldType.Float, FloatBits(v));
+
+        Add(baseWater, Num(disableVistaWaterHash, 0f), Num(normalScaleHash, 2f));
+        Add(nightWater, Ref(GdbView.HashParent, baseWater), Num(disableVistaWaterHash, 1f));
+        Add(baseTheme, Ref(Engine_WaterTheme.WaterRecord, baseWater));
+        Add(dayTheme, Ref(GdbView.HashParent, baseTheme));
+        Add(nightTheme, Ref(GdbView.HashParent, baseTheme), Ref(Engine_WaterTheme.WaterRecord, nightWater));
+        Add(dayKey, Num(EnvHash.TimeOfDay, 12f), Ref(EnvHash.Theme, dayTheme));
+        Add(nightKey, Num(EnvHash.TimeOfDay, 0f), Ref(EnvHash.Theme, nightTheme));
+        Add(daySet, Ref(0x62000091u, dayKey), Ref(0x62000092u, nightKey));
+
+        byte[][] gdb = { GdbWriter.Serialize(db) };
+
+        // At night the area states that the far sea is off, and nothing else.
+        AssertThat(Engine_WaterTheme.TryExtract(gdb, 0f, daySet, out WaterTheme night)).IsTrue();
+        AssertThat(night.Stated[WaterThemeParam.DisableVistaWater]).IsTrue();
+        AssertThat(night[WaterThemeParam.DisableVistaWater]).IsEqual(1f);
+        AssertThat(night.Stated[WaterThemeParam.NormalScale]).IsFalse();
+
+        // By day it only inherits its water, so the level's own stands.
+        AssertThat(Engine_WaterTheme.TryExtract(gdb, 0.5f, daySet, out WaterTheme day)).IsFalse();
+        AssertThat(day.HasAny).IsFalse();
+
+        // The game mixes in a straight line and draws the far sea only at exactly 0: it is off as soon
+        // as such an area begins to fade in, and stands where the area states no water of its own.
+        AssertThat(Engine_WaterTheme.TryExtractRecord(gdb, baseTheme, out WaterTheme level, overridesOnly: false)).IsTrue();
+        AssertThat(level[WaterThemeParam.DisableVistaWater]).IsEqual(0f);
+        AssertThat(Engine_WaterTheme.FoldPainted(level, night, 0.5f)[WaterThemeParam.DisableVistaWater]).IsEqual(0.5f);
+        AssertThat(Engine_WaterTheme.FoldPainted(level, night, 0.01f)[WaterThemeParam.DisableVistaWater]).IsGreater(0f);
+        AssertThat(Engine_WaterTheme.FoldPainted(level, night, 1f)[WaterThemeParam.NormalScale]).IsEqual(2f);
+        AssertThat(Engine_WaterTheme.FoldPainted(level, day, 1f)[WaterThemeParam.DisableVistaWater]).IsEqual(0f);
+
+        // Between two hours that state it differently the same holds.
+        WaterTheme between = Engine_ThemeTimeline.BlendWater(level, night, 0.5f);
+        AssertThat(between[WaterThemeParam.DisableVistaWater]).IsEqual(0.5f);
+
+        // A theme record named directly is still read.
+        AssertThat(Engine_WaterTheme.TryExtract(gdb, 0.5f, nightTheme, out WaterTheme named)).IsTrue();
+        AssertThat(named[WaterThemeParam.DisableVistaWater]).IsEqual(1f);
+    }
+
+    [TestCase]
     public void MagicCircleLifecycle_ClearsOnSpellCastAndZeroFrameFade()
     {
         AssertThat(GameFx.IsSpellChargerSlideActive(null, 2, null)).IsTrue();

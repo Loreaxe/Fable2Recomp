@@ -198,7 +198,10 @@ public static class Engine_WaterTheme
         return ApplyEnvThemeWater(Engine_EnvThemeFile.Evaluate(new[] { file }, at), at, theme);
     }
 
-    /// <summary>Extracts water overrides from one painted day set or named theme record.</summary>
+    /// <summary>
+    /// The water of one painted day set, or of one named theme record, by its hash: only what it
+    /// states itself, to be folded over the level's own.
+    /// </summary>
     public static bool TryExtract(
         IReadOnlyList<byte[]> gdbs, float targetTime, uint daySetHash, out WaterTheme theme)
     {
@@ -210,7 +213,23 @@ public static class Engine_WaterTheme
                 TryExtractEnvTheme(painted, time, theme);
         }
 
-        return TryExtractRecord(gdbs, daySetHash, out theme, overridesOnly: true);
+        // A painted cell names a day set, which states a theme for each time of day and has no water
+        // record of its own: the water is the one of the theme standing at the time.
+        Chain? chain = Chain.Create(gdbs);
+        if (chain is null)
+        {
+            return false;
+        }
+
+        RecordRef daySet = chain.FindDaySetByHash(daySetHash);
+        if (!daySet.Valid || !chain.SelectThemeFrom(daySet, time, out RecordRef dayTheme, out float dayTime))
+        {
+            return TryExtractRecord(gdbs, daySetHash, out theme, overridesOnly: true);
+        }
+
+        RecordRef water = chain.ResolveRecordField(dayTheme, WaterRecord);
+        return water.Valid && chain.Overrides(dayTheme, (WaterRecord, (byte)0xFF)) &&
+            ApplyWaterRecord(chain, water, dayTime, theme, overridesOnly: true);
     }
 
     /// <summary>Folds a stated/painted <see cref="WaterTheme"/> layer into <paramref name="into"/> in place.</summary>
