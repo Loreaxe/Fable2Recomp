@@ -397,7 +397,7 @@ public sealed class WaterMeshAndQualityTests
 		string waterMatCs = File.ReadAllText(Path.Combine(root, "src", "Engine", "level", "water", "Engine_WaterMaterial.cs"));
 		AssertThat(waterMatCs.Contains("tierValue >= (int)WaterQualityTier.Balanced && !GuestMode", StringComparison.Ordinal)).IsTrue();
 
-		// Wader GPU gate, stationary swimmer collar removal, unified single-cone glitter, and Moon phase UV sync invariants.
+		// Wader GPU gate, stationary swimmer collar removal, the theme's glitter, and Moon phase UV sync invariants.
 		AssertThat(clean.Contains("uniform bool w_has_wakes = false;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("uniform vec4 w_celestial =", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("uniform vec3 w_celestial_dir =", StringComparison.Ordinal)).IsTrue();
@@ -416,7 +416,7 @@ public sealed class WaterMeshAndQualityTests
 		AssertThat(celestialCs.Contains(": Math.Clamp(moonPhase, 0, 7);", StringComparison.Ordinal)).IsTrue();
 
 		// Placed-light static shadow atlas reuse, SPECULAR_AMOUNT slot-index isolation,
-		// daytime Sun sparkle boost with Moon parity, and sparkle-gated directional ray occlusion.
+		// and sparkle-gated directional ray occlusion.
 		AssertThat(clean.Contains("global uniform sampler2D fable_light_table;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("global uniform sampler2DArray fable_static_shadow_atlas : filter_linear;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("water_placed_light_attenuation(", StringComparison.Ordinal)).IsTrue();
@@ -424,11 +424,38 @@ public sealed class WaterMeshAndQualityTests
 		AssertThat(clean.Contains("texelFetch(fable_light_table,", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("spec_brdf * ndl_spec * SPECULAR_AMOUNT", StringComparison.Ordinal)).IsFalse();
 		AssertThat(clean.Contains("spec_brdf * ndl_spec * spec_weight", StringComparison.Ordinal)).IsTrue();
-		AssertThat(clean.Contains("mix(0.88, 0.72, is_moon_l)", StringComparison.Ordinal)).IsTrue();
-		AssertThat(clean.Contains("mix(135.0, 72.0, is_moon_l)", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("float base_peak = is_moon ? 5.2 : 14.5;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("water_directional_ray_vis(", StringComparison.Ordinal)).IsTrue();
-		AssertThat(clean.Contains("if ((spec_brdf * light_atten * dir_vis) > 0.004)", StringComparison.Ordinal)).IsTrue();
+		AssertThat(clean.Contains("if ((glitter * light_atten * dir_vis) > 0.004)", StringComparison.Ordinal)).IsTrue();
+	}
+
+	/// <summary>
+	/// The sun's highlight on level water is the theme's: its width is the glitter power, its brightness
+	/// the glitter strength, and nothing is added below that, so a theme with strength 0 gets none.
+	/// </summary>
+	[TestCase]
+	public void SunGlitter_IsTheThemesOwn_AndZeroStrengthGivesNone()
+	{
+		string clean = StripShaderComments(File.ReadAllText(Path.Combine(
+			FindGodotRoot(), "src", "Engine", "level", "water", "water.gdshader")));
+		int light = clean.IndexOf("void light()", StringComparison.Ordinal);
+		int sun = clean.IndexOf("vec3 facet =", light, StringComparison.Ordinal);
+		int lamps = clean.IndexOf("float f_lamp", sun, StringComparison.Ordinal);
+		AssertThat(light >= 0 && sun > light && lamps > sun).IsTrue();
+		string block = clean[sun..lamps];
+
+		AssertThat(block.Contains("pow(max(mirrored, 1e-6), max(w_glit.x, 1.0)) * max(w_reflp.w, 0.0)", StringComparison.Ordinal)).IsTrue();
+		AssertThat(block.Contains("SPECULAR_LIGHT += radiance * (glitter * dir_vis * spec_weight) * fog_trans;", StringComparison.Ordinal)).IsTrue();
+		// The strength scales all of it: the sun writes its highlight once.
+		AssertThat(block.Split("SPECULAR_LIGHT +=").Length - 1).IsEqual(1);
+		AssertThat(clean.Contains("glit_scale", StringComparison.Ordinal)).IsFalse();
+		AssertThat(clean.Contains("clamp(w_reflp.w * 0.12, 0.22, 0.90)", StringComparison.Ordinal)).IsFalse();
+
+		// The low sun's sparkles near the horizon end with the strength too.
+		int glint = clean.IndexOf("pre_horizon_glint_hdr = glint_tint", StringComparison.Ordinal);
+		AssertThat(glint > 0).IsTrue();
+		string sparkles = clean[glint..clean.IndexOf(';', glint)];
+		AssertThat(sparkles.Contains("* clamp(w_reflp.w * 2.0, 0.0, 1.0)", StringComparison.Ordinal)).IsTrue();
 	}
 
 	[TestCase]

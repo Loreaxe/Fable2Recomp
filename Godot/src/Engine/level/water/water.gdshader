@@ -1642,7 +1642,8 @@ void fragment() {
 							float base_peak = is_moon ? 5.2 : 14.5;
 							pre_horizon_glint_hdr = glint_tint
 								* (q_env * crest_gain * base_peak * hdr_glint_gain * f_glitter
-								* cel_strength * low_horizon_fill * cel_vis * mix(0.25, 1.0, v_cloud_t));
+								* cel_strength * low_horizon_fill * cel_vis * mix(0.25, 1.0, v_cloud_t)
+								* clamp(w_reflp.w * 2.0, 0.0, 1.0));
 						}
 					}
 				}
@@ -1719,83 +1720,65 @@ void light() {
 			}
 #endif
 
-			// Unified single-cone HDR solar & lunar wave-facet glitter + finite-bulb harbor/ship lamps.
+			// The theme's own sun and moon glitter + finite-bulb harbor/ship lamps.
 			// Placed lights carry their Engine_LightTable slot in SPECULAR_AMOUNT (`2 * (slot + 2) >= 4.0`),
 			// never a brightness multiplier; only unregistered FX lights scale by SPECULAR_AMOUNT in [0, 1].
 			if (ndl > 0.001 && SPECULAR_AMOUNT > 0.0) {
 				float spec_weight = (LIGHT_IS_DIRECTIONAL || SPECULAR_AMOUNT >= 3.5)
 					? 1.0
 					: clamp(SPECULAR_AMOUNT, 0.0, 1.0);
-				vec3 R_v = reflect(-VIEW, NORMAL);
-				float is_moon_l = LIGHT_IS_DIRECTIONAL ? clamp(w_celestial.z, 0.0, 1.0) : 0.0;
-				float disc_sin = LIGHT_IS_DIRECTIONAL ? clamp(w_celestial.w, 0.008, 0.040) : 0.032;
-				vec3 center_to_ray = R_v - (dot(R_v, LIGHT) * LIGHT);
-				float ctr_len = length(center_to_ray);
-				vec3 L_rep = normalize(LIGHT + (center_to_ray * clamp(disc_sin / max(ctr_len, 1e-4), 0.0, 1.0)));
-
-				vec3 H = normalize(L_rep + VIEW);
-				float ndh = clamp(dot(NORMAL, H), 0.0, 1.0);
-				float ndv_l = clamp(dot(NORMAL, VIEW), 0.001, 1.0);
-				float ndl_spec = clamp(ndl, 0.0, 1.0);
-				float vdh = clamp(dot(VIEW, H), 0.0, 1.0);
-
-				float a_sharp = clamp(ROUGHNESS * 0.80, 0.042, 0.36);
-				float a2_s = a_sharp * a_sharp;
-				float denom_s = (ndh * ndh * (a2_s - 1.0)) + 1.0;
-				float D_s = a2_s / max(PI * denom_s * denom_s, 1e-5);
-				float gv_s = ndl_spec * sqrt((ndv_l * ndv_l * (1.0 - a2_s)) + a2_s);
-				float gl_s = ndv_l * sqrt((ndl_spec * ndl_spec * (1.0 - a2_s)) + a2_s);
-				float Vis_s = min(0.5 / max(gv_s + gl_s, 0.18), 1.45);
-
-				float spec_brdf;
-				vec3 spec_fog = fog_trans;
 				if (LIGHT_IS_DIRECTIONAL) {
-					float hdr_headroom_l = 3.0;
-					float max_lc = max(LIGHT_COLOR.r, max(LIGHT_COLOR.g, LIGHT_COLOR.b));
-					float cel_boost = max(smoothstep(0.14, 0.95, max_lc), clamp(w_celestial.x, 0.0, 1.0) * 0.88);
-					float hdr_cel_gain = mix(1.0, hdr_headroom_l, mix(0.88, 0.72, is_moon_l) * cel_boost);
-					float f_solar = mix(
-						0.04 + (0.96 * pow(1.0 - vdh, 5.0)),
-						0.55 + (0.45 * pow(1.0 - vdh, 3.0)),
-						cel_boost);
-					float cap_sharp = mix(18.0, mix(135.0, 72.0, is_moon_l) * hdr_cel_gain, cel_boost);
-					float glit_scale = clamp(w_reflp.w * mix(0.20, 0.44, cel_boost), 0.40, 2.80)
-						* mix(1.0, hdr_cel_gain, 0.48) * mix(1.75, 1.0, is_moon_l);
-
-					vec3 H_raw = normalize(LIGHT + VIEW);
-					float ndh_g = clamp(dot(NORMAL, H_raw), 0.0, 1.0);
-					float a_glint = clamp((ROUGHNESS * 1.15) + 0.065, 0.08, 0.24);
-					float a2_g = a_glint * a_glint;
-					float denom_g = (ndh_g * ndh_g * (a2_g - 1.0)) + 1.0;
-					float D_g = a2_g / max(PI * denom_g * denom_g, 1e-5);
-
-					spec_brdf = ((min(D_s * Vis_s, cap_sharp) * glit_scale)
-						+ (D_g * cel_boost * hdr_cel_gain * clamp(w_reflp.w * 0.12, 0.22, 0.90) * mix(1.55, 1.0, is_moon_l))) * f_solar;
+					// The title's own glitter (PSHADER_OCEAN_WATER): the sun's mirror image over the waves,
+					// strength and power as the theme states them. GlitteringNormalBendFactor flattens the
+					// normal's upright part, so the facets stand four times as steep at the usual 0.25 and
+					// only a few of them catch the sun: sparkles, not one white sheet. No strength, no glitter.
+					vec3 up_v = normalize(VIEW_MATRIX[1].xyz);
+					float upright = dot(NORMAL, up_v);
+					vec3 facet = normalize(NORMAL + (up_v * (upright * (max(w_reflp.z, 1e-3) - 1.0))));
+					float mirrored = clamp(dot(reflect(-VIEW, facet), LIGHT), 0.0, 1.0);
+					float glitter = pow(max(mirrored, 1e-6), max(w_glit.x, 1.0)) * max(w_reflp.w, 0.0);
+					// Foam is matt.
+					glitter *= 1.0 - smoothstep(0.15, 0.60, ROUGHNESS);
 
 					float dir_vis = refl_open_l;
 #ifndef FABLE_WATER_LOW
-					if ((spec_brdf * light_atten * dir_vis) > 0.004) {
+					if ((glitter * light_atten * dir_vis) > 0.004) {
 						vec3 ro_view = (VIEW_MATRIX * vec4(v_world, 1.0)).xyz;
 						dir_vis *= water_directional_ray_vis(
 							ro_view, LIGHT, v_world, FRAGCOORD.xy,
 							PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 					}
 #endif
-					spec_brdf *= dir_vis;
-
-					float dist_view = distance(v_local, v_eye_local);
-					vec3 cel_fog_floor = vec3(exp(-dist_view * 0.00065));
-					spec_fog = mix(fog_trans, max(sqrt(max(fog_trans, vec3(0.0))), cel_fog_floor), 0.78 * cel_boost);
+					SPECULAR_LIGHT += radiance * (glitter * dir_vis * spec_weight) * fog_trans;
 				} else {
+					vec3 R_v = reflect(-VIEW, NORMAL);
+					float disc_sin = 0.032;
+					vec3 center_to_ray = R_v - (dot(R_v, LIGHT) * LIGHT);
+					float ctr_len = length(center_to_ray);
+					vec3 L_rep = normalize(LIGHT + (center_to_ray * clamp(disc_sin / max(ctr_len, 1e-4), 0.0, 1.0)));
+
+					vec3 H = normalize(L_rep + VIEW);
+					float ndh = clamp(dot(NORMAL, H), 0.0, 1.0);
+					float ndv_l = clamp(dot(NORMAL, VIEW), 0.001, 1.0);
+					float ndl_spec = clamp(ndl, 0.0, 1.0);
+					float vdh = clamp(dot(VIEW, H), 0.0, 1.0);
+
+					float a_sharp = clamp(ROUGHNESS * 0.80, 0.042, 0.36);
+					float a2_s = a_sharp * a_sharp;
+					float denom_s = (ndh * ndh * (a2_s - 1.0)) + 1.0;
+					float D_s = a2_s / max(PI * denom_s * denom_s, 1e-5);
+					float gv_s = ndl_spec * sqrt((ndv_l * ndv_l * (1.0 - a2_s)) + a2_s);
+					float gl_s = ndv_l * sqrt((ndl_spec * ndl_spec * (1.0 - a2_s)) + a2_s);
+					float Vis_s = min(0.5 / max(gv_s + gl_s, 0.18), 1.45);
+
 					float f_lamp = 0.16 + (0.84 * pow(1.0 - vdh, 4.0));
 					float a_lamp = clamp((ROUGHNESS * 1.8) + 0.12, 0.14, 0.45);
 					float a2_l = a_lamp * a_lamp;
 					float denom_l = (ndh * ndh * (a2_l - 1.0)) + 1.0;
 					float D_l = a2_l / max(PI * denom_l * denom_l, 1e-5);
-					spec_brdf = ((min(D_s * Vis_s, 36.0) * 0.78) + (D_l * 0.42)) * f_lamp;
+					float spec_brdf = ((min(D_s * Vis_s, 36.0) * 0.78) + (D_l * 0.42)) * f_lamp;
+					SPECULAR_LIGHT += radiance * (spec_brdf * ndl_spec * spec_weight) * fog_trans;
 				}
-
-				SPECULAR_LIGHT += radiance * (spec_brdf * ndl_spec * spec_weight) * spec_fog;
 			}
 		}
 	}
