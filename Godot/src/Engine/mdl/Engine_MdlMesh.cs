@@ -477,7 +477,24 @@ public static int SurfacesWithLods;
                 arrays[(int)Mesh.ArrayType.Custom2] = treeColour2;
                 arrays[(int)Mesh.ArrayType.Custom3] = treePivots;
             }
-            if (Engine_ClassicMaterial.Active &&
+            // Fable 3 bakes an occlusion into every vertex, in the lane Fable 2 keeps the cluster in.
+            if (Engine_ClassicMaterial.Active && Engine_ClassicTokensFable3.Active)
+            {
+                if (geo.SourceVertices.Length == geo.VertexCount &&
+                    Engine_ClassicOcclusionFable3.TryShade(data, info, geo.SourceVertices, out float[] shade))
+                {
+                    if (treeStreams)
+                    {
+                        for (int v = 0; v < geo.VertexCount; v++)
+                        {
+                            treePivots[v * 4] = shade[v * 4];
+                        }
+                        shade = treePivots;
+                    }
+                    arrays[(int)Mesh.ArrayType.Custom3] = shade;
+                }
+            }
+            else if (Engine_ClassicMaterial.Active &&
                 geo.SourceVertices.Length == geo.VertexCount &&
                 Engine_MdlTransfer.TryRaw(
                     data, info, geo.SourceVertices, out float[] rawWeights, out float[] rawClusters))

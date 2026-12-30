@@ -538,6 +538,10 @@ public static class Engine_ClothPieces
                 asset.TransferDescriptor = Array.ConvertAll(info.ShDescriptor, v => (int)v);
                 asset.TransferTable = info.ShProbeData;
             }
+            else if (Engine_ClassicMaterial.Active && Engine_ClassicTokensFable3.Active)
+            {
+                asset.OcclusionShade = Engine_ClassicOcclusionFable3.ShadeOfCloth(payload, block);
+            }
 
             blocks.Add(new ParsedClothBlock(asset, record));
         }

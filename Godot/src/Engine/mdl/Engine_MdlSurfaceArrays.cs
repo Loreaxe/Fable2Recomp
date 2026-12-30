@@ -494,6 +494,7 @@ public static class Engine_MdlSurfaceArrays
 		perVertex += (format & Mesh.ArrayFormat.FormatCustom0) != 0 ? 16 : 0;
 		perVertex += (format & Mesh.ArrayFormat.FormatCustom1) != 0 ? 16 : 0;
 		perVertex += (format & Mesh.ArrayFormat.FormatCustom2) != 0 ? 16 : 0;
+		perVertex += (format & Mesh.ArrayFormat.FormatCustom3) != 0 ? 16 : 0;
 		return perVertex * mesh.SurfaceGetArrayLen(surface) + 4L * mesh.SurfaceGetArrayIndexLen(surface);
 	}
 }

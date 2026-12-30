@@ -370,6 +370,7 @@ public static class Engine_ClassicShaders
         pixel = Refii.Level.Engine_ClassicWater.AdaptFable3Stage(pixelEntry, pixel);
         pixel = Engine_ClassicScreenShadow.AdaptFable3Stage(pixel);
         pixel = Engine_ClassicBlockFable3.AdaptOverlayStage(pixelEntry, pixel);
+        vertex = Engine_ClassicOcclusionFable3.AdaptStage(vertexEntry, vertex);
 
         // A composition that defines XR_TREE_PRT_ROW0 takes the AMB2 tree stages' cluster-mean read
         // through it: every one reads row 0 as this one expression, and the array is a material

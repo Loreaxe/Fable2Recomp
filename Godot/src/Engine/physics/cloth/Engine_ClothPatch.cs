@@ -142,6 +142,10 @@ public sealed class ClothPatch
                 arrays[(int)Mesh.ArrayType.Custom0] = asset.TransferWeights;
                 arrays[(int)Mesh.ArrayType.Custom3] = asset.TransferClusters;
             }
+            else if (asset.OcclusionShade.Length == count * 4)
+            {
+                arrays[(int)Mesh.ArrayType.Custom3] = asset.OcclusionShade;
+            }
 
             anyTransfer |= transfer;
             transferDescriptors.Add(transfer ? asset.TransferDescriptor : Array.Empty<int>());

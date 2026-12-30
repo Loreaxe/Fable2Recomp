@@ -108,6 +108,12 @@ public sealed class ClothAsset
 
     public float[] TransferTable { get; set; } = Array.Empty<float>();
 
+    /// <summary>
+    /// Fable 3's baked occlusion of the block's vertices, for the classic renderer only
+    /// (Engine_ClassicOcclusionFable3): the shade in x of four floats. Empty otherwise.
+    /// </summary>
+    public float[] OcclusionShade { get; set; } = Array.Empty<float>();
+
     /// <summary>(src, dst) pairs copied after each solve so seam duplicates stay coincident.</summary>
     public uint[] Weld { get; set; } = Array.Empty<uint>();
 
