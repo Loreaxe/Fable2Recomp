@@ -90,6 +90,8 @@ public partial class Engine_PostFxEffect
     private readonly (Rid Sampler, Rid Texture)[] _cTextures = new (Rid, Rid)[8];
     private readonly float[] _cWeights = new float[8];
     private Rid _cDisplacement;
+    private Rid _cDustTexture;
+    private readonly Refii.Models.Engine_ClassicDust.Frame _cDust = new();
 
     // This frame's state for the classic passes, set by the render callback.
     private Projection _frameProjection = Projection.Identity;
@@ -412,8 +414,11 @@ public partial class Engine_PostFxEffect
         {
             CopySceneDepth(depth, size);
         }
+        bool dust = Engine_ClassicPostFable3.Active && Refii.Models.Engine_ClassicDust.TryTake(View, _cDust);
+        _cDustTexture = dust ? RenderingServer.TextureGetRdTexture(_cDust.Texture) : default;
+        dust &= _cDustTexture.IsValid;
         string entry = Engine_ClassicPostFable3.Active
-            ? Engine_ClassicPostFable3.CompositeEntry(tonemap, _frameDof, displaced, _maskWanted)
+            ? Engine_ClassicPostFable3.CompositeEntry(tonemap, _frameDof, displaced, _maskWanted, dust, _cDust.Multiply)
             : !tonemap
             ? "PSHADER_POSTPROCESSINGMATERIAL" + (displaced ? "_DISPLACEMENT1" : string.Empty)
             : "PSHADER_POSTPROCESSINGMATERIAL" + (_frameDof ? "_DOF1" : string.Empty) +
@@ -467,6 +472,12 @@ public partial class Engine_PostFxEffect
         (float scaleX, float scaleY) = Engine_ClassicPostFable3.DisplacementScale(_frameProjection.X.X, _frameProjection.Y.Y);
         pass.Set("ps_g_DisplacementScale", scaleX, scaleY);
         _cDisplacement = displaced ? displacement : _exposureRd;
+        if (dust)
+        {
+            pass.Set("ps_g_DustPlanes", _cDust.Rows);
+            pass.Set("ps_g_DustPlanesZ", _cDust.Z);
+            pass.Set("ps_g_DustPlanesAlpha", _cDust.Alpha);
+        }
 
         if (Refii.Core.Engine_RdHealth.IsDeviceLost || !_cLutPipeline.IsValid || !_cLutSet.IsValid)
         {
@@ -516,6 +527,7 @@ public partial class Engine_PostFxEffect
                 "ps_g_DepthOfFieldFactorSampler" => (_linearSampler, _cFactor[1].IsValid ? _cFactor[1] : _exposureRd),
                 "ps_g_SaturationMaskSampler" => (_nearestSampler, _satMask?.Texture ?? _exposureRd),
                 "ps_g_DisplacementSampler" => (_linearSampler, _cDisplacement.IsValid ? _cDisplacement : _exposureRd),
+                "ps_g_DustSampler" => (_linearRepeatSampler, _cDustTexture.IsValid ? _cDustTexture : _exposureRd),
                 _ => (_linearSampler, _exposureRd),
             };
             _cTextures[i].Sampler = Filter(pass, i, _cTextures[i].Sampler);

@@ -24,7 +24,7 @@ namespace Refii.Lighting;
 /// scene's depth into a quarter target, DOF_DILATE_FILTER over it, then the two depth-aware
 /// gaussians; the composite reads it as g_DepthOfFieldFactorSampler beside the blurred scene.
 ///
-/// The dust storm axes stay 0: neither its texture nor its planes reach the host yet.
+/// THE DUST STORM's planes, texture and switch are <see cref="Refii.Models.Engine_ClassicDust"/>'s.
 /// </remarks>
 public static class Engine_ClassicPostFable3
 {
@@ -49,9 +49,10 @@ public static class Engine_ClassicPostFable3
     /// The composite's entry. Without the tone map the table's depth of field and mask records are
     /// the plain shader's, so only the displacement is named.
     /// </summary>
-    public static string CompositeEntry(bool tonemap, bool dof, bool displaced, bool mask) =>
+    public static string CompositeEntry(bool tonemap, bool dof, bool displaced, bool mask,
+        bool dust = false, bool dustMultiplies = false) =>
         $"{Composite}_ADDITIVEEFFECTS0_DOF{B(tonemap && dof)}_DISPLACEMENT{B(displaced)}" +
-        $"_DUSTSTORM0_DUSTSTORM_MODE0_SATURATIONMASK{B(tonemap && mask)}_TONEMAP{B(tonemap)}";
+        $"_DUSTSTORM{B(dust)}_DUSTSTORM_MODE{B(dust && dustMultiplies)}_SATURATIONMASK{B(tonemap && mask)}_TONEMAP{B(tonemap)}";
 
     /// <summary>
     /// g_DisplacementScale (0x82C84040..0x82C8406C): 0.3 over the camera's +0xB8 and +0xBC, which

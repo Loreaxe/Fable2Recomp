@@ -118,6 +118,35 @@ public static class Engine_ClassicAtmosphere
         }
     }
 
+    /// <summary>
+    /// The transmittance at <paramref name="u"/> as the title's own code reads its table (Fable 3's
+    /// `sub_82C7A848`): between the entries either side of u x 255. Main thread.
+    /// </summary>
+    public static Vector3 ExtinctionAt(float u)
+    {
+        (int i, float t) = Entry(u, ExtinctionWidth);
+        return At(i).Lerp(At(Math.Min(i + 1, ExtinctionWidth - 1)), t);
+
+        static Vector3 At(int i) => new Vector3(_extinction[i * 4], _extinction[i * 4 + 1], _extinction[i * 4 + 2]) / 255f;
+    }
+
+    /// <summary>The in-scattering at <paramref name="u"/> the same way (`sub_82C7A688`), of u x 63. Main thread.</summary>
+    public static Vector3 InScatteringAt(float u)
+    {
+        (int i, float t) = Entry(u, InScatteringWidth);
+        return At(i).Lerp(At(Math.Min(i + 1, InScatteringWidth - 1)), t);
+
+        static Vector3 At(int i) => new(ReadHalf(i * 8), ReadHalf(i * 8 + 2), ReadHalf(i * 8 + 4));
+        static float ReadHalf(int at) => (float)BitConverter.UInt16BitsToHalf((ushort)(_inScattering[at] | _inScattering[at + 1] << 8));
+    }
+
+    private static (int Index, float Part) Entry(float u, int width)
+    {
+        float x = Math.Clamp(u, 0f, 1f) * (width - 1);
+        int i = (int)x;
+        return (i, x - i);
+    }
+
     private static float Theme(float[] frame, int index, int lane = 0) => frame[36 + index * 4 + lane];
 
     /// <summary>`sub_821FE040`: transmittance over distance from the fog's density profile.</summary>

@@ -190,6 +190,10 @@ public static class Engine_ClassicFeed
         {
             Engine_ClassicAtmosphere.Update(_frame);
         }
+        if (fable3)
+        {
+            Engine_ClassicDust.Pump(ViewCamera());
+        }
     }
 
     /// <summary>
