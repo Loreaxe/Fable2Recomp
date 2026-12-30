@@ -353,12 +353,18 @@ public static class Engine_HudModMarkers
 	/// one list for the one sprite layer. <paramref name="game"/> is the guest's live vector as
 	/// the bridge reads it; <paramref name="viewPlayer"/> 1 or 2; <paramref name="split"/> whether
 	/// the window is split; <paramref name="localCoop"/> whether both players are on this machine;
-	/// <paramref name="hostOnline"/> whether this machine hosts an online session.
+	/// <paramref name="hostOnline"/> whether this machine hosts an online session;
+	/// <paramref name="gameDraws"/> whether the window shows the game's own picture, which holds its icons
+	/// already (<see cref="Refii.ClassicWindow.Engine_ClassicWindow.GameDrawsIcon"/>), so only the markers are composed.
 	/// </summary>
 	public static void Compose(List<Engine_HudWorldSprites.Sprite> into, IReadOnlyList<Refii.Host.HostBridge.WorldSprite> game,
-		int viewPlayer, bool split, bool localCoop, bool hostOnline, Func<Vector3, float?> distanceSquaredTo, double clock)
+		int viewPlayer, bool split, bool localCoop, bool hostOnline, Func<Vector3, float?> distanceSquaredTo, double clock,
+		bool gameDraws = false)
 	{
-		ComposeGame(into, game, viewPlayer, split, localCoop, hostOnline);
+		if (!Refii.ClassicWindow.Engine_ClassicWindow.GameDrawsIcon(gameDraws, onHudElement: false))
+		{
+			ComposeGame(into, game, viewPlayer, split, localCoop, hostOnline);
+		}
 		ComposeMarkers(into, viewPlayer, !split && localCoop, distanceSquaredTo, clock);
 	}
 

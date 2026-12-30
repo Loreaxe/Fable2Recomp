@@ -419,9 +419,45 @@ REX_EXTERN(rex_lhRenderer_UpdateTag34Fades) {
 // The writes are the guest's own completion set at 0x82A54708-0x82A54724: `+3692 = 1`,
 // `dbl_834BEC48 = 0`, and the inner render view's `+7232 = 250` when `+3676` names one.
 // ============================================================================================
+namespace {
+// THE WALK'S OWN READS HOLD EACH OTHER BACK (the classic window, where the guest draws). A mesh LOD
+// is read under the game's budget for streaming from the disc, the object `sub_82B53568` returns:
+// `sub_82B54348` puts a read back in the queue (-3) while more than +0x40 bytes (3 MB) were started
+// within +0x38 seconds (5.0), or more than +0x44 bytes (15 MB) are read and not taken over. The walk
+// asks for its meshes in one frame and looks again in the next; a limit that is wide only during the
+// walk's call can be narrow again when a queued read starts. The limits are therefore wide from the
+// first walk until the game says that no view is warming up any more, the byte `sub_82181B68` states
+// every frame.
+constexpr uint32_t kWideReadBudget = 64u << 20;
+bool g_read_budget_wide = false;  // the 3D engine thread only
+uint32_t g_read_budget_kept[2] = {};
+
+void WidenReadBudget(uint8_t* base) {
+  // Made by its first user; before that the constructor would undo what is written here.
+  if (g_read_budget_wide || (refii::GuestByte(base, refii::guest::Address(0x834C38D0u) + 3u) & 1u) == 0u) {
+    return;
+  }
+  uint8_t* const limits = refii::GuestAt(base, refii::guest::Address(0x834C3880u) + 0x40u);
+  std::memcpy(g_read_budget_kept, limits, sizeof(g_read_budget_kept));
+  const uint32_t wide[2] = {__builtin_bswap32(kWideReadBudget), __builtin_bswap32(kWideReadBudget)};
+  std::memcpy(limits, wide, sizeof(wide));
+  g_read_budget_wide = true;
+}
+}  // namespace
+
+void refii::vfs::detail::RestoreReadBudgetWhenWarm(uint8_t* base) {
+  if (!g_read_budget_wide || refii::GuestByte(base, refii::guest::Address(0x83496E20u)) != 0u) {
+    return;
+  }
+  std::memcpy(refii::GuestAt(base, refii::guest::Address(0x834C3880u) + 0x40u), g_read_budget_kept,
+              sizeof(g_read_budget_kept));
+  g_read_budget_wide = false;
+}
+
 REX_EXTERN(rex_lhRenderView_UpdatePrewarm) {
   REX_FUNC_PROLOGUE();
   if (GuestRenderWanted()) {
+    WidenReadBudget(base);
     __imp__rex_lhRenderView_UpdatePrewarm(ctx, base);
     return;
   }

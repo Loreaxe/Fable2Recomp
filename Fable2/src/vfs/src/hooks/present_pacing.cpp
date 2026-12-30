@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "vfs_hooks_private.h"
 #include "core/fable2_entity_walk.h"
+#include "core/guest_state.h"
 #include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/players_state.h"
@@ -92,7 +93,9 @@ REX_EXTERN(rex_lhRenderer_EndScene) {
   // // once, so a queued game-thread waiter starves: the engine pause request before each boot
   // // movie (`sub_823889A8` -> RtlEnterCriticalSection). That present is paced after the frame
   // // instead — see `sub_82A1AC40` below.
-  if (!engine_present) {
+  if (engine_present) {
+    refii::vfs::detail::RestoreReadBudgetWhenWarm(base);
+  } else {
     PaceGuestPresent();
   }
 }

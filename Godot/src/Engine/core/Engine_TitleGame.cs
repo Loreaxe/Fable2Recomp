@@ -285,6 +285,9 @@ public abstract class Engine_TitleGame
 	/// <summary>A title dialog is absorbing the input (a pub game's own prompt).</summary>
 	public virtual bool InteractionDialogUp => false;
 
+	/// <summary>A box of the guest's own stands over the world, a message or a question, and stops the game.</summary>
+	public virtual bool GuestBoxUp => false;
+
 	/// <summary>The system's Back reached a title panel that owns the screen: the title closes it.</summary>
 	public virtual void RequestBack()
 	{

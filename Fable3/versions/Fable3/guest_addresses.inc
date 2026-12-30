@@ -10,6 +10,7 @@
 //
 // An address that is NOT here is returned unchanged, which is only right for values that are not
 // addresses at all. Add the row before adding a literal to source.
+{0x82000890u, 0x8200089Cu},
 {0x82000B4Cu, 0x82000B68u},
 {0x82000D6Cu, 0x82000D9Cu},
 {0x82000E54u, 0x82000E94u},

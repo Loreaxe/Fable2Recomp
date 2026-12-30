@@ -115,10 +115,17 @@ public sealed class RuntimeSettingsModel
     }
 
     /// <summary>
-    /// The look the switches add up to: "modern_fable", "modern_filmic", "classic", or "custom" when mixed.
+    /// The look the switches add up to: "modern_fable", "modern_filmic", "classic" (Classic Godot),
+    /// <see cref="OriginalLook"/>, or "custom" when mixed.
     /// </summary>
     public string CurrentLook()
     {
+        // The game's own picture covers Godot's scene, however that is lit.
+        if (Refii.Core.Engine_RefiiConfig.Bool(Values, Refii.ClassicWindow.Engine_ClassicWindow.Key, false))
+        {
+            return OriginalLook;
+        }
+
         string lighting = Values.TryGetValue("lighting_model", out string? model) ? model.Trim().Trim('"') : "modern";
         bool classicLighting = lighting.Equals("classic", StringComparison.OrdinalIgnoreCase)
             || lighting.Equals("fable", StringComparison.OrdinalIgnoreCase);
@@ -138,14 +145,23 @@ public sealed class RuntimeSettingsModel
     }
 
     /// <summary>
+    /// The look named Classic: the game draws its own picture (<c>classic_window</c>). "classic" is the older value of
+    /// Classic Godot, so this one has another.
+    /// </summary>
+    public const string OriginalLook = "original";
+
+    /// <summary>
     /// Sets the look as one decision: the lighting model and modern tone curve together, since
     /// "the original game" or a modern tonemapper choice is a single top-level preset.
     /// </summary>
     public void ApplyLook(string look)
     {
         bool classic = look == "classic";
+        bool original = look == OriginalLook;
+        Values[Refii.ClassicWindow.Engine_ClassicWindow.Key] = original ? "true" : "false";
+        // Under Classic, Godot's scene is what stays if the game's own picture does not come: Modern.
         Values["lighting_model"] = classic ? "classic" : "modern";
-        if (!classic)
+        if (!classic && !original)
         {
             Values["modern_tone_curve"] = look == "modern_filmic" ? "all" : "fable";
         }

@@ -85,13 +85,49 @@ public static class SettingMetadata
     /// the panel greys the row out and shows the sentence under it.
     /// </summary>
     public static string? LockReason(string key, IReadOnlyDictionary<string, string> values) =>
-        Refii.Lighting.Engine_RayTracing.IsKey(key)
+        ClassicLockReason(key, values) ??
+        (Refii.Lighting.Engine_RayTracing.IsKey(key)
             ? Refii.Lighting.Engine_RayTracing.LockReason(
                 key,
                 values,
                 Refii.Lighting.Engine_RayTracing.Probe(),
                 Refii.Core.Engine_RendererMode.RayTracingAllowedFor(values, Refii.Core.Engine_Title.Active))
+            : null);
+
+    /// <summary>Under a setting that does nothing while the games are in the Classic look.</summary>
+    public const string ClassicSettingNote = "Does nothing in the Classic look: the game draws its own picture there.";
+
+    /// <summary>
+    /// Settings outside the Graphics tab that only Godot's scene shows, and so nothing in the Classic look.
+    /// </summary>
+    private static readonly HashSet<string> SceneSettings = new(StringComparer.Ordinal)
+    {
+        Refii.Camera.Engine_CameraFov.Key, "render_scaler", "fsr_quality", "fsr_sharpness", "render_scale_percent",
+        "screen_space_aa", "msaa", "taa",
+    };
+
+    /// <summary>
+    /// Whether <paramref name="definition"/> changes only Godot's scene: the Graphics tab, apart from the look itself
+    /// and the HDR switch, which is the window's, and the scene's settings on other tabs.
+    /// </summary>
+    public static bool IsSceneOnly(RuntimeCVarDefinition definition) =>
+        SceneSettings.Contains(definition.Name) ||
+        (Classify(definition).Tab == SettingsTab.Graphics &&
+            definition.Name != Refii.ClassicWindow.Engine_ClassicWindow.Key && definition.Name != "hdr_output");
+
+    private static bool ClassicPicture(IReadOnlyDictionary<string, string> values) =>
+        Refii.Core.Engine_RefiiConfig.Bool(values, Refii.ClassicWindow.Engine_ClassicWindow.Key, false);
+
+    /// <summary>Why a setting is greyed out in the Classic look, or null.</summary>
+    private static string? ClassicLockReason(string key, IReadOnlyDictionary<string, string> values) =>
+        ClassicPicture(values) && RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? definition) &&
+        definition is not null && IsSceneOnly(definition)
+            ? ClassicSettingNote
             : null;
+
+    /// <summary>The preset's own line in the Classic look: it sets nothing but settings of Godot's scene. Or null.</summary>
+    public static string? ClassicPresetNote(IReadOnlyDictionary<string, string> values) =>
+        ClassicPicture(values) ? ClassicSettingNote : null;
 
     /// <summary>
     /// What the HDR row says while ray tracing is on, or null: on Windows ray tracing starts the game
@@ -982,6 +1018,10 @@ public static class SettingMetadata
                 SettingsTab.Graphics, "Presets", SettingTier.Advanced, "Lighting Pipeline",
                 "Modern PBR lighting or Classic 2008 shader lighting (set together by Look; requires restart).",
                 Order: 705),
+            [Refii.ClassicWindow.Engine_ClassicWindow.Key] = new(
+                SettingsTab.Graphics, "Presets", SettingTier.Advanced, "Classic Picture",
+                "The game draws its own picture, as on the console (set by Look; requires restart).",
+                Order: 706),
 
             // ==================== DISPLAY TAB ====================
             ["fullscreen"] = new(

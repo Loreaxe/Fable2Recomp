@@ -22,6 +22,12 @@ TERMS THAT GO BEYOND KEEPING A NOTICE
   those libraries, rebuild the files that contain them and use the result in place of the ones
   supplied.
 
+* The graphics driver with which the games draw their own picture (the Classic look:
+  rexgpu-xenos-vulkan, on Windows also rexgpu-xenos-d3d12) is part of rexglue-sdk and derived
+  from Xenia. It also contains glslang, the Vulkan Memory Allocator and xxHash, and is built with the
+  Vulkan, SPIRV and RenderDoc headers; on Windows also with the DXBC checksum. Their licences are
+  below.
+
 * This software is based in part on the work of the Independent JPEG Group.
 
 * The GNU libstdc++ headers in bin/recompile/stdcxx are licensed under the GPL, version 3, with
@@ -62,7 +68,7 @@ CONTENTS
 ====================================================================================================
 
 ----------------------------------------------------------------------------------------------------
-rexglue-sdk (includes code from Xenia) <https://github.com/Loreaxe/rexglue-sdk> -- BSD-3-Clause
+rexglue-sdk, with its graphics driver (includes code from Xenia) <https://github.com/Loreaxe/rexglue-sdk> -- BSD-3-Clause
 
 Copyright (c) 2026, Tom Clay <tomc@tctechstuff.com>
 

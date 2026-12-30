@@ -11491,6 +11491,7 @@
 0x825C14B8 = { name = "rex_CECGraphicAppearanceLight_Serialize" }
 0x82A77F60 = { name = "rex_Weather_AddSnowPush" }
 0x821E3180 = { name = "rex_lhClothSim_FrameDispatch" }
+0x822AA9A0 = { name = "rex_lhPostFx_LuminanceHistogram" }
 0x8222E2B8 = { name = "rex_lhSkinning_BuildGpuPalette" }
 0x82204FF0 = { name = "rex_lhSkeleton_FoldAndPublishPose" }
 0x822142E8 = { name = "rex_lhVisibility_RigInView" }

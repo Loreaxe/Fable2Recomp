@@ -37,6 +37,7 @@ public partial class SettingsPanel : VBoxContainer
 
 	private OptionButton? _lookOption;
 	private Control? _lookExperimentalBadge;
+	private List<(string Look, string Text)> _looks = new();
 	private OptionButton? _presetOption;
 	private Label? _presetSummary;
 	private VBoxContainer _list = null!;
@@ -387,8 +388,39 @@ public partial class SettingsPanel : VBoxContainer
 	internal const string ClassicLookExperimentalTooltip =
 		"Some colours are still wrong; Modern is recommended. Fable 2 only: Fable 3 starts in Modern (Fable).";
 
+	internal const string OriginalLookOptionText = "Classic (Experimental)";
+	internal const string OriginalLookExperimentalTooltip =
+		"The game draws its own picture, as on the console: 1280x720 and 30 pictures a second, with black bars where " +
+		"the window has another shape. The graphics settings below and mods that change the scene do not show in it. " +
+		"Modern is recommended.";
+
 	internal static bool IsExperimentalLook(string? look) =>
-		string.Equals(look, "classic", StringComparison.OrdinalIgnoreCase);
+		string.Equals(look, "classic", StringComparison.OrdinalIgnoreCase) ||
+		string.Equals(look, RuntimeSettingsModel.OriginalLook, StringComparison.OrdinalIgnoreCase);
+
+	private static string LookTooltip(string? look) => look == RuntimeSettingsModel.OriginalLook
+		? OriginalLookExperimentalTooltip
+		: ClassicLookExperimentalTooltip;
+
+	/// <summary>
+	/// The looks of the list, in its order. Classic is there where it can run, and where the settings already ask
+	/// for it, so that the list shows what is set.
+	/// </summary>
+	internal static List<(string Look, string Text)> LookOptions(bool originalOffered, string current)
+	{
+		var options = new List<(string, string)>
+		{
+			("modern_fable", "Modern (Fable)"),
+			("modern_filmic", "Modern (Filmic)"),
+		};
+		if (originalOffered || current == RuntimeSettingsModel.OriginalLook)
+		{
+			options.Add((RuntimeSettingsModel.OriginalLook, OriginalLookOptionText));
+		}
+		options.Add(("classic", ClassicLookOptionText));
+		options.Add(("custom", "Custom"));
+		return options;
+	}
 
 	private Control MakeExperimentalBadge(string tooltip)
 	{
@@ -628,11 +660,16 @@ public partial class SettingsPanel : VBoxContainer
 			Label lookLabel = MakeLabel("Visual Look");
 			lookLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			lookLabel.VerticalAlignment = VerticalAlignment.Center;
+			bool originalOffered = Refii.ClassicWindow.Engine_ClassicWindow.Offered(Refii.Core.Engine_AppRoot.BinDirectory);
+			_looks = LookOptions(originalOffered, _model.CurrentLook());
 			lookLabel.TooltipText =
 				"Modern (Fable) uses remastered PBR lighting & materials with Fable 2's stylized tonemapper.\n" +
 				"Modern (Filmic) uses remastered PBR lighting & materials with an ACES filmic curve.\n" +
 				"Classic Godot (Experimental) draws with Fable 2's own 2008 lighting and shaders, translated to run in Godot. " +
-				ClassicLookExperimentalTooltip;
+				ClassicLookExperimentalTooltip +
+				(_looks.Exists(o => o.Look == RuntimeSettingsModel.OriginalLook)
+					? "\n" + OriginalLookOptionText + ": " + OriginalLookExperimentalTooltip
+					: string.Empty);
 			lookRow.AddChild(lookLabel);
 
 			_lookExperimentalBadge = MakeExperimentalBadge(ClassicLookExperimentalTooltip);
@@ -645,11 +682,14 @@ public partial class SettingsPanel : VBoxContainer
 				CustomMinimumSize = new Vector2(heroDropdownWidth, 0),
 			};
 			StyleDropdown(_lookOption);
-			_lookOption.AddItem("Modern (Fable)", 0);
-			_lookOption.AddItem("Modern (Filmic)", 1);
-			_lookOption.AddItem(ClassicLookOptionText, 2);
-			_lookOption.AddItem("Custom", 3);
-			_lookOption.GetPopup().SetItemTooltip(2, "Experimental: " + ClassicLookExperimentalTooltip);
+			for (int i = 0; i < _looks.Count; ++i)
+			{
+				_lookOption.AddItem(_looks[i].Text, i);
+				if (IsExperimentalLook(_looks[i].Look))
+				{
+					_lookOption.GetPopup().SetItemTooltip(i, "Experimental: " + LookTooltip(_looks[i].Look));
+				}
+			}
 			_lookOption.ItemSelected += index =>
 			{
 				if (_syncingHero)
@@ -657,14 +697,8 @@ public partial class SettingsPanel : VBoxContainer
 					return;
 				}
 
-				string? chosen = index switch
-				{
-					0 => "modern_fable",
-					1 => "modern_filmic",
-					2 => "classic",
-					_ => null,
-				};
-				if (chosen is null)
+				string chosen = _looks[(int)index].Look;
+				if (chosen == "custom")
 				{
 					return;
 				}
@@ -787,18 +821,14 @@ public partial class SettingsPanel : VBoxContainer
 
 		_syncingHero = true;
 		string look = _model.CurrentLook();
-		int index = look switch
-		{
-			"modern_fable" or "modern" => 0,
-			"modern_filmic" => 1,
-			"classic" => 2,
-			_ => 3,
-		};
-		_lookOption.SetItemDisabled(3, look != "custom");
-		_lookOption.Selected = index;
+		int custom = _looks.Count - 1;
+		int index = _looks.FindIndex(o => o.Look == look);
+		_lookOption.SetItemDisabled(custom, look != "custom");
+		_lookOption.Selected = index < 0 ? custom : index;
 		if (_lookExperimentalBadge is not null && IsInstanceValid(_lookExperimentalBadge))
 		{
 			_lookExperimentalBadge.Visible = IsExperimentalLook(look);
+			_lookExperimentalBadge.TooltipText = LookTooltip(look);
 		}
 		_syncingHero = false;
 	}
@@ -825,7 +855,9 @@ public partial class SettingsPanel : VBoxContainer
 		_presetOption.Selected = index;
 		if (_presetSummary is not null && IsInstanceValid(_presetSummary))
 		{
-			_presetSummary.Text = SettingMetadata.PresetSummary(preset);
+			string? classicNote = SettingMetadata.ClassicPresetNote(_model.Values);
+			_presetSummary.Text = classicNote ?? SettingMetadata.PresetSummary(preset);
+			_presetOption.Disabled = classicNote is not null;
 		}
 		_syncingHero = false;
 	}
@@ -1030,10 +1062,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			// GREYED OUT WITH ITS REASON: the row stays where a player looks for it, cannot be
 			// changed, and says why (no ray tracing on this card, or ray tracing is off).
-			if (editor is BaseButton lockedEditor)
-			{
-				lockedEditor.Disabled = true;
-			}
+			DisableEditor(editor);
 			editor.TooltipText = lockReason;
 			resetBtn.Disabled = true;
 			name.AddThemeColorOverride("font_color", LauncherTokens.Sepia);
@@ -1041,6 +1070,30 @@ public partial class SettingsPanel : VBoxContainer
 			return;
 		}
 		AddSettingNote(parent, definition, current); // SettingsPanel.SettingNotes.cs
+	}
+
+	/// <summary>Greys out an editor and everything in it: a switch or a slider sits in a box of its own.</summary>
+	internal static void DisableEditor(Node editor)
+	{
+		switch (editor)
+		{
+			case BaseButton button:
+				button.Disabled = true;
+				break;
+			case Slider slider:
+				slider.Editable = false;
+				break;
+			case SpinBox spin:
+				spin.Editable = false;
+				break;
+			case LineEdit line:
+				line.Editable = false;
+				break;
+		}
+		foreach (Node child in editor.GetChildren())
+		{
+			DisableEditor(child);
+		}
 	}
 
 	private Button BuildLightingFineTuneButton()
@@ -1059,6 +1112,11 @@ public partial class SettingsPanel : VBoxContainer
 			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
 			top.AddChild(dialog);
 		};
+		if (SettingMetadata.ClassicPresetNote(_model.Values) is { } classicNote)
+		{
+			fineTuneBtn.Disabled = true;
+			fineTuneBtn.TooltipText = classicNote;
+		}
 		return fineTuneBtn;
 	}
 
@@ -1459,7 +1517,7 @@ public partial class SettingsPanel : VBoxContainer
 			"display_aspect" or "monitor" or "render_scaler" or "fsr_quality" or
 			"dynamic_sky_and_weather" or "placed_light_shadows" or
 			Refii.Lighting.Engine_RayTracing.ModeKey or Refii.Lighting.Engine_RayTracing.DenoiserKey or
-			"lighting_model";
+			"lighting_model" or Refii.ClassicWindow.Engine_ClassicWindow.Key;
 		// The HDR row's note about ray tracing comes and goes with the HDR switch too.
 		bool hdrNoteChanges = definition.Name == "hdr_output" && OperatingSystem.IsWindows() &&
 			Refii.Lighting.Engine_RayTracing.Settings.FromValues(_model.Values).PathTracing;

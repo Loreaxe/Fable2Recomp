@@ -704,6 +704,11 @@
 0x82C90C40 = { name = "rex_lhRenderer_ReleasePending", size = 0x120 }
 0x82C90518 = { name = "rex_lhRenderer_TrimHeap", size = 0x98 }
 0x821C68D8 = { name = "rex_lhClothSim_FrameDispatch", size = 0x3FC }
+0x82D14880 = { name = "rex_lhPostFx_LuminanceHistogram" }
+# The light map cache's upload and the game's wait for a fence
+# (Fable3/src/hooks/src/light_map_streaming.cpp).
+0x82CFC400 = { name = "rex_LightMaps_DrawLoaded" }
+0x821E7980 = { name = "rex_D3DDevice_BlockOnFence" }
 0x821EF7E0 = { name = "rex_lhSkeleton_PublishPose", size = 0xF8 }
 0x822291C0 = { name = "rex_lhSkinning_BuildGpuPalette", size = 0x6C0 }
 0x831BAF90 = { name = "rex_ParticleEmitter_WriteStream", size = 0x70 }

@@ -52,7 +52,8 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 	public static List<Row> Build(
 		IReadOnlyDictionary<string, string> values,
 		IReadOnlyList<(string Value, string Caption)> resolutions,
-		IReadOnlyList<(string Value, string Caption)> vsyncs)
+		IReadOnlyList<(string Value, string Caption)> vsyncs,
+		bool classicPicture = false)
 	{
 		string Value(string key, string fallback) => values.TryGetValue(key, out string? v) && v.Trim().Trim('"').Length > 0
 			? v.Trim().Trim('"')
@@ -96,13 +97,20 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 			fovs.Add((val, caption));
 		}
 
+		// The game's own picture has the game's own angle: the row keeps the stored value, says so and has no choice.
+		string fovStored = Value(Refii.Camera.Engine_CameraFov.Key, "0");
+		if (classicPicture)
+		{
+			fovs = new List<(string, string)> { (fovStored, Engine_OwnWords.Say("REFII_NOT_IN_CLASSIC")) };
+		}
+
 		return new List<Row>
 		{
 			Choice("REFII_DISPLAY_WINDOW_MODE", "window_mode", modes, mode),
 			Choice("REFII_DISPLAY_RESOLUTION", "display_resolution", resolutions, Value("display_resolution", "1280x720")),
 			Choice("REFII_DISPLAY_VSYNC", "vsync_mode", vsyncs, Value("vsync_mode", "mailbox").ToLowerInvariant()),
 			Choice("REFII_DISPLAY_FRAME_LIMIT", "max_fps", limits, Value("max_fps", "0")),
-			Choice("REFII_DISPLAY_FOV", Refii.Camera.Engine_CameraFov.Key, fovs, Value(Refii.Camera.Engine_CameraFov.Key, "0")),
+			Choice("REFII_DISPLAY_FOV", Refii.Camera.Engine_CameraFov.Key, fovs, fovStored),
 		};
 	}
 
@@ -193,7 +201,7 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 		}
 
 		_rows.Clear();
-		_rows.AddRange(Build(values, resolutions, vsyncs));
+		_rows.AddRange(Build(values, resolutions, vsyncs, Refii.Game.GameClassicWindow.Active));
 		var indices = new int[_rows.Count];
 		for (int row = 0; row < indices.Length; row++)
 		{

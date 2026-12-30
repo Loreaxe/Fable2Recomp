@@ -35,6 +35,13 @@ public static class Fable3PointerStatements
 	/// <summary>A guest surface has the pad: the UI mode or the GUI's pause is on top, or a box holds the heroes.</summary>
 	public static bool GuestHoldsThePad => UiMode || GuiMode || BoxHolds;
 
+	/// <summary>
+	/// The game stands still and draws no scene: the UI mode is on top (the save menu, which is no box, or a box's
+	/// pause), or a box that holds the heroes is up. The cards that hold nothing (types 5 to 8) stop nothing: the
+	/// game goes on under them. Pure.
+	/// </summary>
+	public static bool BoxStops(bool boxUp) => UiMode || (boxUp && BoxHolds);
+
 	/// <summary>`@GameMode.Ui(on)`. True when it changed.</summary>
 	public static bool StateUiMode(bool on)
 	{

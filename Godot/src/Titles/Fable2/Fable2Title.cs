@@ -107,6 +107,8 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override System.Collections.Generic.Dictionary<string, object?>? DebugRequest(
 		string op, System.Text.Json.JsonElement request) => Fable2Debug.Request(op, request);
 
+	public override bool GuestBoxUp => Fable2Input.GuestBoxUp;
+
 	public override System.Collections.Generic.IReadOnlyList<string> DebugOps => Fable2Debug.Ops;
 
 	/// <summary>The row pressed as a player's A on the Godot list that holds it (GameUi.RequestRow) — the

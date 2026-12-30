@@ -354,6 +354,7 @@ public static class Fable2UiTemplates
 						HostOnly = true,
 						Counted = false,
 						Command = Engine_UiWeatherOptions.OpenCommand,
+						When = "!" + Engine_UiRowConditions.ClassicPicture,
 					},
 				},
 			};

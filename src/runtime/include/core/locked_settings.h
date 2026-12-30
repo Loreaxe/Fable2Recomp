@@ -39,4 +39,18 @@ struct SaveFolders {
 /// RexNet has no such switch, and its ports are closed.
 [[nodiscard]] rex::Result<void> LockPortsToRexNet(rex::SettingsRegistry& settings);
 
+/// The guest's own GPU draws: its CPU reads a few of its own render targets (the exposure among them), so
+/// `gpu.xenos.readback_resolve` may not be "none", which makes the picture 15 to 18 % brighter. That one
+/// value is replaced by "fast" until the game ends; the slower ones are the player's to choose. Called
+/// once the title has its graphics driver, which owns the setting.
+[[nodiscard]] rex::Result<void> KeepReadbackOn(rex::SettingsRegistry& settings);
+
+/// The driver's pixel shader interlock path does not draw our games yet: Fable 2 stands still on its load
+/// screen until its memory runs out. A driver that would take it, because a config names it or because the
+/// graphics card has no other, gets no title, and Godot draws. Called before the driver is loaded.
+[[nodiscard]] rex::Result<void> KeepInterlockPathOff(rex::SettingsRegistry& settings);
+
+/// Whether a graphics driver of the SDK is loaded, with or without a title: its settings are there.
+[[nodiscard]] bool IsXenosDriverLoaded(const rex::SettingsRegistry& settings);
+
 }  // namespace refii::settings

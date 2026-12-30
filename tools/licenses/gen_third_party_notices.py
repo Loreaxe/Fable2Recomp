@@ -53,7 +53,7 @@ SDK_TEXTS = "rexglue-net/rexglue-sdk/docs/licenses"
 # source file's header comment. pin names a submodule of rexglue-sdk whose commit is printed.
 NATIVE = [
     # --- rexglue: runtime, kernel and the code generator -------------------------------------
-    dict(name="rexglue-sdk (includes code from Xenia)", url="https://github.com/Loreaxe/rexglue-sdk",
+    dict(name="rexglue-sdk, with its graphics driver (includes code from Xenia)", url="https://github.com/Loreaxe/rexglue-sdk",
          spdx="BSD-3-Clause", files=["rexglue-net/rexglue-sdk/LICENSE"]),
     dict(name="XenonRecomp (parts of rexglue's code generator and PowerPC headers)",
          url="https://github.com/hedge-dev/XenonRecomp", spdx="MIT", files=[f"{SDK_TEXTS}/XenonRecomp/LICENSE"]),
@@ -264,6 +264,12 @@ TERMS THAT GO BEYOND KEEPING A NOTICE
   and in the lgpl-source-ffmpeg-libmspack archive attached to each release. You may modify
   those libraries, rebuild the files that contain them and use the result in place of the ones
   supplied.
+
+* The graphics driver with which the games draw their own picture (the Classic look:
+  rexgpu-xenos-vulkan, on Windows also rexgpu-xenos-d3d12) is part of rexglue-sdk and derived
+  from Xenia. It also contains glslang, the Vulkan Memory Allocator and xxHash, and is built with the
+  Vulkan, SPIRV and RenderDoc headers; on Windows also with the DXBC checksum. Their licences are
+  below.
 
 * This software is based in part on the work of the Independent JPEG Group.
 

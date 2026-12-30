@@ -495,6 +495,11 @@ public sealed class Fable2Input : GameTitleInput
 	/// Open and Close, not the router's modal latch, which such a box never sets.</summary>
 	public static bool DisplayMessageBoxUp { get; set; }
 
+	/// <summary>A box of the guest's stands over the world: a display box, or a modal dialog over any screen.</summary>
+	public static bool GuestBoxUp =>
+		DisplayMessageBoxUp || Engine_UiDisplayBoxes.Showing is not null ||
+		HostBridge.GetPauseState() is { ModalUp: true };
+
 	/// <summary>Masks the box's buttons while the guest still says a modal dialog is pending
 	/// (the mode latch, over ANY screen — the openers never change the screen id), has a display
 	/// box open — which never sets that latch — or a HOST question or notice stands in the query
@@ -502,8 +507,7 @@ public sealed class Fable2Input : GameTitleInput
 	/// too. Fails open.</summary>
 	private static bool MaskPauseQueryInput =>
 		ModalBoxOwnsInput &&
-		(DisplayMessageBoxUp || Engine_UiDisplayBoxes.Showing is not null ||
-			HostBridge.GetPauseState() is { ModalUp: true } ||
+		(GuestBoxUp ||
 			Refii.Ui.Engine_UiHostBoxes.Question is not null ||
 			Refii.Ui.Engine_UiHostBoxes.Notice is not null);
 

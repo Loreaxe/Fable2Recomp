@@ -413,8 +413,12 @@ public:
       }
     }
 #endif
-    // Only the host draws, until the title has a graphics driver (GuestGpuModule).
+#if REFII_CLASSIC_GPU
+    // Not known until the title has its graphics driver, or none (GuestGpuModule).
+    RefiiVfsSetGuestGpuPresent(-1);
+#else
     RefiiVfsSetGuestGpuPresent(0);
+#endif
     if (auto launched = LaunchTitle(); !launched) {
       error = "LaunchTitle: " + launched.error().GetDescription();
       return false;
@@ -554,6 +558,9 @@ protected:
       if (auto set = settings.SetText(SettingLayer::kTitle, name, value); !set) {
         return set;
       }
+    }
+    if (auto off = refii::settings::KeepInterlockPathOff(settings); !off) {
+      return off;
     }
 #endif
 

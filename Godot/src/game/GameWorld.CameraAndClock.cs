@@ -44,12 +44,31 @@ public partial class GameWorld
 		}
 
 		float[]? offset = _cameraOffsetOneCached;
-		transform = Refii.Camera.Engine_CameraViews.Offset(transform, offset);
-		fov = Refii.Camera.Engine_CameraFov.ApplyVerticalFov(
-			fov,
-			isAiming: _hostAimCamera.Active || ActiveAimFov > 0f,
-			isFullCutscene: Refii.Camera.Engine_CutsceneShot.Holds(HostBridge.IsInGame));
-		fov = Refii.Camera.Engine_CameraViews.OffsetFov(fov, offset);
+		if (!GameClassicWindow.HidesScene)
+		{
+			transform = Refii.Camera.Engine_CameraViews.Offset(transform, offset);
+		}
+		Camera3D.KeepAspectEnum keep = Camera3D.KeepAspectEnum.Height;
+		if (GameClassicWindow.HidesScene)
+		{
+			// The game's own picture has the game's own angle, which neither the player's nor a mod's changes. What
+			// this camera still places are the markers over that picture.
+			if (_camera.GetViewport()?.GetVisibleRect().Size is { Y: > 0f } window &&
+				Refii.ClassicWindow.Engine_ClassicWindow.HorizontalFov(
+					fov, window.X / window.Y, Refii.Ui.Engine_UiAspectLock.PictureAspect) is { } across)
+			{
+				fov = across;
+				keep = Camera3D.KeepAspectEnum.Width;
+			}
+		}
+		else
+		{
+			fov = Refii.Camera.Engine_CameraFov.ApplyVerticalFov(
+				fov,
+				isAiming: _hostAimCamera.Active || ActiveAimFov > 0f,
+				isFullCutscene: Refii.Camera.Engine_CutsceneShot.Holds(HostBridge.IsInGame));
+			fov = Refii.Camera.Engine_CameraViews.OffsetFov(fov, offset);
+		}
 		if (_cameraDirty || !_lastCameraTransform.IsEqualApprox(transform))
 		{
 			_camera.GlobalTransform = transform;
@@ -63,10 +82,10 @@ public partial class GameWorld
 			_lastCameraFov = fov;
 		}
 
-		if (_cameraDirty || _lastKeepAspect != Camera3D.KeepAspectEnum.Height)
+		if (_cameraDirty || _lastKeepAspect != keep)
 		{
-			_camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
-			_lastKeepAspect = Camera3D.KeepAspectEnum.Height;
+			_camera.KeepAspect = keep;
+			_lastKeepAspect = keep;
 		}
 
 		_cameraDirty = false;

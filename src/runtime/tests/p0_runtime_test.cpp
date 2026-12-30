@@ -2048,6 +2048,60 @@ void TestPortsFollowTheOnlineSwitch() {
   }
 }
 
+/// While the game draws, "none" is not used, wherever it comes from; the other choices are the player's.
+void TestTheReadbackIsNeverOffWhileTheGameDraws() {
+  using rex::SettingLayer;
+  struct Xenos final : rex::SettingOwner {
+    Xenos() : rex::SettingOwner("gpu.xenos") {}
+    REX_SETTING(std::string, readback_resolve, "none", "test",
+                rex::Allowed("none", "fast", "some", "full"));
+  };
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  // No driver, no setting: nothing to do.
+  assert(refii::settings::KeepReadbackOn(settings).has_value());
+  for (const SettingLayer layer : {SettingLayer::kDefault, SettingLayer::kFile, SettingLayer::kCommandLine}) {
+    Xenos xenos;
+    assert(settings.Register(xenos).has_value());
+    if (layer != SettingLayer::kDefault) {
+      assert(settings.SetText(layer, "gpu.xenos.readback_resolve", "none").has_value());
+    }
+    assert(refii::settings::KeepReadbackOn(settings).has_value());
+    assert(xenos.readback_resolve.Get() == "fast");
+    (void)settings.SetText(SettingLayer::kRuntime, "gpu.xenos.readback_resolve", "none");
+    assert(xenos.readback_resolve.Get() == "fast");
+  }
+  for (const char* chosen : {"fast", "some", "full"}) {
+    Xenos xenos;
+    assert(settings.Register(xenos).has_value());
+    assert(settings.SetText(SettingLayer::kFile, "gpu.xenos.readback_resolve", chosen).has_value());
+    assert(refii::settings::KeepReadbackOn(settings).has_value());
+    assert(xenos.readback_resolve.Get() == chosen);
+  }
+}
+
+/// Whatever a config or the command line says, the driver may not take the interlock path; and the host can
+/// tell a driver that is there from none.
+void TestTheInterlockPathIsNeverAllowed() {
+  using rex::SettingLayer;
+  struct Xenos final : rex::SettingOwner {
+    Xenos() : rex::SettingOwner("gpu.xenos") {}
+    REX_SETTING(std::string, readback_resolve, "none", "test");
+    REX_SETTING(bool, allow_interlock_path, true, "test", rex::kInitOnly);
+  };
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  assert(!refii::settings::IsXenosDriverLoaded(settings));
+  // The order of a start: the host states it before the driver, whose settings it is, is loaded.
+  assert(refii::settings::KeepInterlockPathOff(settings).has_value());
+  Xenos xenos;
+  assert(settings.Register(xenos).has_value());
+  assert(refii::settings::IsXenosDriverLoaded(settings));
+  assert(!xenos.allow_interlock_path.Get());
+  for (const SettingLayer layer : {SettingLayer::kFile, SettingLayer::kCommandLine}) {
+    (void)settings.SetText(layer, "gpu.xenos.allow_interlock_path", "true");
+    assert(!xenos.allow_interlock_path.Get());
+  }
+}
+
 /// One file per case, taken the way the host takes it: looked at, carried over, loaded, locked.
 struct StartedWith {
   bool online = false;
@@ -2217,6 +2271,8 @@ int main() {
   TestSavesNeverMoveWithTheXuid();
   TestPortsFollowTheOnlineSwitch();
   TestTheOnlineSwitchInEveryFile();
+  TestTheReadbackIsNeverOffWhileTheGameDraws();
+  TestTheInterlockPathIsNeverAllowed();
   TestCoopTransportWithNobody();
   TestRendererMode();
   TestStatedLightingWorld();

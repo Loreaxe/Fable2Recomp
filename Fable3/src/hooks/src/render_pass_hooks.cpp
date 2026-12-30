@@ -1,5 +1,6 @@
 // refii - Fable 3's render passes that Godot owns, skipped in Modern. Classic runs them: its
-// translated shaders and light feed read what they leave behind.
+// translated shaders and light feed read what they leave behind. With a graphics system
+// (refii_bridge_guest_gpu_present) the game draws its own picture from them, so they run there too.
 //
 // Every address is the Fable 3 TU3 IDB; the disc's are in the config rows.
 //
@@ -40,7 +41,7 @@ REX_EXTERN(__imp__rex_Scene_ShadowAtlas16);
 REX_EXTERN(__imp__rex_Scene_EvalAtmosphere);
 
 REX_EXTERN(rex_Scene_UpdateTag34Fades) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }
@@ -48,7 +49,7 @@ REX_EXTERN(rex_Scene_UpdateTag34Fades) {
 }
 
 REX_EXTERN(rex_Scene_CollectLightsAndVis) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }
@@ -56,7 +57,7 @@ REX_EXTERN(rex_Scene_CollectLightsAndVis) {
 }
 
 REX_EXTERN(rex_Scene_PrepareWorldPasses) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }
@@ -64,14 +65,14 @@ REX_EXTERN(rex_Scene_PrepareWorldPasses) {
 }
 
 REX_EXTERN(rex_Scene_ShadowAtlas16) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     return;
   }
   __imp__rex_Scene_ShadowAtlas16(ctx, base);
 }
 
 REX_EXTERN(rex_Scene_EvalAtmosphere) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }

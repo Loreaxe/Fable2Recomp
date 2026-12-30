@@ -29,6 +29,9 @@
 // guest's own pass would have stored once the resource was usable, written as the primitive is
 // applied and again after each run of the one writer. Fable 2's bridge gives the same answer for
 // its type-46 holders (Fable2/src/vfs/src/hooks/boot_lifecycle.cpp, rex_lhRenderer_DrawScene).
+//
+// WITH A GRAPHICS SYSTEM (refii_bridge_guest_gpu_present) the game draws and loads the resource itself, and its
+// own pass states the completion as on the console, so nothing is answered for it.
 
 #include <atomic>
 #include <cstdint>
@@ -37,6 +40,8 @@
 #include "core/guest_address.h"
 #include "core/rex_log.h"
 #include "core/rex_ppc.h"
+
+#include "core/payload_bridge.h"
 
 REX_EXTERN(__imp__rex_PreloadInstance_Apply);
 REX_EXTERN(__imp__rex_PreloadInstance_Traverse);
@@ -67,6 +72,9 @@ std::atomic<uint32_t> g_completed{0u};
 REX_EXTERN(rex_PreloadInstance_Apply) {
   const uint32_t inst = ctx.r3.u32;
   __imp__rex_PreloadInstance_Apply(ctx, base);
+  if (refii_bridge_guest_gpu_present() != 0) {
+    return;
+  }
 
   const uint32_t handle = Plausible(inst) ? LoadGuestU32(base, inst + kInstHandle) : 0u;
   if (!Plausible(handle)) {
@@ -83,6 +91,9 @@ REX_EXTERN(rex_PreloadInstance_Apply) {
 REX_EXTERN(rex_PreloadInstance_Traverse) {
   const uint32_t inst = ctx.r3.u32;
   __imp__rex_PreloadInstance_Traverse(ctx, base);
+  if (refii_bridge_guest_gpu_present() != 0) {
+    return;
+  }
 
   const uint32_t handle = Plausible(inst) ? LoadGuestU32(base, inst + kInstHandle) : 0u;
   if (Plausible(handle)) {

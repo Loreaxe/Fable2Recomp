@@ -44,6 +44,9 @@ using Refii.Ui;
 /// (<see cref="Refii.Game.GameWindow.Ground"/>, which is also what the frames between the splash's close and this
 /// screen's create show).
 ///
+/// THE CLASSIC WINDOW. The game takes its screen down before it draws the new level itself; until its picture is there
+/// (<see cref="Refii.Game.GameClassicWindow.HoldsCover"/>) the last screen stays, and the cover does not go down.
+///
 /// THE TEXT is laid out as stated (<see cref="Fable3LoadingText"/>). The guest draws its tip with no outline
 /// (the tip builder sub_8230A0C0 passes the builder's outline byte 0) and no band behind it: on a 16:9 window
 /// it lands on the dark lower left of the art where the guest put it. Off 16:9 the picture's rule and the
@@ -143,8 +146,14 @@ public partial class Fable3LoadingScreen : Control
 		}
 		_lastLoadingPollGuestFrame = guestFrame;
 
+		bool held = Refii.Game.GameClassicWindow.HoldsCover;
 		if (HostBridge.GetLoadingScreen() is not { Screen: not 0u } loading)
 		{
+			if (held && Visible)
+			{
+				// The game took its screen down and has not drawn the new level yet: the last one stays.
+				return;
+			}
 			Visible = false;
 			_menuPillarbox.UpdateBars(false, Vector2.Zero, 0f);
 			Engine_UiLoadingScreen.Up = false;
@@ -206,7 +215,7 @@ public partial class Fable3LoadingScreen : Control
 			});
 		}
 
-		float cover = Mathf.Clamp(loading.Fade, 0f, 1f);
+		float cover = Engine_UiLoadingArt.HeldCover(loading.Fade, Visible ? _lastAppliedCover : 0f, held);
 
 		// The guest's cover (ls+0xD0) per screen, one line per tenth it crosses: the ramp is 15 updates long,
 		// so a screen logs about ten lines up and ten down, and a cover that never rises logs one.

@@ -114,6 +114,13 @@ public static class Engine_UiLoadingArt
 	public static float BackdropAlpha(float cover, bool worldUnder) => worldUnder ? Mathf.Clamp(cover, 0f, 1f) : 1f;
 
 	/// <summary>
+	/// The cover while something waits behind the screen (the Classic window, for the game's picture of the new
+	/// level): it still rises, and does not go down before the wait ends. Pure.
+	/// </summary>
+	public static float HeldCover(float cover, float shown, bool held) =>
+		held && shown > cover ? Mathf.Clamp(shown, 0f, 1f) : Mathf.Clamp(cover, 0f, 1f);
+
+	/// <summary>
 	/// Whether a sheet of <paramref name="sheet"/> size can hold a fold: only a square one can, so a
 	/// replacement authored at the screen's aspect is drawn whole instead.
 	/// </summary>

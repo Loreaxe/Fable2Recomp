@@ -231,12 +231,19 @@ public partial class GameWindow : Node
 			GameDirectory = platform?.GameDirectoryOverride ?? string.Empty,
 			AsyncGuestThread = platform?.AsyncGuestThread ?? false,
 			SkipShaderWarmupRelease = useStartup,
-			ExtraGuestArgs = platform?.ExtraGuestArgs ?? System.Array.Empty<string>(),
+			ExtraGuestArgs = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(
+				platform?.ExtraGuestArgs ?? System.Array.Empty<string>(), GameClassicWindow.GuestArguments())),
 			BeforeGuestInitialize = platform is null ? null : platform.BeforeGuestInitialize,
 			OnGuestBootStarted = platform is null ? null : platform.OnGuestBootStarted,
 			DeferFrontEndAttach = useStartup ? () => _startup is { HoldsFrontEnd: true } : null,
 		};
 		AddChild(_session);
+
+		// The game's own picture in the window; nothing at all unless the settings ask for it.
+		if (GameClassicWindow.CreateIfEnabled(() => _session is { } session && (session.Paused || session.Away), () => Engine_TitleGame.Active.GuestBoxUp) is { } classic)
+		{
+			AddChild(classic);
+		}
 
 		// Beside the session, not inside it: the guest's audio worker stalls if nothing drains
 		// its output, so this must be up for the whole life of the session.

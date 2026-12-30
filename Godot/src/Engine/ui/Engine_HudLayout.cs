@@ -528,7 +528,22 @@ public sealed partial class Engine_HudLayout
     /// scale or physical <see cref="CanvasExtent"/> projections.
     /// </summary>
     public static Vector2 HudExtent(Vector2 window) =>
-        HudExtent(window, Engine_UiAspectLock.HudMaxAspect);
+        ClampToPicture(HudExtent(window, Engine_UiAspectLock.HudMaxAspect), Engine_UiAspectLock.PictureAspect);
+
+    /// <summary>
+    /// <paramref name="extent"/> made lower where a picture of <paramref name="pictureAspect"/> under it leaves bars
+    /// above and below (<see cref="Engine_UiAspectLock.PictureAspect"/>), so that no piece lies on them. Pure.
+    /// </summary>
+    public static Vector2 ClampToPicture(Vector2 extent, float pictureAspect)
+    {
+        if (extent.X <= 0f || !float.IsFinite(pictureAspect) || pictureAspect <= 0f)
+        {
+            return extent;
+        }
+
+        float height = extent.X / pictureAspect;
+        return extent.Y > height ? new Vector2(extent.X, height) : extent;
+    }
 
     /// <summary>Pure overload of <see cref="HudExtent(Vector2)"/> for unit tests.</summary>
     public static Vector2 HudExtent(Vector2 window, float maxAspect)

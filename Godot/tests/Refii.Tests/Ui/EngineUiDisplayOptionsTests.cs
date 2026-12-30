@@ -82,4 +82,16 @@ public class EngineUiDisplayOptionsTests
 		page.Closed();
 		AssertThat(Refii.Camera.Engine_CameraFov.EffectiveOffsetDegrees).IsEqualApprox(baseline, 0.001f);
 	}
+
+	[TestCase]
+	public void InClassicTheAngleOfViewHasNoChoiceAndKeepsItsValue()
+	{
+		var values = new Dictionary<string, string> { [Refii.Camera.Engine_CameraFov.Key] = "10" };
+		List<Engine_UiDisplayOptions.Row> rows = Engine_UiDisplayOptions.Build(values, Resolutions, Vsyncs, classicPicture: true);
+		AssertThat(rows.Count).IsEqual(Engine_UiDisplayOptions.RowCount);
+		AssertThat(rows[4].Choices.Count).IsEqual(1);
+		var written = new Dictionary<string, string>();
+		Engine_UiDisplayOptions.Store(rows, row => rows[row].Index, written);
+		AssertThat(written[Refii.Camera.Engine_CameraFov.Key]).IsEqual("10");
+	}
 }

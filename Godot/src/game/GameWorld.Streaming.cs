@@ -88,12 +88,12 @@ public partial class GameWorld
 
 	/// <summary>
 	/// Turns the window's own 3D pass on or off, by what is on screen now. Asked every frame, and by
-	/// <see cref="GameVideo"/> in the frame a film covers or uncovers the scene.
+	/// <see cref="GameVideo"/> and <see cref="GameClassicWindow"/> in the frame they cover or uncover the scene.
 	/// </summary>
 	public static void DriveWindowPass(Viewport window)
 	{
 		bool sceneSeen = ShouldEnableSceneRendering(HasActiveWorld, CoverHeld, ReadyForWarmupAndSettle) &&
-			!GameVideo.HidesScene;
+			!GameVideo.HidesScene && !GameClassicWindow.HidesScene;
 		bool disable3D = !WindowDraws3D(sceneSeen, GameSplitView.Active);
 		if (window.Disable3D != disable3D)
 		{

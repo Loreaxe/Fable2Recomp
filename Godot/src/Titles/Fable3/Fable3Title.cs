@@ -76,6 +76,9 @@ public sealed class Fable3Title : Engine_TitleGame
 	public override bool OneScreen =>
 		Fable3GuiWorld.InSanctuary || Refii.Camera.Engine_CutsceneShot.Holds(Refii.Host.HostBridge.IsInGame);
 
+	/// <summary>A box or the save menu stops the game (the Classic window keeps the scene behind it).</summary>
+	public override bool GuestBoxUp => Fable3PointerStatements.BoxStops(Fable3Boxes.GuestUp);
+
 	/// <summary>Fable3Boxes presents the host's questions and notices and a mod's menu box in Fable 3's own box look.</summary>
 	public override bool PresentsHostBoxes => true;
 

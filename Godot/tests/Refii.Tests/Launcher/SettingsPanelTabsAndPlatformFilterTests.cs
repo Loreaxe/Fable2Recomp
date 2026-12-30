@@ -218,4 +218,85 @@ public sealed class SettingsPanelTabsAndPlatformFilterTests
 		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookOptionText).IsEqual("Classic Godot (Experimental)");
 		AssertThat(Refii.Launcher.SettingsPanel.ClassicLookExperimentalTooltip).Contains("Modern is recommended");
 	}
+
+	[TestCase]
+	public void ClassicIsInTheListOnlyWhereItCanRunOrIsSet()
+	{
+		string Looks(bool offered, string current) =>
+			string.Join(',', Refii.Launcher.SettingsPanel.LookOptions(offered, current).ConvertAll(o => o.Look));
+		AssertThat(Looks(false, "modern_fable")).IsEqual("modern_fable,modern_filmic,classic,custom");
+		AssertThat(Looks(true, "modern_fable")).IsEqual("modern_fable,modern_filmic,original,classic,custom");
+		AssertThat(Looks(false, RuntimeSettingsModel.OriginalLook)).IsEqual("modern_fable,modern_filmic,original,classic,custom");
+		AssertThat(Refii.Launcher.SettingsPanel.IsExperimentalLook(RuntimeSettingsModel.OriginalLook)).IsTrue();
+		AssertThat(Refii.Launcher.SettingsPanel.OriginalLookOptionText).IsEqual("Classic (Experimental)");
+	}
+
+	[TestCase]
+	public void ClassicIsOneChoiceForBothGames()
+	{
+		string folder = System.IO.Directory.CreateTempSubdirectory("refii-look-").FullName;
+		try
+		{
+			string fable2 = System.IO.Path.Combine(folder, "refii.toml"), fable3 = System.IO.Path.Combine(folder, "fable3.toml");
+			System.IO.File.WriteAllText(fable2, "lighting_model = \"classic\"\n");
+			System.IO.File.WriteAllText(fable3, "lighting_model = \"modern\"\n");
+			var model = new RuntimeSettingsModel();
+			model.ReloadFromPaths(fable2, fable3, ensureDefaults: false);
+
+			model.ApplyLook(RuntimeSettingsModel.OriginalLook);
+			AssertThat(model.CurrentLook()).IsEqual(RuntimeSettingsModel.OriginalLook);
+			// Should the picture not come, Godot's scene is the Modern one.
+			AssertThat(model.Values["lighting_model"]).IsEqual("modern");
+			AssertThat(System.IO.File.ReadAllText(fable2)).Contains("classic_window = true");
+			AssertThat(System.IO.File.ReadAllText(fable3)).Contains("classic_window = true");
+
+			model.ApplyLook("classic");
+			AssertThat(model.CurrentLook()).IsEqual("classic");
+			AssertThat(System.IO.File.ReadAllText(fable2)).Contains("classic_window = false");
+			AssertThat(System.IO.File.ReadAllText(fable3)).Contains("classic_window = false");
+			model.ApplyLook("modern_fable");
+			AssertThat(model.CurrentLook()).IsEqual("modern_fable");
+		}
+		finally
+		{
+			System.IO.Directory.Delete(folder, recursive: true);
+		}
+	}
+
+	[TestCase]
+	public void InClassicWhatOnlyGodotsSceneShowsIsGreyedOut()
+	{
+		var classic = new Dictionary<string, string> { [Refii.ClassicWindow.Engine_ClassicWindow.Key] = "true" };
+		var modern = new Dictionary<string, string>();
+		foreach (string key in new[] { "camera_fov_offset", "render_scaler", "msaa", "volumetric_fog", "water_quality", "foliage_density" })
+		{
+			AssertThat(SettingMetadata.LockReason(key, classic)).OverrideFailureMessage(key).IsEqual(SettingMetadata.ClassicSettingNote);
+			AssertThat(SettingMetadata.LockReason(key, modern)).OverrideFailureMessage(key).IsNull();
+		}
+
+		// The look itself, the window's settings and everything else stay open.
+		foreach (string key in new[] { Refii.ClassicWindow.Engine_ClassicWindow.Key, "display_resolution", "max_fps", "hdr_output",
+			"hud_aspect_lock", "mouse_sensitivity" })
+		{
+			AssertThat(SettingMetadata.LockReason(key, classic)).OverrideFailureMessage(key).IsNull();
+		}
+
+		AssertThat(SettingMetadata.ClassicPresetNote(classic)).IsEqual(SettingMetadata.ClassicSettingNote);
+		AssertThat(SettingMetadata.ClassicPresetNote(modern)).IsNull();
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void AGreyedOutEditorIsGreyedOutInside()
+	{
+		var box = new Godot.HBoxContainer();
+		var toggle = new Godot.CheckButton();
+		var slider = new Godot.HSlider();
+		box.AddChild(toggle);
+		box.AddChild(slider);
+		Refii.Launcher.SettingsPanel.DisableEditor(box);
+		AssertThat(toggle.Disabled).IsTrue();
+		AssertThat(slider.Editable).IsFalse();
+		box.Free();
+	}
 }

@@ -16,7 +16,29 @@ public static class Engine_UiAspectLock
 	public const string MenuKey = "menu_aspect_lock";
 	public const string DefaultLock = "16:9";
 
-	public static float HudMaxAspect { get; private set; } = 16f / 9f;
+	private static float _hudLock = 16f / 9f;
+	private static float _pictureAspect = float.PositiveInfinity;
+
+	/// <summary>The widest shape the HUD takes: the player's lock, and never wider than <see cref="PictureAspect"/>.</summary>
+	public static float HudMaxAspect => Math.Min(_hudLock, _pictureAspect);
+
+	/// <summary>
+	/// The shape of the picture under the HUD where it is not the window's: the classic window's, between its bars.
+	/// Infinite where the scene fills the window.
+	/// </summary>
+	public static float PictureAspect
+	{
+		get => _pictureAspect;
+		set
+		{
+			if (value != _pictureAspect)
+			{
+				_pictureAspect = value;
+				++Generation;
+			}
+		}
+	}
+
 	public static float MenuMaxAspect { get; private set; } = 16f / 9f;
 	public static int Generation { get; private set; }
 
@@ -56,9 +78,9 @@ public static class Engine_UiAspectLock
 	/// <summary>Applies explicit maximum aspect ratios (used internally and by unit tests).</summary>
 	internal static void Apply(float hudMaxAspect, float menuMaxAspect)
 	{
-		if (hudMaxAspect != HudMaxAspect || menuMaxAspect != MenuMaxAspect)
+		if (hudMaxAspect != _hudLock || menuMaxAspect != MenuMaxAspect)
 		{
-			HudMaxAspect = hudMaxAspect;
+			_hudLock = hudMaxAspect;
 			MenuMaxAspect = menuMaxAspect;
 			++Generation;
 		}

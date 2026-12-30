@@ -3509,12 +3509,15 @@ public partial class GameUi : Node, IGameTitleUi
 			guestFrame || _lastRawWorldSprites is null
 				? (_lastRawWorldSprites = HostBridge.GetWorldSprites())
 				: _lastRawWorldSprites;
-		bool rebuildSprites = guestFrame || !_worldSpritesBuiltOnce ||
+		// The classic window: the game's own picture holds its world icons, and Godot adds only the markers.
+		bool gameDraws = GameClassicWindow.HidesScene;
+		bool rebuildSprites = guestFrame || !_worldSpritesBuiltOnce || gameDraws != _lastGameDraws ||
 			_worldSprites.HasDeferredTextures || (_worldSpritesTwo?.HasDeferredTextures ?? false);
 		System.Collections.Generic.List<Engine_HudWorldSprites.Sprite> spritesTwo =
 			_worldSpriteListTwo ??= new System.Collections.Generic.List<Engine_HudWorldSprites.Sprite>();
 		if (rebuildSprites)
 		{
+			_lastGameDraws = gameDraws;
 			_worldSpritesBuiltOnce = true;
 			sprites.Clear();
 			spritesTwo.Clear();
@@ -3635,11 +3638,11 @@ public partial class GameUi : Node, IGameTitleUi
 			bool hostOnline = CoopSession.PeerStanding && !CoopSession.LocalCoop && !CoopSession.IsClient;
 			double clock = Godot.Time.GetTicksMsec() / 1000.0;
 			Engine_HudModMarkers.Compose(sprites, rawSprites, 1, split, CoopSession.LocalCoop, hostOnline,
-				_markerDistanceOne ??= guest => MarkerDistanceSquared(_spriteViews[0], guest), clock);
+				_markerDistanceOne ??= guest => MarkerDistanceSquared(_spriteViews[0], guest), clock, gameDraws);
 			if (split)
 			{
 				Engine_HudModMarkers.Compose(spritesTwo, rawSprites, 2, split, CoopSession.LocalCoop, hostOnline,
-					_markerDistanceTwo ??= guest => MarkerDistanceSquared(_spriteViews[1], guest), clock);
+					_markerDistanceTwo ??= guest => MarkerDistanceSquared(_spriteViews[1], guest), clock, gameDraws);
 			}
 		}
 
@@ -3697,6 +3700,7 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>Whether player two's sprite layer holds this split's sprites.</summary>
 	private bool _worldSpritesTwoFed;
 	private bool _worldSpritesBuiltOnce;
+	private bool _lastGameDraws;
 	private readonly Engine_HudAnchorTracker _pooledAnchorTracker = new();
 
 	private System.Func<Vector3, float?>? _markerDistanceOne;

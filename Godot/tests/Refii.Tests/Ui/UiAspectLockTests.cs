@@ -162,4 +162,38 @@ public class UiAspectLockTests
 			revealed: false, videoPlaying: false, takingStill: false, loadingShowing: false,
 			inGame: false, frontEndUp: true, pauseVisible: false, fullScreenBookVisible: false, hostBookOpen: false)).IsFalse();
 	}
+
+	[TestCase]
+	public void TheHudNeverGoesWiderThanThePictureUnderIt()
+	{
+		float hud = Engine_UiAspectLock.HudMaxAspect, menu = Engine_UiAspectLock.MenuMaxAspect;
+		try
+		{
+			Engine_UiAspectLock.Apply(32f / 9f, menu);
+			int generation = Engine_UiAspectLock.Generation;
+			Engine_UiAspectLock.PictureAspect = 16f / 9f;
+			AssertThat(Engine_UiAspectLock.HudMaxAspect).IsEqual(16f / 9f);
+			AssertThat(Engine_UiAspectLock.MenuMaxAspect).IsEqual(menu);
+			AssertThat(Engine_UiAspectLock.Generation).IsEqual(generation + 1);
+
+			// The player's lock is kept, and comes back when Godot draws the scene again.
+			Engine_UiAspectLock.PictureAspect = float.PositiveInfinity;
+			AssertThat(Engine_UiAspectLock.HudMaxAspect).IsEqual(32f / 9f);
+
+			// In a narrower window the HUD's height ends with the picture too; its width is the window's.
+			var window = new Godot.Vector2(1920f, 1200f);
+			Godot.Vector2 full = Engine_HudLayout.HudExtent(window);
+			Engine_UiAspectLock.PictureAspect = 16f / 9f;
+			Godot.Vector2 inside = Engine_HudLayout.HudExtent(window);
+			AssertThat(inside.X).IsEqualApprox(full.X, 0.001f);
+			AssertThat(inside.X / inside.Y).IsEqualApprox(16f / 9f, 0.001f);
+			AssertThat(Engine_HudLayout.HudExtent(new Godot.Vector2(1280f, 720f)).Y)
+				.IsEqualApprox(Engine_HudLayout.CanvasExtent(new Godot.Vector2(1280f, 720f)).Y, 0.001f);
+		}
+		finally
+		{
+			Engine_UiAspectLock.PictureAspect = float.PositiveInfinity;
+			Engine_UiAspectLock.Apply(hud, menu);
+		}
+	}
 }

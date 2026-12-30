@@ -55,6 +55,8 @@ set(REFII_PAYLOAD_EXPORT_SOURCE
 #                            host-only kinds, the same for every title (core/refii_mod_requests.h).
 #   mod_bus.cpp              the native text bus (core/refii_mod_bus.h): a hard mod's handler for any
 #                            catalog event by name, run by each title's bus over the fields Lua gets.
+#   exposure_hooks.cpp       the brightness of the game's own picture, which its CPU measures: the
+#                            surface is stated, so that the graphics driver copies it back.
 #
 # Staged for the install-time build as recompile/payload_core_sources.cmake
 # (REFII_PAYLOAD_CORE_SOURCES), separately from a title's hook_sources.cmake.
@@ -69,6 +71,7 @@ set(REFII_PAYLOAD_CORE_SOURCES
     ${REFII_PAYLOAD_ROOT}/src/core/lua_gc_slice.cpp
     ${REFII_PAYLOAD_ROOT}/src/core/d3d_no_gpu.cpp
     ${REFII_PAYLOAD_ROOT}/src/core/cloth_hooks.cpp
+    ${REFII_PAYLOAD_ROOT}/src/core/exposure_hooks.cpp
     ${REFII_PAYLOAD_ROOT}/src/core/door_pose_hooks.cpp
 )
 

@@ -32,6 +32,10 @@
 // to its render object with sub_821C20E0(id, message, ring) (0x82624E20). The id indexes the twin
 // table *0x835A0080 (sub_8220CF10), so a twin's stream is the one written from the D its id was
 // last posted with. The object's end is its remove (sub_82625010 -> sub_82C708C8, world_hooks.cpp).
+//
+// WHO DRAWS. Modern without a graphics system: nobody reads the streams, so the simulation and its writers
+// are skipped. With one (refii_bridge_guest_gpu_present) the game draws them itself: they run, and in
+// Modern nothing of them is stated to the host. Classic runs and states them.
 
 #include <cstdint>
 #include <cstring>
@@ -140,8 +144,12 @@ void StateTrail(const uint8_t* base, uint32_t kind, uint32_t writer, uint32_t da
 
 // (W, D + 4, n) -> the byte offset of n vertices, -1 when there was no room.
 REX_EXTERN(rex_ParticleQuads_WriteStream) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u32 = kNoOffset;
+    return;
+  }
+  if (refii_bridge_is_classic_renderer() == 0) {
+    __imp__rex_ParticleQuads_WriteStream(ctx, base);
     return;
   }
   const uint32_t data = ctx.r4.u32 - 4u;
@@ -164,8 +172,12 @@ REX_EXTERN(rex_ParticleQuads_WriteStream) {
 
 // (W, D + 4, n) -> the byte offset of c + 3 points, -1 when refused or out of room.
 REX_EXTERN(rex_ParticleTrail_WriteStream) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u32 = kNoOffset;
+    return;
+  }
+  if (refii_bridge_is_classic_renderer() == 0) {
+    __imp__rex_ParticleTrail_WriteStream(ctx, base);
     return;
   }
   const uint32_t writer = ctx.r3.u32;
@@ -179,8 +191,12 @@ REX_EXTERN(rex_ParticleTrail_WriteStream) {
 }
 
 REX_EXTERN(rex_ParticleDoubleTrail_WriteStream) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u32 = kNoOffset;
+    return;
+  }
+  if (refii_bridge_is_classic_renderer() == 0) {
+    __imp__rex_ParticleDoubleTrail_WriteStream(ctx, base);
     return;
   }
   const uint32_t writer = ctx.r3.u32;
@@ -212,7 +228,7 @@ REX_EXTERN(rex_RenderObject_PostMessage) {
 }
 
 REX_EXTERN(rex_ParticleEmitter_WriteStream) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }
@@ -220,7 +236,7 @@ REX_EXTERN(rex_ParticleEmitter_WriteStream) {
 }
 
 REX_EXTERN(rex_ParticleEmitter_Submit) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     ctx.r3.u64 = 0u;
     return;
   }
@@ -228,7 +244,7 @@ REX_EXTERN(rex_ParticleEmitter_Submit) {
 }
 
 REX_EXTERN(rex_CParticleEmitterInstance_vf9) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     AdvanceParticleClockOnly(ctx, base);
     return;
   }
@@ -236,7 +252,7 @@ REX_EXTERN(rex_CParticleEmitterInstance_vf9) {
 }
 
 REX_EXTERN(rex_CStandardParticleEmitterInstance_vf9) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     AdvanceParticleClockOnly(ctx, base);
     return;
   }
@@ -244,7 +260,7 @@ REX_EXTERN(rex_CStandardParticleEmitterInstance_vf9) {
 }
 
 REX_EXTERN(rex_CSplineParticleEmitterInstance_vf9) {
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     AdvanceParticleClockOnly(ctx, base);
     return;
   }

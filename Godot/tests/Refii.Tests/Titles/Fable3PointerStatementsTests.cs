@@ -43,6 +43,31 @@ public class Fable3PointerStatementsTests
 		AssertThat(Fable3PointerStatements.GuestHoldsThePad).IsFalse();
 	}
 
+	/// <summary>A box that stops the game keeps the scene behind it, and so does the save menu, which is no box; not a card the game goes on under.</summary>
+	[TestCase]
+	public void ABoxThatStopsTheGameIsUp()
+	{
+		Fresh();
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsFalse();
+
+		Fable3PointerStatements.StateBoxHold(0x1000u, true);
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsTrue();
+		AssertThat(Fable3PointerStatements.BoxStops(false)).IsFalse();
+		Fable3PointerStatements.StateBoxHold(0x1000u, false);
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsFalse();
+
+		Fable3PointerStatements.StateUiMode(true);
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsTrue();
+		AssertThat(Fable3PointerStatements.BoxStops(false)).IsTrue();
+		Fable3PointerStatements.Clear();
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsFalse();
+
+		// The epilogue and the credits are screens of the GUI, and black where the game wants them so.
+		Fable3PointerStatements.StateGuiMode(true);
+		AssertThat(Fable3PointerStatements.BoxStops(true)).IsFalse();
+		Fable3PointerStatements.Clear();
+	}
+
 	[TestCase]
 	public void TheGuisPauseHoldsThePadWhileItIsOnTop()
 	{

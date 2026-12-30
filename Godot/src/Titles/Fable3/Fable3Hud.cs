@@ -245,7 +245,7 @@ public partial class Fable3Hud : Fable3Canvas
 	protected override void Frame(double delta)
 	{
 		bool active = !Refii.Core.Engine_RdHealth.IsDeviceLost &&
-			!Refii.Game.GameWorld.CoverHeld &&
+			!Refii.Game.GameWorld.CoverHeld && !Refii.Game.GameClassicWindow.HoldsCover &&
 			!Refii.Game.GameVideo.PlayedWithin(2) &&
 			!Fable3Splash.Showing;
 		_fade.UnderUi = FadeUnderUi(Fable3Boxes.GuestUp, Fable3Boxes.RefiiUp, Fable3Keyboard.IsOpen, Fable3HostOptions.IsOpen, Fable3Splash.Showing);

@@ -147,6 +147,35 @@ public static class Engine_OwnWords
 
 	/// <summary>The shell's words, both titles.</summary>
 	public static readonly Table Shared = new Table()
+		// The Classic look's graphics driver did not start (GameClassicWindow): Godot draws, in the Modern look.
+		.Add("REFII_CLASSIC_NOT_STARTED", "The Classic look could not start on this computer. You are playing in the Modern look.",
+			"Le style Classic n'a pas pu démarrer sur cet ordinateur. Vous jouez avec le style Modern.",
+			"Der Classic-Look konnte auf diesem Computer nicht starten. Du spielst im Modern-Look.",
+			"Lo stile Classic non si è avviato su questo computer. Stai giocando con lo stile Modern.",
+			"El estilo Classic no se pudo iniciar en este equipo. Estás jugando con el estilo Modern.",
+			"Вид Classic не удалось запустить на этом компьютере. Игра идёт в виде Modern.",
+			"Nie udało się uruchomić stylu Classic na tym komputerze. Grasz w stylu Modern.",
+			"Vzhled Classic se na tomto počítači nepodařilo spustit. Hraješ ve vzhledu Modern.",
+			"A Classic megjelenés nem indult el ezen a számítógépen. A Modern megjelenéssel játszol.",
+			"このコンピューターではClassic表示を開始できませんでした。Modern表示でプレイしています。",
+			"이 컴퓨터에서 Classic 화면을 시작할 수 없습니다. Modern 화면으로 플레이합니다.",
+			"此電腦無法啟動 Classic 畫面。目前以 Modern 畫面進行遊戲。")
+		// The same, where the driver is there and cannot use the graphics card.
+		.Add("REFII_CLASSIC_NOT_ON_THIS_CARD", "This graphics card cannot show the Classic look yet. You are playing in the Modern look.",
+			"Cette carte graphique ne peut pas encore afficher le style Classic. Vous jouez avec le style Modern.",
+			"Diese Grafikkarte kann den Classic-Look noch nicht anzeigen. Du spielst im Modern-Look.",
+			"Questa scheda grafica non può ancora mostrare lo stile Classic. Stai giocando con lo stile Modern.",
+			"Esta tarjeta gráfica todavía no puede mostrar el estilo Classic. Estás jugando con el estilo Modern.",
+			"Эта видеокарта пока не может показать вид Classic. Игра идёт в виде Modern.",
+			"Ta karta graficzna nie może jeszcze wyświetlić stylu Classic. Grasz w stylu Modern.",
+			"Tato grafická karta zatím neumí zobrazit vzhled Classic. Hraješ ve vzhledu Modern.",
+			"Ez a videokártya még nem tudja megjeleníteni a Classic megjelenést. A Modern megjelenéssel játszol.",
+			"このグラフィックカードではまだClassic表示を使用できません。Modern表示でプレイしています。",
+			"이 그래픽 카드에서는 아직 Classic 화면을 표시할 수 없습니다. Modern 화면으로 플레이합니다.",
+			"此顯示卡尚無法顯示 Classic 畫面。目前以 Modern 畫面進行遊戲。")
+		.Add("REFII_NOT_IN_CLASSIC", "Not used in Classic", "Sans effet en Classic", "Ohne Wirkung in Classic",
+			"Senza effetto in Classic", "Sin efecto en Classic", "Не действует в Classic", "Nie działa w Classic",
+			"V Classic bez účinku", "Classic módban hatástalan", "Classicでは無効", "Classic에서는 적용 안 됨", "Classic 中無效")
 		.Add("REFII_PLAYER_1", "Player 1", "Joueur 1", "Spieler 1", "Giocatore 1", "Jugador 1", "Игрок 1", "Gracz 1",
 			"Hráč 1", "1-es játékos", "プレイヤー 1", "플레이어 1", "玩家 1")
 		.Add("REFII_PLAYER_2", "Player 2", "Joueur 2", "Spieler 2", "Giocatore 2", "Jugador 2", "Игрок 2", "Gracz 2",

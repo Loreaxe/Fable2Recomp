@@ -275,13 +275,18 @@ public partial class Fable3WorldIcons : SubViewportContainer
 		// back to 1 by sub_825C1D28 (`@Hud.Root`, Fable3Elements.HudHidden), so nothing of the HUD is
 		// drawn then.
 		bool hudHidden = Fable3Elements.HudHidden;
-		bool guestRefresh = Refii.Core.Engine_GuestFrame.Changed || !_hasSpriteSnapshot || hudHidden != _lastHudHidden || split != _lastSplit;
+		// The classic window: the game's own picture holds its world icons and the emotion choices with their
+		// ring. Godot keeps what stands on an element of the HUD, the partners' markers and the mods'.
+		bool gameDraws = GameClassicWindow.HidesScene;
+		bool guestRefresh = Refii.Core.Engine_GuestFrame.Changed || !_hasSpriteSnapshot || hudHidden != _lastHudHidden || split != _lastSplit ||
+			gameDraws != _lastGameDraws;
 		bool hasModMarkers = !hudHidden && Engine_HudModMarkers.Count != 0;
 		if (guestRefresh)
 		{
 			_hasSpriteSnapshot = true;
 			_lastHudHidden = hudHidden;
 			_lastSplit = split;
+			_lastGameDraws = gameDraws;
 			_guestSprites.Clear();
 			_guestSpritesTwo.Clear();
 			_markerSprites.Clear();
@@ -300,6 +305,11 @@ public partial class Fable3WorldIcons : SubViewportContainer
 					if (sprite.Type is MarkerHero or MarkerHenchman)
 					{
 						_markerSprites.Add(sprite);
+						continue;
+					}
+
+					if (Refii.ClassicWindow.Engine_ClassicWindow.GameDrawsIcon(gameDraws, sprite.Pooled))
+					{
 						continue;
 					}
 
@@ -530,6 +540,7 @@ public partial class Fable3WorldIcons : SubViewportContainer
 	private bool _hasSpriteSnapshot;
 	private bool _lastHudHidden;
 	private bool _lastSplit;
+	private bool _lastGameDraws;
 	private bool _hadDrawnOverlay;
 	private (ulong One, ulong Two) _heroesSnapshot;
 	private IReadOnlyList<EmotionChoice> _choicesSnapshot = System.Array.Empty<EmotionChoice>();

@@ -5,7 +5,8 @@
 //   `cmplwi cr6,r9,0`             TU1 0x8221434C | disc 0x82214484
 //   `beq`                         TU1 0x82214350 | disc 0x82214488
 // The midasm sits on the compare: outside the classic renderer the reader sees 0, so the guest's LOD
-// selection stays off (Godot owns LOD) without a store into the guest's global.
+// selection stays off (Godot owns LOD) without a store into the guest's global. With a graphics system
+// the game draws, so the frame an object was last drawn in is true and the reader keeps its switch.
 #include <cstdint>
 
 #include "core/rex_ppc.h"
@@ -13,7 +14,7 @@
 #include "core/payload_bridge.h"
 
 void RefiiRenderLoddingRead(PPCRegister& r9) {
-    if (refii_bridge_is_classic_renderer() == 0) {
+    if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
         r9.u64 = 0u;
     }
 }

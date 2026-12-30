@@ -127,7 +127,8 @@ REX_EXTERN(rex_DrawScene) {
   StateWarmedViews();
   ++g_frame;
 
-  if (refii_bridge_is_classic_renderer() != 0) {
+  // With a graphics system the game draws its own picture, whatever Godot's renderer is.
+  if (refii_bridge_is_classic_renderer() != 0 || refii_bridge_guest_gpu_present() != 0) {
     __imp__rex_DrawScene(ctx, base);
     return;
   }

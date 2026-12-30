@@ -54,6 +54,7 @@ public static class Engine_UiGameTemplates
               "name": "DynamicSkyAndWeather",
               "tag": "REFII_F2_DYNAMIC_SKY",
               "command": "options:weather",
+              "when": "!classic-picture",
               "hostOnly": true,
               "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
               "counted": false

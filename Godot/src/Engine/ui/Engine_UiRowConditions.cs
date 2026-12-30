@@ -37,11 +37,14 @@ public static class Engine_UiRowConditions
 	/// <summary>The menu's hero carries gold — the gift list's Gold row, spawned only then.</summary>
 	public const string HasGold = "has-gold";
 
+	/// <summary>The game draws its own picture (the Classic look), so what only Godot's scene shows does nothing.</summary>
+	public const string ClassicPicture = "classic-picture";
+
 	/// <summary>The facts a list's builder states, for the validator and the Studio.</summary>
 	public static readonly string[] BuilderFacts = { PlayerTwo };
 
 	/// <summary>Every name the game states — the builders' facts and what the in-game UI registers.</summary>
-	public static readonly string[] Game = { PlayerTwo, PlayerTwoHero, Coop, CoopOnline, CoopClient, InGame, HasGold };
+	public static readonly string[] Game = { PlayerTwo, PlayerTwoHero, Coop, CoopOnline, CoopClient, InGame, HasGold, ClassicPicture };
 
 	private static readonly Dictionary<string, Func<bool>> Registered = new(StringComparer.Ordinal);
 

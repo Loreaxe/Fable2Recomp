@@ -1,5 +1,7 @@
 #include "core/locked_settings.h"
 
+#include "core/rex_log.h"
+
 #include <string_view>
 #include <utility>
 
@@ -9,6 +11,8 @@ namespace {
 constexpr std::string_view kSingleProfile = "kernel.single_profile";
 constexpr std::string_view kOnline = "rexnet.enabled";
 constexpr std::string_view kOpenPorts = "net.open_ports";
+constexpr std::string_view kReadback = "gpu.xenos.readback_resolve";
+constexpr std::string_view kInterlockPath = "gpu.xenos.allow_interlock_path";
 
 }  // namespace
 
@@ -50,6 +54,23 @@ rex::Result<void> LockPortsToRexNet(rex::SettingsRegistry& settings) {
     }
   }
   return settings.SetText(SettingLayer::kLock, kOpenPorts, open);
+}
+
+rex::Result<void> KeepReadbackOn(rex::SettingsRegistry& settings) {
+  const auto readback = settings.Find(kReadback);
+  if (!readback.has_value() || (*readback)->GetText() != "none") {
+    return {};
+  }
+  REXLOG_WARN("Refii: {} is \"fast\", \"none\" would change the game's own brightness", kReadback);
+  return settings.SetText(rex::SettingLayer::kLock, kReadback, "fast");
+}
+
+rex::Result<void> KeepInterlockPathOff(rex::SettingsRegistry& settings) {
+  return settings.SetText(rex::SettingLayer::kLock, kInterlockPath, "false");
+}
+
+bool IsXenosDriverLoaded(const rex::SettingsRegistry& settings) {
+  return settings.Find(kReadback).has_value();
 }
 
 }  // namespace refii::settings

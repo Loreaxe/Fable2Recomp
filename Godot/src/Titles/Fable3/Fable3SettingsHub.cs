@@ -25,7 +25,11 @@ public sealed class Fable3SettingsHub : Engine_UiHostOptionsPage
 		_rows.Clear();
 		_rows.Add((Engine_UiControlsPage.PageTitle, Engine_UiControlsPage.OpenCommand));
 		_rows.Add((Engine_UiDisplayOptions.Page.Title, Engine_UiDisplayOptions.OpenCommand));
-		_rows.Add((Engine_UiWeatherOptions.Title, Engine_UiWeatherOptions.OpenCommand));
+		// Godot's sky is in no picture the game draws itself.
+		if (!Refii.Game.GameClassicWindow.Active)
+		{
+			_rows.Add((Engine_UiWeatherOptions.Title, Engine_UiWeatherOptions.OpenCommand));
+		}
 		_rows.Add((Refii.Text.Engine_OwnWords.Say("REFII_MP_INVITATIONS"), Fable3Invitations.OpenCommand));
 		foreach (ModSettingsUi.Page mod in ModSettingsUi.Pages)
 		{

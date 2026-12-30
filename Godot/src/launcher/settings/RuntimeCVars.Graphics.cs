@@ -375,6 +375,12 @@ public static partial class RuntimeCVarsGodot
             "modern|Modern,classic|Classic",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
+        new(Refii.ClassicWindow.Engine_ClassicWindow.Key, LightingCategory, RuntimeCVarType.Bool, "false",
+            "Show the picture the game draws itself, as on the console, in place of Godot's scene, under this "
+            + "game's own menus and HUD. It has the console's resolution and 30 pictures a second, and none of the graphics "
+            + "settings or mods that change the scene show in it. Locked at launch; changing takes effect on restart.",
+            ApplyTiming: SettingApplyTiming.NextLaunch),
+
         new("bloom_scale", LightingCategory, RuntimeCVarType.Double, "0.25",
             "Multiplier on the scene's bloom in the modern compositor. 0.25, the default, "
             + "balances scene bloom with volumetric fog scattering; 0.0 disables scene bloom; higher values "

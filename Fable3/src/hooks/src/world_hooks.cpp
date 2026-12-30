@@ -82,6 +82,8 @@
 // here (0x82C73C04..0x82C73C4C): cmd+8 owner index or -1 → twin `dword_835A0080[idx]`, +12 texture
 // name hash, +16 position, +32 direction, +48/+52 half sizes, +56 life, +60 flag byte (+64 a
 // float Fable 2's command lacks, left out of the shell's row). Not queued: the host draws decals.
+// With a graphics system (refii_bridge_guest_gpu_present) the game's own decal pass runs and drains the list,
+// so there the command is stated and executed.
 // sub_82CD46A8(twin) is a twin releasing its decals (its teardown, 0x82CD476C unlinks nodes whose
 // +8 is the twin); sub_82CA79C8() clears the list.
 //
@@ -157,6 +159,7 @@ REX_EXTERN(__imp__rex_ParticleSystem_Flush);
 REX_EXTERN(__imp__rex_ParticleSystem_SaturationMask);
 REX_EXTERN(__imp__rex_RenderTwin_ReleaseDecals);
 REX_EXTERN(__imp__rex_Decal_ClearAll);
+REX_EXTERN(__imp__rex_Decal_ExecuteRenderCommand);
 REX_EXTERN(__imp__rex_RenderScene_AddObject);
 REX_EXTERN(__imp__rex_RenderScene_RemoveObject);
 REX_EXTERN(__imp__rex_CECGraphicAppearanceLight_SyncToRender);
@@ -450,6 +453,10 @@ REX_EXTERN(rex_Decal_ExecuteRenderCommand) {
     words[14] = refii::GuestByte(base, command + 60u);
     words[15] = owner_entity;
     refii_bridge_world_decal_stated(words);
+  }
+  if (refii_bridge_guest_gpu_present() != 0) {
+    __imp__rex_Decal_ExecuteRenderCommand(ctx, base);
+    return;
   }
   // The executor's own return (`li r3, 0` at 0x82C73D2C); its push is not made.
   ctx.r3.u64 = 0u;

@@ -119,6 +119,8 @@ int32_t refii_bridge_guest_gpu_present(void);
 // The guest's CPU reads the next resolve to this physical address, counted from the command it
 // writes next, by its physical address or 0 (rex/gpu/graphics_system.h).
 void refii_bridge_guest_cpu_reads_resolve(uint32_t physical_address, uint32_t command_address);
+// The same where the data of the resolve before it will do, so nothing waits for the GPU.
+void refii_bridge_guest_cpu_reads_last_resolve(uint32_t physical_address);
 
 // Renderer mode switch (0 = Modern, 1 = Classic): latched once per game session by the host
 // before guest boot so payload hooks can safely skip Classic-only scene/particle work in Modern.

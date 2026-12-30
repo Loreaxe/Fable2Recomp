@@ -106,10 +106,11 @@ bool ShouldPublishPoseInModern(const uint8_t* base, uint32_t comp6) {
 //     buffer upload sub_82CC7E78 (disc 0x82C94050);
 //   cloth path 0x82260D00 (disc 0x822621F0), under the cloth dispatch and cloth-item creation;
 //     the result is not read.
-// Modern: Godot skins from the published pose, so 0 drops the build and the upload.
+// Modern: Godot skins from the published pose, so 0 drops the build and the upload. With a graphics
+// system the game skins its own picture from them, so there they are made.
 REX_EXTERN(rex_lhSkinning_BuildGpuPalette) {
   refii_bridge_ensure_alternate_signal_stack();
-  if (refii_bridge_is_classic_renderer() == 0) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     static std::atomic<bool> logged{false};
     if (!logged.exchange(true, std::memory_order_relaxed)) {
       REXLOG_INFO("[anim] skin palette build skipped (Modern)");
@@ -122,8 +123,8 @@ REX_EXTERN(rex_lhSkinning_BuildGpuPalette) {
 
 REX_EXTERN(rex_lhSkeleton_PublishPose) {
   const uint32_t comp6 = ctx.r3.u32;
-  if (refii_bridge_is_classic_renderer() == 0 && base != nullptr && PlausibleGuest(comp6) &&
-      !ShouldPublishPoseInModern(base, comp6)) {
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 &&
+      base != nullptr && PlausibleGuest(comp6) && !ShouldPublishPoseInModern(base, comp6)) {
     ctx.r3.u64 = 0u;
     return;
   }

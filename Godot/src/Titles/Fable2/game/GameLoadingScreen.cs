@@ -202,7 +202,10 @@ public partial class GameLoadingScreen : Node
 	/// build. Not a save's "Saving content" (fixed art), which comes down in a few seconds, nor a
 	/// screen whose layout has not answered yet.
 	/// </summary>
-	public bool IsLevelLoad => IsShowing && (_layout is { IsSplit: true } || GameWorld.CoverHeld);
+	public bool IsLevelLoad => IsShowing && (_layout is { IsSplit: true } || CoverHeld);
+
+	/// <summary>The world's cover, and in the classic window also the wait for the game's first picture.</summary>
+	private static bool CoverHeld => GameWorld.CoverHeld || GameClassicWindow.HoldsCover;
 
 	/// <summary>What the last poll saw, for the log line.</summary>
 	private string _reported = string.Empty;
@@ -277,7 +280,7 @@ public partial class GameLoadingScreen : Node
 		}
 
 		uint guestFrame = Refii.Core.Engine_GuestFrame.Frame;
-		if (!IsShowing && !GameWorld.CoverHeld && guestFrame != 0u && guestFrame == _lastLoadingPollGuestFrame)
+		if (!IsShowing && !CoverHeld && guestFrame != 0u && guestFrame == _lastLoadingPollGuestFrame)
 		{
 			return;
 		}
@@ -301,10 +304,10 @@ public partial class GameLoadingScreen : Node
 
 		if (HostBridge.GetLoadingScreen() is not { } loading || loading.Screen == 0)
 		{
-			if (GameWorld.CoverHeld)
+			if (CoverHeld)
 			{
 				HoldCover("[game-loading] the guest dropped its loading screen while the world " +
-					"build holds its level change or classic settles its shaders — covering until both release it");
+					"build holds its level change, classic settles its shaders or the game has not drawn it yet — covering until then");
 				return;
 			}
 
@@ -314,7 +317,7 @@ public partial class GameLoadingScreen : Node
 
 		if (HostBridge.GetLoadingScreenArt() is not { } art || art.Name.Length == 0)
 		{
-			if (GameWorld.CoverHeld)
+			if (CoverHeld)
 			{
 				HoldCover("[game-loading] the guest wants a loading screen but its art is " +
 					"unreadable — covering while the world build holds");
@@ -382,7 +385,7 @@ public partial class GameLoadingScreen : Node
 		// THE GUEST'S OWN FADE, applied as alpha — except while Godot's world build or streaming
 		// cover is holding over a guest that has already started fading out its loading screen,
 		// so the screen stays opaque instead of showing an incomplete world through a partial fade.
-		float fade = GameWorld.CoverHeld && GameWorld.FreezeGuestForLoad
+		float fade = GameClassicWindow.HoldsCover || (GameWorld.CoverHeld && GameWorld.FreezeGuestForLoad)
 			? 1f
 			: Mathf.Clamp(loading.Fade, 0f, 1f);
 

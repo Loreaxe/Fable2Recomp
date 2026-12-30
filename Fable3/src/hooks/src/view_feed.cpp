@@ -97,7 +97,8 @@ void PublishEntityStep(uint8_t* base, bool from_hf) {
       from_hf ? (refii_bridge_guest_frame() + 1u) : refii_bridge_guest_frame();
 
   const refii::hostcore::GuestMemoryView memory{base, refii_bridge_guarded_copy_fn()};
-  if (refii_bridge_is_classic_renderer() == 0) {
+  // The game's own LOD selection stays on where the game draws (a graphics system is there).
+  if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0) {
     GuestByte(base, static_cast<uint32_t>(kRenderLoddingByte)) = 0u;
   }
   const uint32_t em = refii::fable3::walk::EntityManager(memory);
