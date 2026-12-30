@@ -360,13 +360,20 @@ public partial class Engine_PostFxEffect
     {
         Engine_PostFxModel.Derived d = _derived;
         pass.Set("ps_g_DepthOfFieldPlanes",
-            1f / MathF.Max(d.DofNearFocal - d.DofNearPlane, 1e-4f), d.DofNearFocal,
-            d.DofFarFocal, 1f / MathF.Max(d.DofFarPlane - d.DofFarFocal, 1e-4f));
+            DofSlope(d.DofNearFocal - d.DofNearPlane), d.DofNearFocal,
+            d.DofFarFocal, DofSlope(d.DofFarPlane - d.DofFarFocal));
         pass.Set("ps_g_DepthOfFieldUnitMaxBlurNearFar", d.DofNearBlur, d.DofFarBlur);
         (float q, float nearQ) = PerspectiveConstants(_frameProjection);
         pass.Set("ps_g_PerspectiveConstants", q, -nearQ);
         return (q, nearQ);
     }
+
+    /// <summary>
+    /// The reciprocal of a blur range, its sign kept: a range stated the wrong way round takes no
+    /// blur, since the stage raises the product to zero. Fable 3's Sanctuary states a near plane of
+    /// 35.86 m behind a near focal plane of 5.23 m, with the full near blur, and the title shows none.
+    /// </summary>
+    internal static float DofSlope(float range) => 1f / (range < 0f ? MathF.Min(range, -1e-4f) : MathF.Max(range, 1e-4f));
 
     private void SetGaussWeights(Engine_ClassicPostPass pass, float[] weights)
     {
