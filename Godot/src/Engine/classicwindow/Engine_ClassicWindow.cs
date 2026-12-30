@@ -63,6 +63,22 @@ public sealed class Engine_ClassicWindow
 	/// </summary>
 	public const int CoverPictures = 30;
 
+	/// <summary>
+	/// The player is told that shaders are being prepared once the game ended no frame for this long while the
+	/// driver still has some to create. With the graphics card's own cache filled, all of them take under a second.
+	/// </summary>
+	public const double PreparingSeconds = 1.0;
+
+	/// <summary>
+	/// The line "Preparing shaders 120 / 312": how many are ready and of how many, or null for no line. Pure.
+	/// </summary>
+	/// <param name="stored">The pipelines the driver creates in the background at the start.</param>
+	/// <param name="pending">Those of them still to come.</param>
+	/// <param name="sinceFrame">Seconds since the game last ended a frame, while it was not held.</param>
+	/// <param name="filmUp">A film covers the window: there is something to see.</param>
+	public static (uint Ready, uint All)? Preparing(uint stored, uint pending, double sinceFrame, bool filmUp) =>
+		pending == 0 || pending > stored || filmUp || sinceFrame < PreparingSeconds ? null : (stored - pending, stored);
+
 	/// <summary>The most one frame counts: while Godot itself hangs for seconds, nobody looked for a picture.</summary>
 	public const double LongestStep = 0.1;
 

@@ -49,6 +49,10 @@ public partial class GameClassicWindow : CanvasLayer
 	private bool _firstShown;
 	private bool _staleReported;
 	private bool _noDriver;
+	private Label _preparing = null!;
+	private uint _framesEnded;
+	private double _sinceFrameEnded;
+	private bool _preparingSaid;
 
 	/// <summary>The node when this session's settings ask for it, otherwise null.</summary>
 	public static GameClassicWindow? CreateIfEnabled(Func<bool> guestHeld, Func<bool> boxUp)
@@ -103,6 +107,22 @@ public partial class GameClassicWindow : CanvasLayer
 		};
 		_view.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		_root.AddChild(_view);
+
+		// Over the load screen, as the console's own surfaces stand.
+		var over = new CanvasLayer { Name = "PreparingLayer", Layer = Refii.Ui.Engine_UiLoadingScreen.ConsoleLayer };
+		_preparing = new Label
+		{
+			Name = "Preparing",
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Bottom,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			Visible = false,
+		};
+		_preparing.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		_preparing.AddThemeColorOverride("font_color", Colors.White);
+		_preparing.AddThemeColorOverride("font_outline_color", Colors.Black);
+		over.AddChild(_preparing);
+		AddChild(over);
 	}
 
 	public override void _Process(double delta)
@@ -143,6 +163,7 @@ public partial class GameClassicWindow : CanvasLayer
 		_texture.BoxUp = _sinceBox <= Engine_ClassicWindow.BoxLingerSeconds;
 		(bool arrived, bool compiling) = Pictures();
 		bool held = GuestHeld?.Invoke() ?? false;
+		bool preparing = Prepare(held, delta);
 		ReportGap(arrived, held, delta);
 		bool shown = _rules.Step(new Engine_ClassicWindow.Frame(
 			HasWorld: GameWorld.HasActiveWorld,
@@ -151,7 +172,7 @@ public partial class GameClassicWindow : CanvasLayer
 			LayerShown: Visible,
 			GuestHeld: held,
 			NewPicture: arrived,
-			Compiling: compiling,
+			Compiling: compiling || preparing,
 			Loading: _rules.HoldsCover && HostBridge.GetRenderFence() is { BlocksLevelLoad: true }), delta);
 		ReportCover(delta);
 		Report();
@@ -178,6 +199,43 @@ public partial class GameClassicWindow : CanvasLayer
 			0u, Refii.Ui.Engine_UiModBoxes.Resolve(0), string.Empty, Refii.Text.Engine_OwnWords.Say(Engine_ClassicWindow.NotStartedKey(HostBridge.GuestGpuRefusedCard())), 10f);
 		SetProcess(false);
 		QueueFree();
+	}
+
+	/// <summary>
+	/// Whether the driver still creates pipelines of earlier sessions. When a draw waits for one the game stands,
+	/// before the title over a black window: then a line says what it waits for.
+	/// </summary>
+	private bool Prepare(bool held, double delta)
+	{
+		(uint stored, uint pending) = HostBridge.GuestPipelineProgress();
+		if (pending == 0 && !_preparingSaid)
+		{
+			return false;
+		}
+		uint ended = HostBridge.GuestPictureCounts().Frames;
+		_sinceFrameEnded = ended != _framesEnded ? 0.0 : held ? _sinceFrameEnded : _sinceFrameEnded + delta;
+		_framesEnded = ended;
+
+		string? line = Engine_ClassicWindow.Preparing(stored, pending, _sinceFrameEnded, GameVideo.FilmUp) is (var ready, var all)
+			? Refii.Text.Engine_OwnWords.Say("REFII_CLASSIC_PREPARING", ready, all)
+			: null;
+		if (line is not null && !_preparingSaid)
+		{
+			GD.Print($"[classic-window] the game waits for its shaders: {stored - pending} of {stored} are ready");
+		}
+		_preparingSaid = line is not null;
+		bool onStartupScreen = Refii.Models.Engine_ShaderWarmup.SayOnStartupScreen(line);
+		_preparing.Visible = line is not null && !onStartupScreen;
+		if (_preparing.Visible)
+		{
+			float height = _preparing.GetViewportRect().Size.Y;
+			int size = Mathf.Max(12, Mathf.RoundToInt(height * 24f / 720f));
+			_preparing.AddThemeFontSizeOverride("font_size", size);
+			_preparing.AddThemeConstantOverride("outline_size", Mathf.Max(2, size / 8));
+			_preparing.OffsetBottom = -height * 0.06f;
+			_preparing.Text = line;
+		}
+		return pending != 0;
 	}
 
 	/// <summary>Whether a picture went into the texture since the last frame, and whether one was held back.</summary>

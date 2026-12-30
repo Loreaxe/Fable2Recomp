@@ -1344,6 +1344,25 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>
+	/// Puts a line in the place of the startup screen's own, or its own back for null. False when that screen is
+	/// not on the window, so the line has to stand somewhere else.
+	/// </summary>
+	public static bool SayOnStartupScreen(string? status)
+	{
+		if (_instance is not { _screenOnly: true } screen || !IsInstanceValid(screen) ||
+			screen._screen is not { Visible: true } || screen._label is null)
+		{
+			return false;
+		}
+		string line = status ?? screen._startupStatus;
+		if (screen._label.Text != line)
+		{
+			screen._label.Text = line;
+		}
+		return true;
+	}
+
 	/// <summary>Builds the startup screen and its music without compiling pipelines; marks warm-up done.</summary>
 	private bool ReadyStartupScreen()
 	{

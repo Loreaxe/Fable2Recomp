@@ -100,4 +100,20 @@ REFII_HOST_ABI_EXPORT void RefiiHostGuestPictureCounts(uint32_t* frames, uint32_
 #endif
 }
 
+/// The pipelines of earlier sessions the driver creates in the background at the start of this one, and
+/// those of them still to come; both 0 without a driver. While a draw waits for one, no frame ends.
+REFII_HOST_ABI_EXPORT void RefiiHostGuestPipelineProgress(uint32_t* stored, uint32_t* pending) {
+    if (stored == nullptr || pending == nullptr) {
+        return;
+    }
+    *stored = *pending = 0;
+#if REFII_CLASSIC_GPU
+    if (const rex::gpu::IGraphicsSystem* const graphics = REX_GRAPHICS()) {
+        const rex::gpu::FrameDeliveryCounts counts = graphics->GetFrameDeliveryCounts();
+        *stored = counts.stored_pipelines;
+        *pending = counts.stored_pipelines_pending;
+    }
+#endif
+}
+
 }  // extern "C"

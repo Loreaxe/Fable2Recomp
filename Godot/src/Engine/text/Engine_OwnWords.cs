@@ -173,6 +173,11 @@ public static class Engine_OwnWords
 			"このグラフィックカードではまだClassic表示を使用できません。Modern表示でプレイしています。",
 			"이 그래픽 카드에서는 아직 Classic 화면을 표시할 수 없습니다. Modern 화면으로 플레이합니다.",
 			"此顯示卡尚無法顯示 Classic 畫面。目前以 Modern 畫面進行遊戲。")
+		// While the driver creates the pipelines of earlier sessions again (GameClassicWindow).
+		.Add("REFII_CLASSIC_PREPARING", "Preparing shaders {0} / {1}", "Préparation des shaders {0} / {1}",
+			"Shader werden vorbereitet {0} / {1}", "Preparazione degli shader {0} / {1}", "Preparando los shaders {0} / {1}",
+			"Подготовка шейдеров {0} / {1}", "Przygotowywanie shaderów {0} / {1}", "Příprava shaderů {0} / {1}",
+			"Árnyalók előkészítése {0} / {1}", "シェーダーを準備中 {0} / {1}", "셰이더 준비 중 {0} / {1}", "正在準備著色器 {0} / {1}")
 		.Add("REFII_NOT_IN_CLASSIC", "Not used in Classic", "Sans effet en Classic", "Ohne Wirkung in Classic",
 			"Senza effetto in Classic", "Sin efecto en Classic", "Не действует в Classic", "Nie działa w Classic",
 			"V Classic bez účinku", "Classic módban hatástalan", "Classicでは無効", "Classic에서는 적용 안 됨", "Classic 中無效")

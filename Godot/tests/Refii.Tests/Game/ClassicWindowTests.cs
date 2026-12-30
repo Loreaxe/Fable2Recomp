@@ -140,10 +140,39 @@ public class ClassicWindowTests
 	[TestCase]
 	public void BothGamesHaveTheWords()
 	{
-		foreach (string key in new[] { "REFII_CLASSIC_NOT_STARTED", "REFII_CLASSIC_NOT_ON_THIS_CARD", "REFII_NOT_IN_CLASSIC" })
+		foreach (string key in new[] { "REFII_CLASSIC_NOT_STARTED", "REFII_CLASSIC_NOT_ON_THIS_CARD", "REFII_CLASSIC_PREPARING", "REFII_NOT_IN_CLASSIC" })
 		{
 			AssertThat(string.IsNullOrEmpty(Refii.Text.Engine_OwnWords.Shared.Get(key, "en-uk"))).OverrideFailureMessage(key).IsFalse();
 		}
+	}
+
+	/// <summary>The line about shaders comes only while the game stands for them, and counts those that are ready.</summary>
+	[TestCase]
+	public void AWaitForShadersIsSaid()
+	{
+		const double Long = Engine_ClassicWindow.PreparingSeconds;
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: false) == (120u, 312u)).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long * 0.5, filmUp: false) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: true) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 0u, Long, filmUp: false) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(0u, 0u, Long, filmUp: false) is null).IsTrue();
+		foreach (string culture in Refii.Text.Engine_OwnWords.Cultures)
+		{
+			AssertThat(string.Format(Refii.Text.Engine_OwnWords.Shared.Get("REFII_CLASSIC_PREPARING", culture)!, 120u, 312u))
+				.OverrideFailureMessage(culture).Contains("120 / 312");
+		}
+	}
+
+	/// <summary>
+	/// A draw that waits for a stored pipeline ends no frame and holds none back. That is a driver at work, so the
+	/// game's last picture stays instead of Godot's scene coming up in the middle.
+	/// </summary>
+	[TestCase]
+	public void AWaitForStoredShadersIsNoStoppedDriver()
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		AssertThat(For(rules, Playing with { Compiling = true }, 10.0)).IsTrue();
+		AssertThat(For(rules, Playing, 10.0)).IsFalse();
 	}
 
 	/// <summary>Fable 3's load screen stays as it was while the game has not drawn the new level.</summary>

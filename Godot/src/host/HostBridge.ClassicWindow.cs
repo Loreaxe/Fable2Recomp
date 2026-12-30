@@ -16,6 +16,9 @@ public static partial class HostBridge
 	private static extern void RefiiHostGuestPictureCounts(out uint frames, out uint incomplete, out uint failed);
 
 	[DllImport(Library)]
+	private static extern void RefiiHostGuestPipelineProgress(out uint stored, out uint pending);
+
+	[DllImport(Library)]
 	private static extern int RefiiHostGuestGpuState();
 
 	[DllImport(Library)]
@@ -68,6 +71,27 @@ public static partial class HostBridge
 		{
 			RefiiHostGuestPictureCounts(out uint frames, out uint incomplete, out uint failed);
 			return (frames, incomplete, failed);
+		}
+		catch (EntryPointNotFoundException)
+		{
+			return default;
+		}
+	}
+
+	/// <summary>
+	/// The pipelines of earlier sessions the driver creates in the background at the start of this one, and those
+	/// of them still to come. Zero without a driver, or with a bridge from before the export.
+	/// </summary>
+	public static (uint Stored, uint Pending) GuestPipelineProgress()
+	{
+		if (TryGetAbiVersion() is null)
+		{
+			return default;
+		}
+		try
+		{
+			RefiiHostGuestPipelineProgress(out uint stored, out uint pending);
+			return (stored, pending);
 		}
 		catch (EntryPointNotFoundException)
 		{
