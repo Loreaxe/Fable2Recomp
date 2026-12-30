@@ -112,6 +112,16 @@ public class ClassicWindowTests
 		AssertThat(Engine_ClassicWindow.NotStartedKey(cardRefused: false)).IsEqual("REFII_CLASSIC_NOT_STARTED");
 	}
 
+	/// <summary>Not on Fable 3's title screen, a level without a hero, and not under a load screen.</summary>
+	[TestCase]
+	public void TheNoticeWaitsUntilItCanBeRead()
+	{
+		AssertThat(Engine_ClassicWindow.TellsNow(levelUp: true, loadScreenUp: false, heroStands: true)).IsTrue();
+		AssertThat(Engine_ClassicWindow.TellsNow(levelUp: true, loadScreenUp: false, heroStands: false)).IsFalse();
+		AssertThat(Engine_ClassicWindow.TellsNow(levelUp: true, loadScreenUp: true, heroStands: true)).IsFalse();
+		AssertThat(Engine_ClassicWindow.TellsNow(levelUp: false, loadScreenUp: false, heroStands: true)).IsFalse();
+	}
+
 	/// <summary>Fable 3's box shows the first channel that holds a message, and a quest's stands behind the 3rd.</summary>
 	[TestCase]
 	public void TheNoticeStandsInFrontOfAQuestsMessageInFable3()

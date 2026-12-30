@@ -102,6 +102,12 @@ public sealed class Engine_ClassicWindow
 	public static bool Enabled(bool setting, Engine_Title title) => setting && Supports(title);
 
 	/// <summary>
+	/// Whether the notice can be read now. Fable 3's title screen is a level of its own, without a hero, and what is
+	/// posted there or under a load screen runs out unseen. Pure.
+	/// </summary>
+	public static bool TellsNow(bool levelUp, bool loadScreenUp, bool heroStands) => levelUp && !loadScreenUp && heroStands;
+
+	/// <summary>
 	/// The words for a player whose Classic did not start: the graphics card cannot show it, or the driver did
 	/// not load. Pure.
 	/// </summary>

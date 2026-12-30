@@ -164,10 +164,14 @@ public partial class GameClassicWindow : CanvasLayer
 	/// </summary>
 	private void TellThePlayer()
 	{
-		if (!GameWorld.HasActiveWorld || GameWorld.CoverHeld || !HostBridge.IsInGame)
+		if (!Engine_ClassicWindow.TellsNow(
+			levelUp: GameWorld.HasActiveWorld && HostBridge.IsInGame,
+			loadScreenUp: GameWorld.CoverHeld || Refii.Ui.Engine_UiLoadingScreen.Up,
+			heroStands: HostBridge.HeroEntityAddress() != 0u))
 		{
 			return;
 		}
+		GD.Print("[classic-window] the player is told that Classic did not start");
 		// To the player at the menus: a notice for nobody in particular waits under a quest's box, which may
 		// stand from the first moment of a loaded game, and its time runs out there.
 		Refii.Ui.Engine_UiNotices.Post(
