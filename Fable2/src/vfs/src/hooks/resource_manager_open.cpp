@@ -7,6 +7,7 @@
 #include "hooks/awaited_read.h"
 #include "core/payload_bridge_fable2.h"
 #include "hooks/item_rows_stated.h"
+#include "hooks/loader_check_reads.h"
 
 // Open → OpenInternal → FindAndCreateStream → Submit each have silent fail paths ending in a
 // NULL manifest; these hooks log each stage's verdict.
@@ -19,6 +20,7 @@ REX_EXTERN(rex_lhVFS_RequestManager_SubmitRequest) {
       mgr != 0 ? (refii::vfs::LoadGuestU32(base, mgr + 152u) >> 24) : 0xFFu;
   __imp__rex_lhVFS_RequestManager_SubmitRequest(ctx, base);
   refii::vfs::StateRequestManager(mgr);
+  refii::vfs::NoteRequestSubmitted();
   static std::atomic<uint32_t> logged{0};
   if (logged.fetch_add(1, std::memory_order_relaxed) < 8u) {
     REXLOG_INFO("Refii RequestManager Submit: mgr=0x{:08X} shutdown_byte={} item=0x{:08X} "

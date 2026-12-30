@@ -1,5 +1,6 @@
 #include "vfs_hooks_private.h"
 #include "hooks/awaited_read.h"
+#include "hooks/loader_check_reads.h"
 
 REX_EXTERN(rex_lhIoRefCounted_Release) {
   REX_FUNC_PROLOGUE();
@@ -77,6 +78,7 @@ REX_EXTERN(rex_lhVFS_BasicBufferedRequest_WaitForCompletion) {
     return;
   }
 
+  const refii::vfs::LoaderCheckWait checked(ctx.r3.u32);
   const refii::vfs::AwaitedRead awaited(ctx, base, ctx.r3.u32);
   __imp__rex_lhVFS_BasicBufferedRequest_WaitForCompletion(ctx, base);
 }
@@ -107,6 +109,7 @@ REX_EXTERN(rex_lhVFS_BasicBufferedRequest_GetResultBuffer) {
                    : std::string{};
 
   __imp__rex_lhVFS_BasicBufferedRequest_GetResultBuffer(ctx, base);
+  refii::vfs::NoteRequestBytes(original_ctx, base);
 
   if (trace_native) {
     REXLOG_INFO("Native resource wrapper ResourceWrapper_GetBytes "

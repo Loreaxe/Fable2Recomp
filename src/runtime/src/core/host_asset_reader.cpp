@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/loader_check_host.h"
 #include "core/rex_log.h"
 
 namespace refii::vfs {
@@ -67,7 +68,13 @@ bool QuerySize(HostAssetReaderFn reader, const std::string& path, uint32_t& out_
 }  // namespace
 
 void SetHostAssetReader(HostAssetReaderFn reader) {
+  if (reader == nullptr) {
+    StopLoaderCheck();
+  }
   g_reader.store(reader, std::memory_order_release);
+  if (reader != nullptr) {
+    ResumeLoaderCheck();
+  }
 
   // "No such asset" and "not answering yet" are indistinguishable at the call sites, so
   // installation is logged.

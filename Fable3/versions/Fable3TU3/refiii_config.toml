@@ -1199,6 +1199,16 @@
 0x822D5CA0 = { name = "rex_VfsName_Hash" }
 0x82DBFE90 = { name = "rex_VfsMemoryFile_Create" }
 0x822EE640 = { name = "rex_VfsRef_Reset" }
+# The loader check (Fable3/src/hooks/src/loader_check_hooks.cpp): the open by hash (hash, out, offset,
+# size), what makes each buffered request (out, file, offset, size), the queue's submit, and the
+# request's wait, buffer, status and size, slots 4, 5, 3 and 6 of its vtable.
+0x83165AF0 = { name = "rex_ResourceManager_OpenByHash" }
+0x82DC7B40 = { name = "rex_ResourceManager_CreateRequest" }
+0x82DC6360 = { name = "rex_RequestManager_Submit" }
+0x82DC8078 = { name = "rex_BufferedRequest_WaitForCompletion" }
+0x82DC8110 = { name = "rex_BufferedRequest_GetResultBuffer" }
+0x82DC8060 = { name = "rex_BufferedRequest_GetStatus" }
+0x82DC8180 = { name = "rex_BufferedRequest_GetSize" }
 # FUNCTIONS THE GENERATOR DID NOT FIND: reached only through a pointer or only as a tail-branch
 # target, with no .pdata entry. Found in the Fable 3 IDB against the built module's own symbol
 # list: every IDA function it lacks (multiple-inheritance adjustor thunks, `addi r3,r3,-N; b`, the

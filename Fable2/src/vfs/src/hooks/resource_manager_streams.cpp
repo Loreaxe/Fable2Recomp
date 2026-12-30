@@ -1,5 +1,6 @@
 #include "vfs_hooks_private.h"
 #include "core/guest_build.h"
+#include "hooks/loader_check_reads.h"
 
 REX_EXTERN(__imp__rex_lhResourceManager_OpenByHash);
 
@@ -9,6 +10,9 @@ REX_EXTERN(rex_lhResourceManager_FindAndCreateStream) {
   REX_FUNC_PROLOGUE();
   const PPCContext entry_ctx = ctx;
   __imp__rex_lhResourceManager_FindAndCreateStream(ctx, base);
+  if (entry_ctx.r3.u32 != 0u) {
+    refii::vfs::NoteRequestCreated(refii::vfs::LoadGuestU32(base, entry_ctx.r3.u32));
+  }
   static std::atomic<uint32_t> chain_logged{0};
   if (chain_logged.fetch_add(1, std::memory_order_relaxed) < 8u) {
     const uint32_t produced =
@@ -59,7 +63,9 @@ REX_EXTERN(rex_lhResourceManager_Open) {
   REX_FUNC_PROLOGUE();
   const StatedHash outer = t_stated_hash;
   t_stated_hash = StatedHash{ctx.r3.u32, HashCaller::kOpen};
+  const refii::vfs::LoaderCheckOpen checked(ctx);
   __imp__rex_lhResourceManager_Open(ctx, base);
+  checked.Done(ctx, base);
   t_stated_hash = outer;
 }
 
