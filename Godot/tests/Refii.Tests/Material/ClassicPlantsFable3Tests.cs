@@ -36,6 +36,17 @@ public class ClassicPlantsFable3Tests
         AssertThat(Engine_ClassicPlantsFable3.AdaptStage("VSHADER_PARTICLEMATERIAL", read, "")).IsEqual(read);
     });
 
+    /// <summary>Two to the power of minus infinity is no number on a PC driver: the exponent stays finite.</summary>
+    [TestCase]
+    public void ACanopysPowerOfZeroIsZeroOnEveryDriver() => Fable3(() =>
+    {
+        const string read = "vec4 c255 = uintBitsToFloat(uvec4(0x3F800000u, 0x3F000000u, 0x0u, 0xFF800000u));";
+        string adapted = Engine_ClassicPlantsFable3.AdaptStage("VSHADER_TREEMATERIAL_LGHTS1_AMB2_SP0_TRUNK0", read, "");
+        AssertThat(adapted).IsEqual(read.Replace("0xFF800000u", "0xC9742400u"));
+        float exponent = BitConverter.UInt32BitsToSingle(0xC9742400u);
+        AssertThat(float.IsFinite(exponent) && MathF.Pow(2f, exponent) == 0f).IsTrue();
+    });
+
     [TestCase]
     public void Fable2KeepsItsStages()
     {

@@ -17,6 +17,12 @@ namespace Refii.Models;
 /// Translucency Factor" for a draw into the far-tree atlas. The stages here read it from a host
 /// register, and the atlas's own row holds the second value (Engine_ClassicBillboards).
 ///
+/// NO COLOUR AT ALL. The transfer-lit canopy stages add a colour of zero raised to a power to the
+/// ambient. The title's compiler folded the logarithm of that zero to minus infinity, and the stage
+/// takes two to its power: nothing, on the console. A PC driver answers no number there, and the
+/// ambient of the whole canopy with it: black leaves, and white tips where the bloom spread it. A
+/// finite exponent far below any colour gives the same zero everywhere.
+///
 /// GROUND BAKE. The two fetches of a repeated vertex stage, s17 the light and s16 (red, green, blue)
 /// = (low, occlusion, high), become the instance colour Refii.Lighting.Engine_ClassicGroundBake
 /// wrote. The light already holds (blue x 31 + red), so the fetch that carried it answers 1.
@@ -30,6 +36,9 @@ public static class Engine_ClassicPlantsFable3
 
     /// <summary>The theme parameters' byte offsets and their constructed value (`sub_82C416B8`, `sub_82C7F8D0`).</summary>
     public const int TreeMeshTranslucency = 908, TreeBillboardTranslucency = 912;
+
+    /// <summary>Minus infinity as the translator writes it, and minus a million.</summary>
+    private const string LogOfZero = "0xFF800000u", FarBelowZero = "0xC9742400u";
 
     private const string Tree = "VSHADER_TREEMATERIAL_";
     private const string Repeated = "VSHADER_REPEATEDMATERIAL_";
@@ -59,7 +68,8 @@ public static class Engine_ClassicPlantsFable3
         if (vertexEntry.StartsWith(Tree, StringComparison.Ordinal) && vertexEntry.EndsWith("_TRUNK0", StringComparison.Ordinal))
         {
             string register = vertexEntry.Contains("_AMB1_", StringComparison.Ordinal) ? "113" : "43";
-            return vertex.Replace("xr_const(xr_vs_constants, " + register + ")", TranslucencyRead, StringComparison.Ordinal);
+            return vertex.Replace("xr_const(xr_vs_constants, " + register + ")", TranslucencyRead, StringComparison.Ordinal)
+                .Replace(LogOfZero, FarBelowZero, StringComparison.Ordinal);
         }
         if (vertexEntry.StartsWith(Repeated, StringComparison.Ordinal) && defines.Contains("XR_GROUND_BAKE", StringComparison.Ordinal))
         {
