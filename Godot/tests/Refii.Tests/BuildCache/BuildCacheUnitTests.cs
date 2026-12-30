@@ -490,4 +490,79 @@ public sealed class BuildCacheUnitTests
             Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    /// <summary>
+    /// A package may not hold a library that defines operator new or delete, or that sends them to
+    /// the SDK's host allocator, on any system.
+    /// </summary>
+    [TestCase]
+    public void OperatorNewCheck_RefusesLibrariesWithTheirOwnAllocator()
+    {
+        AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol("_Znwm", section: 0))).IsNull();
+        AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol("refii_entry", section: 5))).IsNull();
+        foreach (string name in new[] { "_Znwm", "_ZnamSt11align_val_t", "_ZnwmRKSt9nothrow_t", "_ZdlPvm", "_ZdaPv" })
+        {
+            AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol(name, section: 5))).IsEqual(name);
+        }
+
+        string root = Path.Combine(Path.GetTempPath(), $"refii_new_check_{Guid.NewGuid():N}");
+        try
+        {
+            string bin = Path.Combine(root, "bin", "Fable2");
+            Directory.CreateDirectory(bin);
+            File.WriteAllBytes(Path.Combine(bin, "librefii_vfs.so"), ElfWithSymbol("_Znwm", section: 0));
+            File.WriteAllBytes(Path.Combine(bin, "libstdc++.so.6"), ElfWithSymbol("_Znwm", section: 5));
+            File.WriteAllText(Path.Combine(bin, "rexbase.dll"), "MZ ?NewBlock@detail@memory@rex@@YAPEAX_K0");
+            File.WriteAllText(Path.Combine(bin, "notes.txt"), "_ZN3rex6memory6detail8NewBlockEmm");
+            AssertThat(OperatorNewCheck.FindReplacement(root)).IsNull();
+
+            string windows = Path.Combine(bin, "rexapp.dll");
+            File.WriteAllText(windows, "MZ ?NewBlock@detail@memory@rex@@YAPEAX_K0");
+            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("rexapp.dll");
+            File.Delete(windows);
+
+            string mac = Path.Combine(bin, "librexapp.dylib");
+            File.WriteAllText(mac, "__ZN3rex6memory6detail8NewBlockEmmNS1_9AllocTypeEb");
+            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("librexapp.dylib");
+            File.Delete(mac);
+
+            File.WriteAllBytes(Path.Combine(bin, "librexbase.so"), ElfWithSymbol("_ZdlPv", section: 5));
+            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("_ZdlPv");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>A 64-bit ELF file of nothing but a dynamic symbol table with one symbol.</summary>
+    private static byte[] ElfWithSymbol(string name, ushort section)
+    {
+        const int symbols = 64;
+        const int strings = symbols + 48;
+        const int headers = 192;
+        const int headerSize = 64;
+        var image = new byte[headers + (3 * headerSize)];
+        new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 2, 1, 1 }.CopyTo(image, 0);
+        BinaryPrimitives.WriteInt64LittleEndian(image.AsSpan(0x28), headers);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x3A), headerSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x3C), 3);
+
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(symbols + 24), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(symbols + 24 + 6), section);
+        Encoding.ASCII.GetBytes(name).CopyTo(image, strings + 1);
+
+        WriteSection(1, type: 11, offset: symbols, size: 48, link: 2);
+        WriteSection(2, type: 3, offset: strings, size: headers - strings, link: 0);
+        return image;
+
+        void WriteSection(int index, uint type, long offset, long size, int link)
+        {
+            Span<byte> header = image.AsSpan(headers + (index * headerSize), headerSize);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[4..], type);
+            BinaryPrimitives.WriteInt64LittleEndian(header[0x18..], offset);
+            BinaryPrimitives.WriteInt64LittleEndian(header[0x20..], size);
+            BinaryPrimitives.WriteInt32LittleEndian(header[0x28..], link);
+        }
+    }
 }

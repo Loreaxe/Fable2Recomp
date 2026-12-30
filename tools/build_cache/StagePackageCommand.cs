@@ -1382,6 +1382,12 @@ public static class StagePackageCommand
             }
         }
 
+        if (OperatorNewCheck.FindReplacement(appDir) is { } replacement)
+        {
+            error = replacement;
+            return false;
+        }
+
         return true;
     }
 

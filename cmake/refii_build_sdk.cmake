@@ -112,6 +112,9 @@ set(_arguments
     "-DREXGLUE_TRACY_INGAME=${TRACY}"
     "-DREXGLUE_CAPSTONE_DIR=${_root}/src/thirdparty/capstone"
     "-DREXGLUE_TRACY_OPTIONAL=${TRACY}"
+    # The program is Godot's, not one the SDK links. Its .NET binds the C++ standard library to the C
+    # allocator first, so the SDK's own operator new would free, or hand out, memory of the other kind.
+    -DREXGLUE_REPLACE_OPERATOR_NEW=OFF
     -DREXGLUE_ENABLE_PERF_COUNTERS=ON
     -DREXGLUE_PROFILE_RELEASE=ON)
 if(ANDROID_NDK)
