@@ -1542,6 +1542,12 @@ public static partial class Engine_LevelScene
             material.SetShaderParameter("has_terrain_height", false);
         }
         material.SetShaderParameter("ocean_mode", true);
+        if (Refii.Core.Engine_TitleGame.Active.CalmVistaOcean(level))
+        {
+            // The guest's shading takes no swell, foam or placed lights, so its own switch goes with it.
+            material.SetShaderParameter("guest_water", true);
+            material.SetShaderParameter("calm_sea", true);
+        }
         material.RenderPriority = VistaOceanRenderPriority;
 
         float height = body.BaseHeight - 0.1f;

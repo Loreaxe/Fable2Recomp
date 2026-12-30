@@ -262,6 +262,12 @@ public sealed class Fable2Title : Engine_TitleGame
 
 	public override bool? AllowsCoastalSurf(Refii.Level.LevelEntry level) => Fable2LevelRules.AllowsCoastalSurf(level);
 
+	/// <summary>
+	/// Away from the coast the sheet is a still mirror of the sky: River Cave's theme bends it by a tenth,
+	/// the Brightwood demon door's not at all.
+	/// </summary>
+	public override bool CalmVistaOcean(Refii.Level.LevelEntry level) => !Fable2LevelRules.AllowsCoastalSurf(level);
+
 	public override Refii.Level.DynamicWeatherRule? WeatherRule(Refii.Level.LevelEntry level) => Fable2LevelRules.WeatherRule(level);
 
 	public override bool HandleBusLine(int kind, string fields)

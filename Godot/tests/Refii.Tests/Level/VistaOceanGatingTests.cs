@@ -45,6 +45,8 @@ public class VistaOceanGatingTests
 
         AssertThat(Engine_LevelScene.AllowsVistaOcean(entry)).IsTrue();
         AssertThat(Engine_LevelScene.AllowsCoastalSurf(entry)).IsEqual(expectedCoastalSurf);
+        // Away from the coast the sheet is shaded as the game shades it, not as the modern sea.
+        AssertThat(Refii.Core.Engine_TitleGame.Active.CalmVistaOcean(entry)).IsEqual(!expectedCoastalSurf);
     }
 
     [TestCase("albion/bowerstonecastle", "albion", true)]

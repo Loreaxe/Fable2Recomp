@@ -22,6 +22,8 @@ uniform bool is_pbr = false;
 uniform bool guest_water = false;
 uniform bool ocean_mode = false;
 uniform bool coastal_surf = false;
+// The vista ocean of a level without surf, shaded as the guest shades it; set together with guest_water.
+uniform bool calm_sea = false;
 // 0 = Low, 1 = Balanced, 2 = High, 3 = Ultra.
 uniform int water_quality_tier = 1;
 
@@ -965,6 +967,35 @@ void fragment() {
 		vec3 t0 = sample_water_normal(uv0, local_xz_dx * w_scale.xy, local_xz_dy * w_scale.xy);
 		vec3 t1 = sample_water_normal(uv1, local_xz_dx * w_scale.zw, local_xz_dy * w_scale.zw);
 
+		if (calm_sea) {
+			// The guest's far sheet, PSHADER_SKY_OCEANWATER: the theme's own numbers and nothing added.
+			// Waves only bend the mirrored sky, by ReflectionScale (x 1.5 of the half-normal sum); the
+			// colour under it goes deep to surface by the FresnelBias angle; the sky covers it by
+			// ReflectionStrength at every angle; no glitter where the theme states none. One-sided
+			// (CullMode 2): from below there is no sheet.
+			vec2 nxy = t0.xy + t1.xy;
+			float nz = t0.z + t1.z;
+			vec3 Nf = normalize(vec3(nxy.x, max(w_bias.z * nz, 1e-4), nxy.y));
+			float fres = clamp((1.0 - dot(V, Nf)) + w_bias.x, 0.0, 1.0);
+			vec3 Nr = normalize(vec3(nxy.x * w_reflp.x * 1.5, max(nz, 1e-4), nxy.y * w_reflp.x * 1.5));
+			vec3 Rs = reflect(-V, Nr);
+			Rs.y = abs(Rs.y);
+			vec3 sky = has_dome ? dome_reflect(normalize((MODEL_MATRIX * vec4(Rs, 0.0)).xyz)) : sky_constant;
+			vec3 col = mix(mix(w_deep.rgb, w_surface.rgb, fres), sky, clamp(w_deep.w, 0.0, 1.0));
+			if (w_reflp.w > 0.0) {
+				vec3 g = normalize(vec3(Nf.x, w_reflp.z * Nf.y, Nf.z));
+				float spec = clamp(dot(V, (2.0 * dot(L, g) * g) - L), 0.0, 1.0);
+				col += fable_sun_colour * (pow(max(spec, 1e-6), max(w_glit.x, 1.0)) * w_reflp.w);
+			}
+			vec3 fog_t = vec3(1.0);
+			vec3 fog_c = vec3(0.0);
+			if (fable_atmosphere_terms_uncompensated(VERTEX, INV_VIEW_MATRIX, fog_t, fog_c)) {
+				col = (col * fog_t) + ((vec3(1.0) - fog_t) * fog_c);
+			}
+			ALBEDO = vec3(0.0);
+			EMISSION = max(col, vec3(0.0));
+			ALPHA = CAMERA_POSITION_WORLD.y > v_world.y ? 1.0 : 0.0;
+		} else {
 #ifdef FABLE_WATER_LOW
 		// Low-tier Forward+/Mobile path: zero hint_screen_texture or hint_depth_texture declarations,
 		// using vertex-interpolated terrain depth for shoreline blend and analytical Beer-Lambert colour.
@@ -1646,6 +1677,7 @@ void fragment() {
 			ALPHA = modern_alpha;
 		}
 #endif
+		}
 	}
 }
 
