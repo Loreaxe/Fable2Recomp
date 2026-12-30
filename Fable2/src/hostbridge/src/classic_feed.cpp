@@ -552,4 +552,10 @@ uint32_t Fable2GetClassicWeather(float* out, uint32_t capacity) {
     return kHeader + lights * kLight;
 }
 
+/// Fable 3's theme block. Fable 2 states every parameter through RefiiHostGetClassicTheme, so
+/// this one has nothing to say: 0.
+REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3Theme(float* /*out*/, uint32_t /*capacity*/) {
+    return 0u;
+}
+
 }  // namespace refii::fable2::bridge

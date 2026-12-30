@@ -28,7 +28,7 @@ namespace Refii.Level;
 /// The theme's WATER_NORMAL_MAP texture slot is not carried by the host's theme yet, so the
 /// body's stated normal map stands in; the vista ocean (SKY_OCEANWATER) keeps the modern shader.
 /// </remarks>
-public static class Engine_ClassicWater
+public static partial class Engine_ClassicWater
 {
     /// <summary>Marks a classic water material (the core pass; the fringe is its next pass).</summary>
     public static readonly StringName Meta = "xenos_water";
@@ -96,6 +96,8 @@ public static class Engine_ClassicWater
         public Engine_ClassicMist.Volume? Mist;
         /// <summary>The theme normal map's hash last bound (<see cref="FollowNormal"/>).</summary>
         public uint NormalHash;
+        /// <summary>Fable 3's ocean: the bodies' height it stands at, and the height last written.</summary>
+        public float BaseHeight, Height = float.NaN;
 
         /// <summary>The passes into <paramref name="into"/> (four at most); how many.</summary>
         public int MaterialsInto(ShaderMaterial[] into)
@@ -147,9 +149,11 @@ public static class Engine_ClassicWater
     /// <summary>The classic renderer is on and the bank has the water pair.</summary>
     public static bool Available =>
         Engine_ClassicMaterial.Active &&
-        Engine_ClassicShaders.HasEntry(VertexEntry) &&
-        Engine_ClassicShaders.HasEntry(CoreEntry) &&
-        Engine_ClassicShaders.HasEntry(FringeEntry);
+        (Fable3
+            ? Engine_ClassicShaders.HasEntry(Fable3PatchEntry)
+            : Engine_ClassicShaders.HasEntry(VertexEntry) &&
+              Engine_ClassicShaders.HasEntry(CoreEntry) &&
+              Engine_ClassicShaders.HasEntry(FringeEntry));
 
     /// <summary>Live classic water surfaces.</summary>
     public static int Count => _surfaces.Count;
@@ -163,6 +167,10 @@ public static class Engine_ClassicWater
         WaterBody body, TerrainMesh mesh, Engine_WaterMaterial.ReadAsset read,
         Engine_WaterMaterial.FindByName? findByName, out string error)
     {
+        if (Fable3)
+        {
+            return BuildFable3(body, mesh, read, findByName, out error);
+        }
         error = string.Empty;
         (ShaderMaterial Core, ShaderMaterial Fringe)? plain = Pair(CoreEntry, FringeEntry);
         if (plain is null)
@@ -175,22 +183,7 @@ public static class Engine_ClassicWater
                 ? Pair(MistedCoreEntry, MistedFringeEntry)
                 : null;
 
-        // The mask in the body's own grid; its texture coordinates replace the mesh's world ones.
-        Engine_WaterMask.Mask? mask = Engine_WaterMask.TryBuild(body, perTile: true);
-        float[] uvs = mesh.Uvs;
-        if (mask is { } m)
-        {
-            for (int i = 0; i + 1 < uvs.Length; i += 2)
-            {
-                uvs[i] = (uvs[i] - m.Bounds.X) * m.Bounds.Z;
-                uvs[i + 1] = (uvs[i + 1] - m.Bounds.Y) * m.Bounds.W;
-            }
-        }
-        else
-        {
-            Array.Clear(uvs);
-        }
-        Texture2D maskTexture = mask?.Texture ?? NoMask();
+        Texture2D maskTexture = MaskInto(body, mesh);
 
         ShaderMaterial coreMaterial = plain.Value.Core, fringeMaterial = plain.Value.Fringe;
         var all = new List<ShaderMaterial> { coreMaterial, fringeMaterial };
@@ -255,6 +248,26 @@ public static class Engine_ClassicWater
             _surfaces.Add(surface);
         }
         return coreMaterial;
+    }
+
+    /// <summary>The mask in the body's own grid; its texture coordinates replace the mesh's world ones.</summary>
+    private static Texture2D MaskInto(WaterBody body, TerrainMesh mesh)
+    {
+        Engine_WaterMask.Mask? mask = Engine_WaterMask.TryBuild(body, perTile: true);
+        float[] uvs = mesh.Uvs;
+        if (mask is { } m)
+        {
+            for (int i = 0; i + 1 < uvs.Length; i += 2)
+            {
+                uvs[i] = (uvs[i] - m.Bounds.X) * m.Bounds.Z;
+                uvs[i + 1] = (uvs[i + 1] - m.Bounds.Y) * m.Bounds.W;
+            }
+        }
+        else
+        {
+            Array.Clear(uvs);
+        }
+        return mask?.Texture ?? NoMask();
     }
 
     /// <summary>A core and fringe pass of one variant; the fringe is the core's next pass.</summary>
@@ -431,7 +444,12 @@ public static class Engine_ClassicWater
         _lastSeconds = seconds;
         var tile = new Vector4(0f, 0f, 1f / Math.Max(viewport.X, 1f), 1f / Math.Max(viewport.Y, 1f));
         bool sun = Engine_ClassicFeed.TrySun(out Vector3 colour, out Vector3 direction, out _);
-        bool stated = ReadStatedTheme();
+        bool fable3 = Fable3;
+        if (fable3)
+        {
+            PumpFable3(dt, sun, colour, direction);
+        }
+        bool stated = !fable3 && ReadStatedTheme();
         lock (_surfaces)
         {
             for (int i = _surfaces.Count - 1; i >= 0; i--)
@@ -448,6 +466,11 @@ public static class Engine_ClassicWater
                 }
                 FollowMist(surface);
                 FollowNormal(surface);
+                if (fable3)
+                {
+                    PlaceOceanFable3(surface);
+                    continue;
+                }
                 if (stated)
                 {
                     FollowTheme(surface);
@@ -666,8 +689,9 @@ public static class Engine_ClassicWater
     /// <summary>The bank has the vista ocean's pair.</summary>
     public static bool VistaAvailable =>
         Engine_ClassicMaterial.Active &&
-        Engine_ClassicShaders.HasEntry(VistaVertexEntry) &&
-        Engine_ClassicShaders.HasEntry(VistaPixelEntry);
+        (Fable3
+            ? Engine_ClassicShaders.HasEntry(Fable3OceanVertexEntry) && Engine_ClassicShaders.HasEntry(Fable3OceanEntry)
+            : Engine_ClassicShaders.HasEntry(VistaVertexEntry) && Engine_ClassicShaders.HasEntry(VistaPixelEntry));
 
     /// <summary>
     /// The vista ocean on the title's own SKY_OCEANWATER pair (`sub_821D1790`): a unit cube
@@ -680,6 +704,10 @@ public static class Engine_ClassicWater
     /// </summary>
     public static MeshInstance3D? BuildVista(float guestHeight, Texture2D? normal, out string error)
     {
+        if (Fable3)
+        {
+            return BuildOceanFable3(guestHeight, normal, out error);
+        }
         error = string.Empty;
         Shader? shader = Engine_ClassicShaders.Compose(
             VistaVertexEntry, VistaPixelEntry, "unshaded, cull_disabled, depth_draw_opaque, fog_disabled");
@@ -775,5 +803,6 @@ public static class Engine_ClassicWater
         }
         _noMask = null;
         _lastSeconds = float.NaN;
+        _wavePhases = Vector4.Zero;
     }
 }

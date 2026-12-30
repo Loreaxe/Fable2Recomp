@@ -966,6 +966,23 @@ public static partial class HostBridge
 	[DllImport(Library)]
 	private static extern uint RefiiHostGetClassicTheme([Out] float[] outValues, uint capacity);
 
+	private static bool _classicFable3ThemeMissing;
+
+	/// <summary>
+	/// Fable 3's own theme block as it stands (229 words) and its Dust Texture's list (17 words,
+	/// laid out as a slot of <see cref="GetClassicThemeTextures"/>). Words written, or 0 when the
+	/// scene is not up, under Fable 2, or when the native library predates the call.
+	/// </summary>
+	public static uint GetClassicFable3Theme(float[] values)
+	{
+		return IsGuestUp
+			? TryNative(ref _classicFable3ThemeMissing, values, static a => RefiiHostGetClassicFable3Theme(a, (uint)a.Length), 0u)
+			: 0u;
+	}
+
+	[DllImport(Library)]
+	private static extern uint RefiiHostGetClassicFable3Theme([Out] float[] outValues, uint capacity);
+
 	private static bool _classicThemeTexturesMissing;
 
 	/// <summary>

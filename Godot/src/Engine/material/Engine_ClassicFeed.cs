@@ -158,6 +158,7 @@ public static class Engine_ClassicFeed
         }
 
         Engine_ClassicTheme.Pump();
+        Engine_ClassicThemeFable3.Pump();
 
         // The title's cloud layers: viewer and the main light (the sun twin's +208 colour and
         // +304 direction, as the rig's last directional light carries them).

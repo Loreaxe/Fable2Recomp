@@ -366,6 +366,9 @@ public static class Engine_ClassicShaders
             return null;
         }
 
+        // Fable 3's water reads the resolved scene, its colour packed and its depth.
+        pixel = Refii.Level.Engine_ClassicWater.AdaptFable3Stage(pixelEntry, pixel);
+
         // A composition that defines XR_TREE_PRT_ROW0 takes the AMB2 tree stages' cluster-mean read
         // through it: every one reads row 0 as this one expression, and the array is a material
         // uniform where the value is the placement's (Engine_ClassicMaterial.TreeDefines).

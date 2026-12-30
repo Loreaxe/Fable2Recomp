@@ -93,8 +93,10 @@ public static class Engine_ClassicTerrain
     /// bake yet (Engine_LevelScene re-keys the layer when the heightfield has one). The draw
     /// itself is the same in both: Fable 3's `sub_8220A3D0` walks the quadrants by the same two
     /// bytes, with the same thresholds and blends (0x8220ACE4..0x8220AE30), and `sub_82267A88` uploads
-    /// the same two header floats as g_CliffBlendOffsetAndScale. Its quadrants from 48 m on also go
-    /// additive over the background landscape (`sub_821FCC40`); the host has no background under them.
+    /// the same two header floats as g_CliffBlendOffsetAndScale.
+    /// KNOWN GAP: from 48 m to 64 m its quadrants fade into the background landscape, drawn additive
+    /// over it (`sub_821FCC40`). The host draws no background under the patches, so the foreground
+    /// stays opaque to its end and g_BackgroundFadeDistanceSquaredFactorAndOffset stays 0.
     /// </summary>
     private static List<string> PixelTokens(bool cliff) => Engine_ClassicTokensFable3.Active
         ? Engine_ClassicTokensFable3.LandscapePixelTokens(0, 1, false, cliff)

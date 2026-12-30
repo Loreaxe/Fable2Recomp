@@ -317,10 +317,11 @@ public partial class Engine_PostFxEffect
     /// factor out itself and has none of these passes.
     /// </summary>
     /// <remarks>
-    /// The title then draws its DepthOfFieldMask layer over the factor with POSTPROCESSING_COPY
-    /// (`sub_82C82860`): a target cleared to black (`sub_82CA90C0`) that only the objects of its
-    /// DepthOfField pass draw into (`sub_82CA8FC0`). The host has no such objects yet, so there is
-    /// nothing to draw over it.
+    /// KNOWN GAP: the title then draws its DepthOfFieldMask layer over the factor with
+    /// POSTPROCESSING_COPY (`sub_82C82860`): a target cleared to black (`sub_82CA90C0`) that only the
+    /// objects of its DepthOfField pass draw into (`sub_82CA8FC0`). Neither those objects nor the
+    /// copy's blend are carried here, so an object the title keeps out of (or in) the blur follows its
+    /// depth alone.
     /// </remarks>
     private void ClassicDofFactor(Rid depth)
     {

@@ -562,6 +562,40 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicTheme(float* out, uint32_t cap
     return kFloats;
 }
 
+/// Fable 3's own theme block, for the parameters Fable 2 has no name for: [0..228] the 916 bytes
+/// at T as they stand (sub_8224EF60 copies them field by field; a texture parameter's words are its
+/// list header, read below and not as floats), then [229..245] the Dust Texture's list (T+860) as
+/// RefiiHostGetClassicThemeTextures lays a slot out: the count, then up to eight pairs of weight
+/// and hash, raw bits. Returns 246, or 0 when the scene is not up.
+REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3Theme(float* out, uint32_t capacity) {
+    constexpr uint32_t kBlock = 229u;
+    constexpr uint32_t kPairs = 8u;
+    constexpr uint32_t kWords = kBlock + 1u + kPairs * 2u;
+    constexpr uint32_t kDustTexture = 860u;
+    const uint8_t* base = GuestBase();
+    if (out == nullptr || capacity < kWords || base == nullptr) {
+        return 0u;
+    }
+    const uint32_t scene = ClassicScene(base);
+    if (scene == 0u) {
+        return 0u;
+    }
+    std::memset(out, 0, kWords * sizeof(float));
+    Floats(base, scene + kTheme, out, kBlock);
+    const uint32_t header = scene + kTheme + kDustTexture;
+    const uint32_t begin = Word(base, header + 4u);
+    const uint32_t end = Word(base, header + 8u);
+    if (Plausible(begin) && end >= begin && end - begin <= 0x10000u) {
+        const uint32_t count = (end - begin) >> 3;
+        PutBits(out + kBlock, count);
+        const uint32_t take = count < kPairs ? count : kPairs;
+        for (uint32_t i = 0; i < take * 2u; ++i) {
+            PutBits(out + kBlock + 1u + i, Word(base, begin + i * 4u));
+        }
+    }
+    return kWords;
+}
+
 }  // extern "C"
 
 namespace refii::fable3::bridge {

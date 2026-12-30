@@ -1501,7 +1501,8 @@ public static partial class Engine_LevelScene
     {
         if (Engine_ClassicWater.VistaAvailable)
         {
-            float guestHeight = body.BaseHeight - 0.1f;
+            // Fable 3's ocean stands at the bodies' height itself and is lowered per frame (Engine_ClassicWater).
+            float guestHeight = Refii.Core.Engine_Title.Active == Refii.Core.Engine_Title.Fable3 ? body.BaseHeight : body.BaseHeight - 0.1f;
             Texture2D? normal = Engine_WaterMaterial.LoadTexture(
                 body.NormalMapPath, p => source(p), findByName is null ? null : n => findByName(n));
             MeshInstance3D? classic = Engine_ClassicWater.BuildVista(guestHeight, normal, out string classicError);
@@ -1510,7 +1511,7 @@ public static partial class Engine_LevelScene
                 classic.Name = VistaOceanNodeName;
                 classic.SetMeta(VistaOceanBaseHeightMeta, body.BaseHeight);
                 container.AddChild(classic);
-                GD.Print($"[water] {level}: vista ocean on SKY_OCEANWATER at {guestHeight:0.###} from {waterPath}");
+                GD.Print($"[water] {level}: vista ocean on the title's own pair at {guestHeight:0.###} from {waterPath}");
                 return;
             }
             GD.Print($"[water] {level}: classic vista ocean failed ({classicError}); the modern sheet stands in");

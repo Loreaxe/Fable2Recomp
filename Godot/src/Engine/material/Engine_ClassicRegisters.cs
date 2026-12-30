@@ -74,6 +74,7 @@ public static class Engine_ClassicRegisters
         public int AOContrast { get; init; } = Absent;
         public int OneOverRenderTargetSize { get; init; } = Absent;
         public int LightmapFlickeringFactor { get; init; } = Absent;
+        public int WaterConstantParams { get; init; } = Absent;
         public int HostInverseViewProjection { get; init; } = Absent;
         public int HostCloudViewer { get; init; } = Absent;
         public int HostCloudDirection { get; init; } = Absent;
@@ -294,6 +295,7 @@ public static class Engine_ClassicRegisters
             AOContrast = 32,
             OneOverRenderTargetSize = 47,
             LightmapFlickeringFactor = 51,
+            WaterConstantParams = 120,
             HostInverseViewProjection = 224,
             HostCloudViewer = 228,
             HostCloudDirection = 229,
@@ -415,6 +417,8 @@ public static class Engine_ClassicRegisters
         public static int AOContrast => Active.Ps.AOContrast;
         /// <summary>Fable 3's g_OneOverRenderTargetSize: (1/W, 1/H, 0, 0) of the target drawn (sub_82C7F130).</summary>
         public static int OneOverRenderTargetSize => Active.Ps.OneOverRenderTargetSize;
+        /// <summary>Fable 3's g_WaterConstantParams, eight rows (`sub_821AA8B8`); its other use of c120, g_SpecularLights, is a material's own.</summary>
+        public static int WaterConstantParams => Active.Ps.WaterConstantParams;
         /// <summary>Fable 3's g_LightmapFlickeringFactor, splat (sub_82259C38 0x8225A050).</summary>
         public static int LightmapFlickeringFactor => Active.Ps.LightmapFlickeringFactor;
 
