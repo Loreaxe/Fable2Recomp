@@ -93,9 +93,7 @@ REX_EXTERN(rex_lhRenderer_EndScene) {
   // // once, so a queued game-thread waiter starves: the engine pause request before each boot
   // // movie (`sub_823889A8` -> RtlEnterCriticalSection). That present is paced after the frame
   // // instead — see `sub_82A1AC40` below.
-  if (engine_present) {
-    refii::vfs::detail::RestoreReadBudgetWhenWarm(base);
-  } else {
+  if (!engine_present) {
     PaceGuestPresent();
   }
 }

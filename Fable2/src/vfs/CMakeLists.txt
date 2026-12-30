@@ -309,6 +309,8 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     ${REFII_VFS_ROOT}/src/hooks/attached_particle_restore.cpp
     ${REFII_VFS_ROOT}/src/hooks/native_misc.cpp
     ${REFII_VFS_ROOT}/src/hooks/resource_manager_open.cpp
+    # A read that a thread stands and waits for starts at once, past the streaming limits.
+    ${REFII_VFS_ROOT}/src/hooks/awaited_read.cpp
     ${REFII_VFS_ROOT}/src/hooks/resource_manager_streams.cpp
     ${REFII_VFS_ROOT}/src/hooks/streams.cpp
     ${REFII_VFS_ROOT}/src/hooks/file_api.cpp

@@ -78,6 +78,7 @@ PPC_EXTERN_FUNC(__imp__rex_lhAudioObject_LoadFromFile);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_Win32Device_ScalarDeletingDtor);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_Win32Device_CreateRequest);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_BasicBufferedRequest_WaitForCompletion);
+PPC_EXTERN_FUNC(__imp__rex_lhVFS_BasicBufferedRequest_Start);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_BasicBufferedRequest_GetResultBuffer);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_BasicBufferedRequest_GetStatus);
 PPC_EXTERN_FUNC(__imp__rex_lhVFS_BasicBufferedRequest_GetDevice); // Lumen: LHVFS::CBasicBufferedRequest::GetDevice(void)

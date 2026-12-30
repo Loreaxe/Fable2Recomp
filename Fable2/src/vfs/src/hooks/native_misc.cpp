@@ -1,4 +1,5 @@
 #include "vfs_hooks_private.h"
+#include "hooks/awaited_read.h"
 
 REX_EXTERN(rex_lhIoRefCounted_Release) {
   REX_FUNC_PROLOGUE();
@@ -76,6 +77,7 @@ REX_EXTERN(rex_lhVFS_BasicBufferedRequest_WaitForCompletion) {
     return;
   }
 
+  const refii::vfs::AwaitedRead awaited(ctx, base, ctx.r3.u32);
   __imp__rex_lhVFS_BasicBufferedRequest_WaitForCompletion(ctx, base);
 }
 

@@ -10951,6 +10951,7 @@
 0x82B4EC08 = { name = "rex_lhVFS_BasicBufferedRequest_GetResultBuffer" }
 0x82B4EC90 = { name = "rex_lhVFS_BasicBufferedRequest_GetStatus" }
 0x82B4ECA8 = { name = "rex_lhVFS_BasicBufferedRequest_GetDevice" }
+0x82B4ED00 = { name = "rex_lhVFS_BasicBufferedRequest_Start" }
 0x82B4F478 = { name = "rex_lhVFS_Win32Device_ScalarDeletingDtor" }
 0x82B4F678 = { name = "rex_lhVFS_Win32Device_CreateRequest" }
 0x82B554E8 = { name = "rex_lhVFS_CompositeDevice_CreateRequest" }
