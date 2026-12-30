@@ -227,7 +227,7 @@ public static class Engine_OverlayClusters
 	{
 		if (child.Layers != body.Layers)
 		{
-			child.Layers = body.Layers;
+			Refii.Lighting.Engine_LightZones.StateEntityLayers(child, body.Layers);
 		}
 		(float fade, _) = Engine_EntityAppearance.FadeOf(body);
 		if (child.Transparency != fade)
