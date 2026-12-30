@@ -15,6 +15,7 @@
 
 #ifdef REXGLUE_ENABLE_REXNET
 #include <rex/net/rexnet.h>
+#include <rex/string/text.h>
 #endif
 
 namespace {
@@ -120,7 +121,7 @@ void EndSync(uint64_t stream) {
 void WriteProfileName(const rex::net::RexNet& net) {
   std::ofstream file(net.data_dir() / "profile_name.txt", std::ios::trunc);
   if (!file.good()) {
-    REXLOG_WARN("Refii: the profile's name could not be written to {}", net.data_dir().string());
+    REXLOG_WARN("Refii: the profile's name could not be written to {}", rex::string::PathToUTF8(net.data_dir()));
     return;
   }
   file << net.profile_name() << '\n';

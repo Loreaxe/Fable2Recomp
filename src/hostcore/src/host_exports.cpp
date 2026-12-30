@@ -57,6 +57,7 @@
 
 #include <rex/path_settings.h>
 #include <rex/settings_registry.h>
+#include <rex/string/text.h>
 
 #include "core/told_statements.h"
 #include "core/host_asset_reader.h"
@@ -1286,7 +1287,7 @@ REFII_HOST_ABI_EXPORT void RefiiHostPostModInput(const char* action, uint32_t ac
 ///
 /// Must be called BEFORE RefiiHostInitialize: paths are resolved once, during startup.
 REFII_HOST_ABI_EXPORT void RefiiHostSetAppRoot(const char* root) {
-    RefiiSetAppRoot(root != nullptr && root[0] != '\0' ? std::filesystem::path{root}
+    RefiiSetAppRoot(root != nullptr && root[0] != '\0' ? rex::string::to_path(root)
                                                        : std::filesystem::path{});
 }
 
@@ -1305,14 +1306,14 @@ REFII_HOST_ABI_EXPORT int RefiiHostSetGameModulePath(const char* path, char* out
 
 /// Must be called BEFORE RefiiHostInitialize, with RefiiHostSetAppRoot: paths are resolved once.
 REFII_HOST_ABI_EXPORT void RefiiHostSetConfigPath(const char* path) {
-    RefiiSetConfigPath(path != nullptr && path[0] != '\0' ? std::filesystem::path{path}
+    RefiiSetConfigPath(path != nullptr && path[0] != '\0' ? rex::string::to_path(path)
                                                          : std::filesystem::path{});
 }
 
 /// Must be called BEFORE RefiiHostInitialize: the running title's log folder, which the guest's
 /// logs, its crash record and the hang watchdog write into.
 REFII_HOST_ABI_EXPORT void RefiiHostSetLogDirectory(const char* path) {
-    RefiiSetLogDirectory(path != nullptr && path[0] != '\0' ? std::filesystem::path{path}
+    RefiiSetLogDirectory(path != nullptr && path[0] != '\0' ? rex::string::to_path(path)
                                                             : std::filesystem::path{});
 }
 

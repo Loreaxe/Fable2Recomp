@@ -42,6 +42,8 @@
 
 #include "core/payload_bridge.h"
 
+#include <rex/string/text.h>
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -657,7 +659,7 @@ std::filesystem::path SaveFolder(const std::string& root, std::string_view name)
   if (root.empty() || !SafeName(name)) {
     return {};
   }
-  const fs::path candidate = fs::path(root) / std::string(name);
+  const fs::path candidate = rex::string::to_path(root) / rex::string::to_path(name);
   return fs::is_directory(candidate, error) ? candidate : fs::path{};
 }
 
@@ -997,7 +999,7 @@ extern "C" int32_t refii_bridge_player_write_saved(int32_t player, const char* s
   if (!refii::saves::MayWrite(folder)) {
     REXLOG_ERROR("Refii player state: '{}' is not a trial save folder and this build may not write to real saves "
                  "(REFII_TRIAL_SAVES is on); player {}'s saved values NOT written",
-                 folder.string(), player);
+                 rex::string::PathToUTF8(folder), player);
     return 0;
   }
   std::ostringstream text;
@@ -1031,14 +1033,14 @@ extern "C" int32_t refii_bridge_player_write_saved(int32_t player, const char* s
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
     file << text.str();
     if (!file) {
-      REXLOG_WARN("Refii player state: could not write '{}'", temporary.string());
+      REXLOG_WARN("Refii player state: could not write '{}'", rex::string::PathToUTF8(temporary));
       return 0;
     }
   }
   std::error_code error;
   fs::rename(temporary, target, error);
   if (error) {
-    REXLOG_WARN("Refii player state: could not replace '{}': {}", target.string(), error.message());
+    REXLOG_WARN("Refii player state: could not replace '{}': {}", rex::string::PathToUTF8(target), error.message());
     return 0;
   }
   const auto& blobs = s.stores[index].blobs;
@@ -1047,18 +1049,18 @@ extern "C" int32_t refii_bridge_player_write_saved(int32_t player, const char* s
       continue;
     }
     const fs::path blob_target = folder / (std::string(kBlobPrefix) + key + std::string(kBlobSuffix));
-    const fs::path blob_temporary = fs::path(blob_target.string() + ".tmp");
+    const fs::path blob_temporary = fs::path(blob_target).concat(".tmp");
     {
       std::ofstream file(blob_temporary, std::ios::binary | std::ios::trunc);
       file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
       if (!file) {
-        REXLOG_WARN("Refii player state: could not write '{}'", blob_temporary.string());
+        REXLOG_WARN("Refii player state: could not write '{}'", rex::string::PathToUTF8(blob_temporary));
         continue;
       }
     }
     fs::rename(blob_temporary, blob_target, error);
     if (error) {
-      REXLOG_WARN("Refii player state: could not replace '{}': {}", blob_target.string(), error.message());
+      REXLOG_WARN("Refii player state: could not replace '{}': {}", rex::string::PathToUTF8(blob_target), error.message());
     }
   }
   // A blob dropped since the last write goes from the save too, and a session blob an earlier build wrote;

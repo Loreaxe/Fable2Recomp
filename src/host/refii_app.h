@@ -277,7 +277,7 @@ inline RefiiLaunch RefiiTranslateArguments(const std::vector<std::string> &given
     if (!argument.starts_with("--")) {
       // The one positional the old app took: the game folder.
       if (game.empty()) {
-        game = std::filesystem::path(argument);
+        game = rex::string::to_path(argument);
       }
       continue;
     }
@@ -293,21 +293,21 @@ inline RefiiLaunch RefiiTranslateArguments(const std::vector<std::string> &given
     };
 
     if (takes("game_data_root")) {
-      game = std::filesystem::path(value());
+      game = rex::string::to_path(value());
     } else if (takes("update_data_root")) {
-      update = std::filesystem::path(value());
+      update = rex::string::to_path(value());
     } else if (takes("user_language")) {
       launch.arguments.push_back("--kernel.user_language=" + value());
     } else if (takes("user_country")) {
       launch.arguments.push_back("--kernel.user_country=" + value());
     } else if (takes("user_data_root")) {
-      launch.folders.user_root = std::filesystem::path(value());
+      launch.folders.user_root = rex::string::to_path(value());
     } else if (takes("cache_root")) {
-      launch.folders.cache_root = std::filesystem::path(value());
+      launch.folders.cache_root = rex::string::to_path(value());
     } else if (takes("content_title_folders")) {
       launch.folders.title_folders = value();
     } else if (takes("dlc_data_root")) {
-      launch.folders.dlc_root = std::filesystem::path(value());
+      launch.folders.dlc_root = rex::string::to_path(value());
     } else {
       launch.arguments.push_back(argument);
       // A value given as its own argument belongs to this name, not to the game folder.
@@ -332,8 +332,8 @@ inline RefiiLaunch RefiiTranslateArguments(const std::vector<std::string> &given
   RefiiResolveGameFolders(game, game_root, update);
   RefiiEnsureDirectoryExists(update);
   RefiiEnsureRuntimeDirectories(game_root);
-  launch.arguments.push_back("--title.game_root=" + game_root.string());
-  launch.arguments.push_back("--title.update_root=" + update.string());
+  launch.arguments.push_back("--title.game_root=" + rex::string::PathToUTF8(game_root));
+  launch.arguments.push_back("--title.update_root=" + rex::string::PathToUTF8(update));
   return launch;
 }
 
@@ -516,7 +516,7 @@ protected:
       folders.emplace_back("app.log_root", logs);
     }
     for (const auto &[name, folder] : folders) {
-      if (auto set = settings.SetText(SettingLayer::kTitle, name, folder.string()); !set) {
+      if (auto set = settings.SetText(SettingLayer::kTitle, name, rex::string::PathToUTF8(folder)); !set) {
         return set;
       }
     }
@@ -528,7 +528,7 @@ protected:
         refii::settings::PrepareConfigFile(RefiiGetConfigPath(), problem);
     if (file == refii::settings::ConfigFile::kBroken ||
         file == refii::settings::ConfigFile::kUnclearSwitch) {
-      REXLOG_ERROR("Refii: RexNet stays OFF for this start. '{}': {}{}", RefiiGetConfigPath().string(),
+      REXLOG_ERROR("Refii: RexNet stays OFF for this start. '{}': {}{}", rex::string::PathToUTF8(RefiiGetConfigPath()),
                    problem,
                    file == refii::settings::ConfigFile::kBroken ? ". None of its settings are used" : "");
       if (auto off = refii::settings::KeepRexNetOff(settings); !off) {

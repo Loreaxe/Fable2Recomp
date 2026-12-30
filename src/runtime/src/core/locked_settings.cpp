@@ -2,6 +2,8 @@
 
 #include "core/rex_log.h"
 
+#include <rex/string/text.h>
+
 #include <string_view>
 #include <utility>
 
@@ -22,11 +24,11 @@ rex::Result<void> LockSaveFolders(rex::SettingsRegistry& settings, const SaveFol
     return set;
   }
   for (const auto& [name, stated] : {
-           std::pair<std::string_view, std::string>{"app.user_root", folders.user_root.string()},
-           std::pair<std::string_view, std::string>{"app.cache_root", folders.cache_root.string()},
+           std::pair<std::string_view, std::string>{"app.user_root", rex::string::PathToUTF8(folders.user_root)},
+           std::pair<std::string_view, std::string>{"app.cache_root", rex::string::PathToUTF8(folders.cache_root)},
            std::pair<std::string_view, std::string>{"kernel.content_title_folders",
                                                     folders.title_folders},
-           std::pair<std::string_view, std::string>{"kernel.dlc_root", folders.dlc_root.string()}}) {
+           std::pair<std::string_view, std::string>{"kernel.dlc_root", rex::string::PathToUTF8(folders.dlc_root)}}) {
     if (stated.empty()) {
       continue;
     }

@@ -48,6 +48,7 @@
 #include <rex/kernel/guest_fault.h>
 #include <rex/kernel/thread_state.h>
 #include <rex/platform/exception_handler.h>
+#include <rex/string/text.h>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -880,7 +881,7 @@ std::filesystem::path RefiiResolveCrashLogPath() {
 #endif
     }
 
-    std::string stem = RefiiGetConfigPath().stem().string();
+    std::string stem = rex::string::PathToUTF8(RefiiGetConfigPath().stem());
     if (stem.empty()) {
         stem = "refii";
     }
@@ -895,7 +896,11 @@ void RefiiPrepareCrashLogPath() {
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
 #if defined(_WIN32)
-    std::snprintf(g_crash_log_path, sizeof(g_crash_log_path), "%s", path.string().c_str());
+    try {
+        std::snprintf(g_crash_log_path, sizeof(g_crash_log_path), "%s", path.string().c_str());
+    } catch (const std::system_error&) {
+        // The recorder opens the file by the system code page, which cannot spell this folder.
+    }
 #endif
 }
 
@@ -1011,7 +1016,7 @@ std::unique_ptr<RefiiHostedApp> CreateRefiiApp() {
 #if defined(_WIN32)
     InstallWindowsCrashRecorder();
 #endif
-    std::string name = RefiiGetConfigPath().stem().string();
+    std::string name = rex::string::PathToUTF8(RefiiGetConfigPath().stem());
     if (name.empty()) {
         name = "refii";
     }
@@ -1023,7 +1028,7 @@ int RunRefiiEmbedded(
     const std::vector<std::string>& launch_arguments) {
     // The game directory last, as the one argument without a name.
     std::vector<std::string> arguments = launch_arguments;
-    arguments.push_back(game_directory.string());
+    arguments.push_back(rex::string::PathToUTF8(game_directory));
 
 #if defined(_WIN32)
     return RunEmbeddedOnWindows(arguments);

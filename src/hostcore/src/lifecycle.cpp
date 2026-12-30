@@ -53,6 +53,7 @@
 #include "core/title_access.h"
 
 #include <rex/kernel/heap.h>
+#include <rex/string/text.h>
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
@@ -199,11 +200,11 @@ REFII_HOST_ABI_EXPORT int RefiiHostStart(const char* game_directory, const char*
         return 0;
     }
 
-    std::filesystem::path directory{game_directory};
+    const std::filesystem::path directory = rex::string::to_path(game_directory);
     std::error_code exists_error;
     if (!std::filesystem::is_directory(directory, exists_error)) {
         session.started.store(false);
-        WriteOut("game directory does not exist: " + directory.string(), out, capacity);
+        WriteOut("game directory does not exist: " + rex::string::PathToUTF8(directory), out, capacity);
         return 0;
     }
 
@@ -226,7 +227,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostStart(const char* game_directory, const char*
         }
     }
     if (!has_game_root) {
-        parsed.emplace_back("--game_data_root=" + directory.string());
+        parsed.emplace_back("--game_data_root=" + rex::string::PathToUTF8(directory));
     }
 
     session.running.store(true);
@@ -427,10 +428,10 @@ REFII_HOST_ABI_EXPORT int RefiiHostInitialize(const char* game_directory, const 
         return 0;
     }
 
-    std::filesystem::path directory{game_directory};
+    const std::filesystem::path directory = rex::string::to_path(game_directory);
     std::error_code exists_error;
     if (!std::filesystem::is_directory(directory, exists_error)) {
-        WriteOut("game directory does not exist: " + directory.string(), out, capacity);
+        WriteOut("game directory does not exist: " + rex::string::PathToUTF8(directory), out, capacity);
         return 0;
     }
 
@@ -445,7 +446,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostInitialize(const char* game_directory, const 
         // and would fall back to a relative default. The config file, the logs folder and the
         // logs' name are the app's own (RefiiApp::OnConfigure, CreateRefiiApp).
         std::vector<std::string> given = SplitArguments(arguments);
-        given.push_back("--game_data_root=" + directory.string());
+        given.push_back("--game_data_root=" + rex::string::PathToUTF8(directory));
 
         // The app takes SIGINT and SIGTERM for itself on the way up. Here they are the host's:
         // Godot and .NET have their own, and closing the game is theirs to order.
