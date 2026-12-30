@@ -42,7 +42,7 @@ public sealed record GodotExportOptions(
 /// </summary>
 public static class GodotExportCommand
 {
-    private const string SchemaVersion = "Refii.GodotExport.v2";
+    private const string SchemaVersion = "Refii.GodotExport.v3";
     internal const string ExportManifestFileName = ".export-manifest.txt";
 
     private static readonly Regex EmbeddedLauncherRegex = new(
@@ -212,6 +212,28 @@ public static class GodotExportCommand
                     "continuing unpatched. Our own engine with the rendering/viewport/hdr_output_wide_gamut " +
                     "setting needs no patch; on any other engine hdr_wcg_scrgb=auto will remain off.");
                 break;
+        }
+
+        if (string.Equals(options.ToolPlatform, "windows", StringComparison.OrdinalIgnoreCase))
+        {
+            Utf8CodePagePatchStatus codePage = GodotBinaryPatcher.PatchUtf8CodePage(exportedExe);
+            switch (codePage)
+            {
+                case Utf8CodePagePatchStatus.Patched:
+                    Console.WriteLine($"[export-cache] Set the UTF-8 code page in the manifest of '{exportedExeName}'.");
+                    break;
+                case Utf8CodePagePatchStatus.AlreadyPresent:
+                    Console.WriteLine($"[export-cache] The manifest of '{exportedExeName}' already states a code page.");
+                    break;
+                default:
+                    // Without the entry the game still runs, but not from every folder; never ship that unnoticed.
+                    CleanupTempDir(tempPayloadDir);
+                    Console.Error.WriteLine(
+                        $"Could not set the UTF-8 code page in the manifest of '{exportedExeName}' ({codePage}). " +
+                        "Install folders with accented or non-Latin letters would fail. If the engine's exporter " +
+                        "writes a different manifest now, update GodotBinaryPatcher.ExporterManifestText.");
+                    return 1;
+            }
         }
 
         // A macOS bundle is a directory; the exporter has already made its executable 0755.

@@ -5,8 +5,10 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using GdUnit4;
 using Refii.BuildCache;
 using static GdUnit4.Assertions;
@@ -420,6 +422,103 @@ public sealed class BuildCacheUnitTests
         {
             Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// The UTF-8 manifest states the code page and keeps what the exporter's own manifest states; the
+    /// patch changes those bytes only, once, and only inside the resource section of an unsigned program.
+    /// </summary>
+    [TestCase]
+    public void GodotBinaryPatcher_PatchUtf8CodePage_ChangesOnlyTheManifest()
+    {
+        XNamespace asm1 = "urn:schemas-microsoft-com:asm.v1";
+        XNamespace settings2016 = "http://schemas.microsoft.com/SMI/2016/WindowsSettings";
+        XNamespace settings2019 = "http://schemas.microsoft.com/SMI/2019/WindowsSettings";
+        string padded = GodotBinaryPatcher.Utf8ManifestText.PadRight(GodotBinaryPatcher.ExporterManifestText.Length);
+        AssertThat(padded.Length).IsEqual(GodotBinaryPatcher.ExporterManifestText.Length);
+        XDocument before = XDocument.Parse(GodotBinaryPatcher.ExporterManifestText);
+        XDocument after = XDocument.Parse(padded);
+        AssertThat(after.Descendants(settings2019 + "activeCodePage").Single().Value).IsEqual("UTF-8");
+        AssertThat(after.Descendants(settings2016 + "longPathAware").Single().Value)
+            .IsEqual(before.Descendants(settings2016 + "longPathAware").Single().Value);
+        AssertThat(XNode.DeepEquals(
+            after.Descendants(asm1 + "assemblyIdentity").Single(),
+            before.Descendants(asm1 + "assemblyIdentity").Single())).IsTrue();
+
+        string tempRoot = Path.Combine(TestTemp.Root, $"code-page-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string path = Path.Combine(tempRoot, "game.exe");
+            byte[] manifest = Encoding.ASCII.GetBytes(GodotBinaryPatcher.ExporterManifestText);
+
+            // The second copy lies in the game data behind the sections, which is left alone.
+            byte[] stock = PeWithResources(manifest, manifest);
+            File.WriteAllBytes(path, stock);
+            AssertThat(GodotBinaryPatcher.PatchUtf8CodePage(path)).IsEqual(Utf8CodePagePatchStatus.Patched);
+            byte[] patched = File.ReadAllBytes(path);
+            byte[] expected = PeWithResources(Encoding.ASCII.GetBytes(padded), manifest);
+            using (var stream = new MemoryStream(patched))
+            {
+                AssertThat(GodotBinaryPatcher.TryReadPeChecksumInfo(
+                    stream, out long checksumOffset, out uint checksum, out _)).IsTrue();
+                AssertThat(checksum).IsEqual(GodotBinaryPatcher.ComputePeChecksum(stream, checksumOffset));
+                BinaryPrimitives.WriteUInt32LittleEndian(expected.AsSpan((int)checksumOffset, 4), checksum);
+            }
+
+            AssertThat(patched).IsEqual(expected);
+
+            AssertThat(GodotBinaryPatcher.PatchUtf8CodePage(path)).IsEqual(Utf8CodePagePatchStatus.AlreadyPresent);
+            AssertThat(File.ReadAllBytes(path)).IsEqual(patched);
+
+            AssertUnchanged(PeWithResources(Encoding.ASCII.GetBytes("<assembly/>"), manifest), Utf8CodePagePatchStatus.ManifestNotFound);
+            AssertUnchanged(PeWithResources([.. manifest, .. manifest], []), Utf8CodePagePatchStatus.Ambiguous);
+            AssertUnchanged(PeWithResources(manifest, [], signed: true), Utf8CodePagePatchStatus.Signed);
+            AssertUnchanged(manifest, Utf8CodePagePatchStatus.ManifestNotFound);
+
+            void AssertUnchanged(byte[] bytes, Utf8CodePagePatchStatus status)
+            {
+                File.WriteAllBytes(path, bytes);
+                AssertThat(GodotBinaryPatcher.PatchUtf8CodePage(path)).IsEqual(status);
+                AssertThat(File.ReadAllBytes(path)).IsEqual(bytes);
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    /// <summary>A 64-bit program of two sections, <c>.text</c> and <c>.rsrc</c>, with data behind them.</summary>
+    private static byte[] PeWithResources(byte[] resources, byte[] trailing, bool signed = false)
+    {
+        const int peOffset = 0x80;
+        const int optional = peOffset + 24;
+        const int optionalSize = 240;
+        const int textOffset = 0x400;
+        const int resourceOffset = 0x600;
+        int resourceSize = (resources.Length + 32 + 511) & ~511;
+        byte[] file = new byte[resourceOffset + resourceSize + trailing.Length];
+        Span<byte> pe = file;
+        "MZ"u8.CopyTo(pe);
+        BinaryPrimitives.WriteUInt32LittleEndian(pe[0x3C..], peOffset);
+        "PE\0\0"u8.CopyTo(pe[peOffset..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(pe[(peOffset + 6)..], 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(pe[(peOffset + 20)..], optionalSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(pe[optional..], 0x020B);
+        BinaryPrimitives.WriteUInt32LittleEndian(pe[(optional + 64)..], 0x12345678);
+        BinaryPrimitives.WriteUInt32LittleEndian(pe[(optional + 108)..], 16);
+        BinaryPrimitives.WriteUInt32LittleEndian(pe[(optional + 148)..], signed ? 256u : 0u);
+        Span<byte> sections = pe[(optional + optionalSize)..];
+        ".text"u8.CopyTo(sections);
+        BinaryPrimitives.WriteUInt32LittleEndian(sections[16..], resourceOffset - textOffset);
+        BinaryPrimitives.WriteUInt32LittleEndian(sections[20..], textOffset);
+        ".rsrc"u8.CopyTo(sections[40..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(sections[56..], (uint)resourceSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(sections[60..], resourceOffset);
+        resources.CopyTo(pe[(resourceOffset + 32)..]);
+        trailing.CopyTo(pe[(resourceOffset + resourceSize)..]);
+        return file;
     }
 
     /// <summary>

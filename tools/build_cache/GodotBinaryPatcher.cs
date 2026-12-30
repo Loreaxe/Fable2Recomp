@@ -39,6 +39,27 @@ public readonly record struct ScRgbBlitPatchResult(
     bool PeChecksumUpdated);
 
 /// <summary>
+/// Outcome of running <see cref="GodotBinaryPatcher.PatchUtf8CodePage"/> against an exported Windows executable.
+/// </summary>
+public enum Utf8CodePagePatchStatus
+{
+    /// <summary>The exporter's application manifest was replaced in-place by the UTF-8 one.</summary>
+    Patched,
+
+    /// <summary>The executable already states an <c>activeCodePage</c> (patched before, or by the engine).</summary>
+    AlreadyPresent,
+
+    /// <summary>Neither the exporter's manifest nor an <c>activeCodePage</c> entry was found.</summary>
+    ManifestNotFound,
+
+    /// <summary>The exporter's manifest was found more than once; nothing was written.</summary>
+    Ambiguous,
+
+    /// <summary>The executable is signed; a change would break the signature, so nothing was written.</summary>
+    Signed,
+}
+
+/// <summary>
 /// Applies deterministic, length-preserving binary patches to exported Godot executables so prebuilt
 /// templates work without compiling Godot from source.
 /// </summary>
@@ -71,8 +92,56 @@ public static class GodotBinaryPatcher
     private static readonly byte[] SourcePatchedClampBytes = Encoding.ASCII.GetBytes(SourcePatchedClampText);
     private static readonly byte[] BlitAnchorBytes = Encoding.ASCII.GetBytes(BlitAnchorText);
 
+    /// <summary>
+    /// The application manifest Godot 4.8's exporter writes into a Windows executable
+    /// (<c>platform/windows/export/template_modifier.cpp</c>, <c>_create_manifest_info</c>).
+    /// </summary>
+    internal const string ExporterManifestText =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n" +
+        "\t<application xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n" +
+        "\t\t<windowsSettings xmlns:ws2=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">\n" +
+        "\t\t\t<ws2:longPathAware>true</ws2:longPathAware>\n" +
+        "\t\t</windowsSettings>\n" +
+        "\t</application>\n" +
+        "\t<dependency>\n" +
+        "\t\t<dependentAssembly>\n" +
+        "\t\t\t<assemblyIdentity type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'/>\n" +
+        "\t\t</dependentAssembly>\n" +
+        "\t</dependency>\n" +
+        "</assembly>";
+
+    /// <summary>
+    /// The same manifest plus <c>activeCodePage</c> UTF-8, which makes every narrow-character Windows
+    /// call and C++ path conversion in the process read UTF-8, the form the launcher passes paths in.
+    /// Without it a folder name outside the system code page is misread. Windows before 10 version 1903
+    /// ignores the entry. Without layout and with <c>application</c> in the assembly's own namespace,
+    /// as in Microsoft's sample for this setting, it fits the space the exporter's text takes.
+    /// </summary>
+    internal const string Utf8ManifestText =
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">" +
+        "<application><windowsSettings>" +
+        "<longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">true</longPathAware>" +
+        "<activeCodePage xmlns=\"http://schemas.microsoft.com/SMI/2019/WindowsSettings\">UTF-8</activeCodePage>" +
+        "</windowsSettings></application>" +
+        "<dependency><dependentAssembly>" +
+        "<assemblyIdentity type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'/>" +
+        "</dependentAssembly></dependency></assembly>";
+
+    internal const string ActiveCodePageClosingTag = "activeCodePage>";
+
+    private static readonly byte[] ExporterManifestBytes = Encoding.ASCII.GetBytes(ExporterManifestText);
+    private static readonly byte[] Utf8ManifestBytes =
+        Encoding.ASCII.GetBytes(Utf8ManifestText.PadRight(ExporterManifestText.Length));
+
     static GodotBinaryPatcher()
     {
+        if (Utf8ManifestBytes.Length != ExporterManifestBytes.Length)
+        {
+            throw new InvalidOperationException(
+                $"In-place manifest byte length mismatch: exporter={ExporterManifestBytes.Length}, UTF-8={Utf8ManifestBytes.Length}.");
+        }
+
         if (OriginalClampBytes.Length != PatchedClampBytes.Length)
         {
             throw new InvalidOperationException(
@@ -170,6 +239,98 @@ public static class GodotBinaryPatcher
         }
 
         return new ScRgbBlitPatchResult(ScRgbBlitPatchStatus.TargetNotFound, 0, false);
+    }
+
+    /// <summary>
+    /// Replaces the application manifest of the exported Windows executable <paramref name="binaryPath"/>
+    /// in-place with <see cref="Utf8ManifestText"/>. No size or offset in the file changes.
+    /// </summary>
+    /// <param name="binaryPath">Path to the exported Windows executable.</param>
+    /// <returns>What was found; only <see cref="Utf8CodePagePatchStatus.Patched"/> wrote to the file.</returns>
+    public static Utf8CodePagePatchStatus PatchUtf8CodePage(string binaryPath)
+    {
+        if (string.IsNullOrWhiteSpace(binaryPath) || !File.Exists(binaryPath))
+        {
+            throw new FileNotFoundException($"Exported Godot executable not found: '{binaryPath}'.", binaryPath);
+        }
+
+        using var stream = new FileStream(binaryPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 65536);
+        if (!TryReadResourceSection(stream, out long sectionOffset, out byte[] resources))
+        {
+            return Utf8CodePagePatchStatus.ManifestNotFound;
+        }
+
+        int first = resources.AsSpan().IndexOf(ExporterManifestBytes);
+        if (first < 0)
+        {
+            return resources.AsSpan().IndexOf(Encoding.ASCII.GetBytes(ActiveCodePageClosingTag)) >= 0
+                ? Utf8CodePagePatchStatus.AlreadyPresent
+                : Utf8CodePagePatchStatus.ManifestNotFound;
+        }
+
+        if (resources.AsSpan(first + ExporterManifestBytes.Length).IndexOf(ExporterManifestBytes) >= 0)
+        {
+            return Utf8CodePagePatchStatus.Ambiguous;
+        }
+
+        if (TryReadPeChecksumInfo(stream, out _, out _, out uint certificateSize) && certificateSize != 0)
+        {
+            return Utf8CodePagePatchStatus.Signed;
+        }
+
+        stream.Position = sectionOffset + first;
+        stream.Write(Utf8ManifestBytes);
+        stream.Flush();
+        TryUpdatePeChecksum(stream);
+        return Utf8CodePagePatchStatus.Patched;
+    }
+
+    /// <summary>Reads the <c>.rsrc</c> section, so that the game data behind it is never searched.</summary>
+    private static bool TryReadResourceSection(Stream stream, out long sectionOffset, out byte[] data)
+    {
+        sectionOffset = 0;
+        data = [];
+        if (!TryReadPeChecksumInfo(stream, out long checksumOffset, out _, out _))
+        {
+            return false;
+        }
+
+        long optionalHeader = checksumOffset - 64;
+        Span<byte> coff = stackalloc byte[20];
+        stream.Position = optionalHeader - 20;
+        if (!ReadExact(stream, coff))
+        {
+            return false;
+        }
+
+        int sections = BinaryPrimitives.ReadUInt16LittleEndian(coff.Slice(2, 2));
+        stream.Position = optionalHeader + BinaryPrimitives.ReadUInt16LittleEndian(coff.Slice(16, 2));
+        Span<byte> section = stackalloc byte[40];
+        for (int i = 0; i < sections; i++)
+        {
+            if (!ReadExact(stream, section))
+            {
+                return false;
+            }
+
+            if (!section[..8].SequenceEqual(".rsrc\0\0\0"u8))
+            {
+                continue;
+            }
+
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(section.Slice(16, 4));
+            sectionOffset = BinaryPrimitives.ReadUInt32LittleEndian(section.Slice(20, 4));
+            if (size > int.MaxValue || sectionOffset + size > stream.Length)
+            {
+                return false;
+            }
+
+            data = new byte[size];
+            stream.Position = sectionOffset;
+            return ReadExact(stream, data);
+        }
+
+        return false;
     }
 
     private static void CollectMatchOffsets(

@@ -9,6 +9,8 @@
 
 #include "core/rex_log.h"
 
+#include <rex/string/text.h>
+
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
@@ -76,21 +78,30 @@ std::mutex& Lock() {
 std::string OwnDirectory() {
 #if defined(_WIN32)
   HMODULE self = nullptr;
-  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCSTR>(&OwnDirectory), &self) == 0) {
+                         reinterpret_cast<LPCWSTR>(&OwnDirectory), &self) == 0) {
     return {};
   }
 
-  char buffer[MAX_PATH] = {};
-  DWORD length = GetModuleFileNameA(self, buffer, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) {
-    return {};
+  // Wide, and grown until the name fits: a folder name in UTF-8 takes up to three bytes a letter,
+  // so MAX_PATH bytes run out long before MAX_PATH letters do.
+  std::wstring buffer(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(self, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0) {
+      return {};
+    }
+    if (length < buffer.size()) {
+      buffer.resize(length);
+      break;
+    }
+    if (buffer.size() >= 32768) {
+      return {};
+    }
+    buffer.resize(buffer.size() * 2);
   }
-
-  std::string path(buffer, length);
-  size_t separator = path.find_last_of("\\/");
-  return separator == std::string::npos ? std::string{} : path.substr(0, separator);
+  return rex::string::PathToUTF8(std::filesystem::path(buffer).parent_path());
 #else
   Dl_info info{};
   if (dladdr(reinterpret_cast<const void*>(&OwnDirectory), &info) == 0 ||
@@ -106,10 +117,11 @@ std::string OwnDirectory() {
 
 ModuleHandle OpenModule(const std::string& path, std::string& error) {
 #if defined(_WIN32)
-  ModuleHandle handle =
-      LoadLibraryExA(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+  // The altered search path is defined for backslashes only.
+  const std::filesystem::path file = rex::string::to_path(path).make_preferred();
+  ModuleHandle handle = LoadLibraryExW(file.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (handle == nullptr) {
-    handle = LoadLibraryA(path.c_str());
+    handle = LoadLibraryW(file.c_str());
   }
   if (handle == nullptr) {
     error = "LoadLibrary failed with error " + std::to_string(GetLastError());
@@ -145,7 +157,7 @@ bool SetModulePath(const std::string& path, std::string& error) {
     error = "The game module path must be set before the first load attempt";
     return false;
   }
-  if (path.empty() || !std::filesystem::path(path).is_absolute()) {
+  if (path.empty() || !rex::string::to_path(path).is_absolute()) {
     error = "The game module path must be absolute";
     return false;
   }
@@ -173,7 +185,10 @@ bool Load(std::string& error) {
   }
 
 #if defined(_WIN32)
-  SetDllDirectoryA(directory.c_str());
+  SetDllDirectoryW(rex::string::to_path(directory).c_str());
+  // 65001 is UTF-8, stated by the packaged program's manifest. Any other number in a player's log
+  // means that narrow paths are read in the system's code page (Windows before 10 version 1903).
+  REXLOG_INFO("Process text code page: {}", GetACP());
 #endif
 
   // Beside this library first: that is where the install-time build writes the module, and
