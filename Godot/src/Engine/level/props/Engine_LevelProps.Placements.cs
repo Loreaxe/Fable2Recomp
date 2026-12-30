@@ -2337,6 +2337,8 @@ public static partial class Engine_LevelProps
         }
 
         var appended = new List<GdbPlacement>();
+        var lightViews = new List<GdbView>(views.Count + 1) { levelView };
+        lightViews.AddRange(views);
 
         foreach (KeyValuePair<uint, string> entity in saveMap)
         {
@@ -2348,8 +2350,15 @@ public static partial class Engine_LevelProps
             foreach (GdbView view in views)
             {
                 if (!Engine_GdbPlacements.TryLookupSharedPlacement(
-                        view, levelView, entity.Key, entity.Value, true, out GdbPlacement placement) ||
-                    placement.ModelPathHashes.Count == 0)
+                        view, levelView, entity.Key, entity.Value, true, out GdbPlacement placement))
+                {
+                    continue;
+                }
+
+                // A record without a model is kept for the light it states: Fable 3's Sanctuary has
+                // lights that only globals.gdb holds.
+                if (placement.ModelPathHashes.Count == 0 &&
+                    !Refii.Lighting.Engine_LevelLights.TryRead(entity.Key, lightViews, out _))
                 {
                     continue;
                 }

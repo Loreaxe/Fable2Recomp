@@ -300,6 +300,82 @@ public sealed class PropLayoutRegressionTests
         }
     }
 
+    /// <summary>
+    /// A light with no model that only globals.gdb holds (as in Fable 3's Sanctuary) is built when the
+    /// level's save names it. A shared record with neither a model nor a light stays out.
+    /// </summary>
+    [TestCase]
+    public void SharedLightWithoutAModelIsPlaced()
+    {
+        const string gdbPath = "worlds/albion/testmarket/defaultscenario/defaultscenario.gdb";
+        const string savePath = "worlds/albion/testmarket/defaultscenario/defaultscenario.save";
+        const uint lampComponentHash = 0x9F150004;
+
+        var levelDb = new GdbPatchDatabase();
+        AddPlacedEntity(levelDb, EaselRecordHash, EaselTransformHash, EaselPosHash, 140f, 200f, 10f,
+            modelPathHash: Engine_PropModelIndex.PathHash(EaselModelPath));
+
+        var globalsDb = new GdbPatchDatabase();
+        AddPlacedEntity(globalsDb, StallRecordHash, StallTransformHash, StallPosHash, 120f, 210f, 15f);
+        AddPlacedEntity(globalsDb, BarRecordHash, BarTransformHash, BarPosHash, 100f, 200f, 10f);
+        var component = new GdbPatchEntry(lampComponentHash, 0x01);
+        component.Properties.Add(new GdbPatchProperty(
+            Refii.Lighting.Engine_LevelLights.LightType, GdbFieldType.Int,
+            (uint)Refii.Lighting.Engine_LevelLights.LightTypeSpot));
+        component.Properties.Add(new GdbPatchProperty(
+            Refii.Lighting.Engine_LevelLights.Range, GdbFieldType.Float, BitConverter.SingleToUInt32Bits(12f)));
+        globalsDb.Entries.Add(component);
+        globalsDb.Entries.Find(entry => entry.Id == StallRecordHash)!.Properties.Add(new GdbPatchProperty(
+            Refii.Lighting.Engine_LevelLights.GraphicAppearanceLightComponent, GdbFieldType.Reference, lampComponentHash));
+
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [gdbPath] = GdbWriter.Serialize(levelDb),
+            [savePath] = Encoding.UTF8.GetBytes("""
+                <?xml version="1.0" encoding="utf-8"?>
+                <Level>
+                  <id_5A4CBED4 name="DefaultLayer" load="AlwaysOn">
+                    <Entity name="GUI_Spotlight_1">0x9F120001</Entity>
+                    <Entity name="GUI_Marker_1">0x9F110001</Entity>
+                    <Entity name="Easel_3">0x9F130001</Entity>
+                  </id_5A4CBED4>
+                </Level>
+                """),
+            ["globals/globals.gdb"] = GdbWriter.Serialize(globalsDb),
+        };
+
+        Engine_Title previous = Engine_Title.Active;
+        try
+        {
+            Engine_Title.Active = Engine_Title.Fable3;
+            Engine_PropModelIndex.SetModelSource(() => new[] { new PropModelAsset(EaselModelPath, "test.bnk") });
+
+            bool ok = Engine_LevelProps.TryCollectStaticGeometryAndLights(
+                new LevelEntry
+                {
+                    World = "Albion",
+                    LevelPath = "testmarket",
+                    MainEhfPath = "worlds/albion/testmarket/defaultscenario/defaultscenario.ehf",
+                },
+                path => files.TryGetValue(path.Replace('\\', '/'), out byte[]? data) ? data : null,
+                out List<Engine_LevelProps.StaticShadowPropBlock> propBlocks,
+                out _,
+                out _,
+                out List<Refii.Lighting.Engine_LevelLights.ResolvedLightInstance> lights,
+                out _);
+
+            AssertThat(ok).IsTrue();
+            AssertThat(propBlocks.Count).IsEqual(1);
+            AssertThat(lights.Count).IsEqual(1);
+            AssertThat(lights[0].Entity).IsEqual(StallRecordHash);
+        }
+        finally
+        {
+            Engine_Title.Active = previous;
+            Engine_PropModelIndex.SetModelSource(null);
+        }
+    }
+
     [TestCase]
     public void ClocktowerCompanionPartsPreserveOwningPlacementRecordHash()
     {
