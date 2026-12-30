@@ -215,6 +215,7 @@ public static class Engine_ClassicLitInstances
         }
         _slice = (_slice + 1) % Slices;
         Refii.Level.Engine_ClassicVistaMist.Pump();
+        Refii.Level.Engine_ClassicGroundFade.Pump();
         _lit = 0;
         foreach (Entry entry in _entries.Values)
         {

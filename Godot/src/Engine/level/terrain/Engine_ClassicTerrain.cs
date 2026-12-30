@@ -24,8 +24,9 @@ namespace Refii.Level;
 /// same value.
 ///
 /// Deviations, stated: the normal texture is derived from the heights (the .ehf's DXN blob is
-/// not decoded yet); every patch is drawn in the foreground pass (the title switches to its
-/// page-textured background pass beyond 48..64 m); the blend-map lanes and the cliff UV
+/// not decoded yet); under Fable 2 every patch is drawn in the foreground pass (the title switches
+/// to its page-textured background pass beyond 48..64 m, which Fable 3's patches do here,
+/// Engine_ClassicGroundFade); the blend-map lanes and the cliff UV
 /// factors follow the host parser's reading of the layer record and are to be checked on
 /// screen.
 /// </remarks>
@@ -44,8 +45,8 @@ public static class Engine_ClassicTerrain
     // in-scatter at its weight (PS c11, c28.y). Per quadrant the record's second byte gates the
     // draw and its first byte selects dest ONE and the 1/255 threshold (`sub_8221FC40`), so a
     // layer is split into its base quadrants and its additive ones, and an unpainted vertex of an
-    // additive quadrant is dropped by the threshold. The background pass is not drawn yet, so the foreground does not
-    // fade out at 48..64 units: it stays the ground at every distance.
+    // additive quadrant is dropped by the threshold. The background pass is drawn for Fable 3 only
+    // (Engine_ClassicGroundFade); under Fable 2 the foreground stays the ground at every distance.
     // CULL_FRONT, NOT CULL_BACK. The landscape vertex stage places every vertex from its own
     // constants (grid index x g_PositionScale + g_PositionOffSetXY, height from s16) and never
     // reads MODEL_MATRIX, but the patch node sits under the level root's Scale(-1, 1, 1), and
@@ -94,9 +95,7 @@ public static class Engine_ClassicTerrain
     /// itself is the same in both: Fable 3's `sub_8220A3D0` walks the quadrants by the same two
     /// bytes, with the same thresholds and blends (0x8220ACE4..0x8220AE30), and `sub_82267A88` uploads
     /// the same two header floats as g_CliffBlendOffsetAndScale.
-    /// KNOWN GAP: from 48 m to 64 m its quadrants fade into the background landscape, drawn additive
-    /// over it (`sub_821FCC40`). The host draws no background under the patches, so the foreground
-    /// stays opaque to its end and g_BackgroundFadeDistanceSquaredFactorAndOffset stays 0.
+    /// Past 48 m its quadrants fade into the background landscape (Engine_ClassicGroundFade).
     /// </summary>
     private static List<string> PixelTokens(bool cliff) => Engine_ClassicTokensFable3.Active
         ? Engine_ClassicTokensFable3.LandscapePixelTokens(0, 1, false, cliff)
@@ -152,6 +151,12 @@ public static class Engine_ClassicTerrain
         ImageTexture? heightTexture = null;
         ImageTexture? normalTexture = null;
         var patchMeshes = new ArrayMesh?[body.Chunks.Count];
+        // Fable 3: the baked pages each patch hands over to with the distance, null where the file
+        // holds none for one of its quadrants.
+        Engine_ClassicGroundFade.Pages? pages = Engine_ClassicTokensFable3.Active
+            ? Engine_ClassicGroundFade.Pages.For(ehf, body, heights)
+            : null;
+        var patchPages = new int[]?[body.Chunks.Count];
         System.Threading.Tasks.Parallel.Invoke(
             () => heightTexture = HeightTexture(heights),
             () => normalTexture = NormalTexture(heights),
@@ -161,7 +166,9 @@ public static class Engine_ClassicTerrain
                 float size = chunk.Extent[0] - chunk.Origin[0];
                 if (size > 0f)
                 {
-                    patchMeshes[ci] = PatchMesh(heights, chunk.Origin[0], chunk.Origin[1], PatchCells / 2, size / PatchCells);
+                    Vector2[]? pageUvs = null;
+                    patchPages[ci] = pages?.Find(chunk.Origin[0], chunk.Origin[1], size, out pageUvs);
+                    patchMeshes[ci] = PatchMesh(heights, chunk.Origin[0], chunk.Origin[1], PatchCells / 2, size / PatchCells, pageUvs);
                 }
             }));
         var paints = new Dictionary<int, ImageTexture>();
@@ -192,6 +199,38 @@ public static class Engine_ClassicTerrain
             if (mesh.GetSurfaceCount() == 0)
             {
                 continue;
+            }
+
+            // The vertex stage: the level textures and the patch's placement.
+            void Place(ShaderMaterial material)
+            {
+                material.SetShaderParameter("vs_s16", heightTexture!);
+                material.SetShaderParameter("vs_s17", normalTexture!);
+                material.SetShaderParameter("vs_g_PositionOffSetXY", new Vector4(ox, oy, 0f, 0f));
+                material.SetShaderParameter("vs_g_PositionScale", new Vector4(quadrant * patchSpacing, quadrant * patchSpacing, 1f, 1f));
+                // uv = (world - zw) * xy (the VS: r1.yz = offset - zw, r2.xy = r0.zw * xy): u runs
+                // across the height texture's Width, the X samples, so x scales by 1/extentX.
+                // Swapped, every square level drew right and a non-square one (bwsmarket,
+                // 577x769) read its heights from the wrong place: terrain floating over the square.
+                material.SetShaderParameter("vs_g_TexCoordScale", new Vector4(1f / extentX, 1f / extentY, originX, originY));
+                material.SetShaderParameter("vs_g_GridWidth", new Vector4(2f, 0.5f, 0.25f, 0f));
+            }
+
+            // The pages first: a patch whose pages cannot be drawn keeps its layers to its end.
+            Godot.Collections.Array<ShaderMaterial>? paged =
+                patchPages[ci] is { } under ? pages!.Materials(under, vertexEntry) : null;
+            var corners = (Min: new Vector4(chunk.Origin[0], chunk.Origin[1], chunk.Origin[2], 0f),
+                Max: new Vector4(chunk.Extent[0], chunk.Extent[1], chunk.Extent[2], 0f));
+            if (paged is not null)
+            {
+                foreach (ShaderMaterial page in paged)
+                {
+                    Place(page);
+                    page.SetShaderParameter("vs_g_ThemeWeightDiscardThreshold", new Vector4(-1f, 0f, 0f, 0f));
+                    page.SetShaderParameter("xr_patch_min", corners.Min);
+                    page.SetShaderParameter("xr_patch_max", corners.Max);
+                }
+                mesh.SetMeta(Engine_ClassicGroundFade.PageMeta, paged);
             }
 
             ShaderMaterial? first = null, previous = null;
@@ -234,7 +273,20 @@ public static class Engine_ClassicTerrain
                         ++blendDisagreements;
                     }
                 }
-                foreach ((bool isBase, uint quadrants) in new[] { (true, baseQuadrants), (false, addQuadrants) })
+                // Over a page the base quadrants are drawn a second time past 48 m, as a layer.
+                (bool Base, uint Quadrants, Engine_ClassicGroundFade.Draw Draw)[] draws = paged is null
+                    ? new[]
+                    {
+                        (true, baseQuadrants, Engine_ClassicGroundFade.Draw.Base),
+                        (false, addQuadrants, Engine_ClassicGroundFade.Draw.Layer),
+                    }
+                    : new[]
+                    {
+                        (true, baseQuadrants, Engine_ClassicGroundFade.Draw.Base),
+                        (false, baseQuadrants, Engine_ClassicGroundFade.Draw.BaseOverPage),
+                        (false, addQuadrants, Engine_ClassicGroundFade.Draw.Layer),
+                    };
+                foreach ((bool isBase, uint quadrants, Engine_ClassicGroundFade.Draw draw) in draws)
                 {
                     if (quadrants == 0)
                     {
@@ -242,6 +294,10 @@ public static class Engine_ClassicTerrain
                     }
                     string renderMode = isBase ? FirstRenderMode : LayerRenderMode;
                     string defines = isBase ? FirstDefines : QuadrantGate;
+                    if (paged is not null)
+                    {
+                        defines = Engine_ClassicGroundFade.LayerDefines(defines, draw);
+                    }
                     Shader? shader = ps.Length != 0 && vs.Length != 0
                         ? Engine_ClassicShaders.Compose(vs, ps, renderMode, 0, defines)
                         : null;
@@ -258,19 +314,14 @@ public static class Engine_ClassicTerrain
                     Engine_ClassicMaterial.Register(material, Family, pixelTokens, vertexTokens, renderMode);
                     material.SetMeta(Engine_ClassicMaterial.DefinesMeta, defines);
 
-                    // The vertex stage: the level textures and the patch's placement.
-                    material.SetShaderParameter("vs_s16", heightTexture!);
-                    material.SetShaderParameter("vs_s17", normalTexture!);
+                    Place(material);
                     material.SetShaderParameter("vs_s18", Paint(body, layer, paints));
-                    material.SetShaderParameter("vs_g_PositionOffSetXY", new Vector4(ox, oy, 0f, 0f));
-                    material.SetShaderParameter("vs_g_PositionScale", new Vector4(quadrant * patchSpacing, quadrant * patchSpacing, 1f, 1f));
-                    // uv = (world - zw) * xy (the VS: r1.yz = offset - zw, r2.xy = r0.zw * xy): u runs
-                    // across the height texture's Width, the X samples, so x scales by 1/extentX.
-                    // Swapped, every square level drew right and a non-square one (bwsmarket,
-                    // 577x769) read its heights from the wrong place: terrain floating over the square.
-                    material.SetShaderParameter("vs_g_TexCoordScale", new Vector4(1f / extentX, 1f / extentY, originX, originY));
                     material.SetMeta(CellSizeMeta, spacing);
-                    material.SetShaderParameter("vs_g_GridWidth", new Vector4(2f, 0.5f, 0.25f, 0f));
+                    if (paged is not null)
+                    {
+                        material.SetShaderParameter("xr_patch_min", corners.Min);
+                        material.SetShaderParameter("xr_patch_max", corners.Max);
+                    }
                     // c115 (`sub_82B2BF50`): (16 / paint width, 16 / paint height, a, b), a and b the
                     // layer record's two floats, the window's origin in normalised UV in the shared
                     // paint atlas. 16 texels per quadrant, one per cell.
@@ -303,7 +354,8 @@ public static class Engine_ClassicTerrain
                     const float ambient = 1f;
                     material.SetShaderParameter("ps_g_LandscapeAmbientLightFactor", new Vector4(ambient, ambient, ambient, ambient));
                     material.SetShaderParameter("ps_g_CliffBlendOffsetAndScale", new Vector4(cliffOffset, cliffScale, 0f, 0f));
-                    material.SetShaderParameter("ps_g_BackgroundFadeDistanceSquaredFactorAndOffset", new Vector4(0f, 0f, 0f, 0f));
+                    material.SetShaderParameter("ps_g_BackgroundFadeDistanceSquaredFactorAndOffset",
+                        paged is null ? new Vector4(0f, 0f, 0f, 0f) : Engine_ClassicGroundFade.FadeConstant);
                     material.SetShaderParameter("ps_g_AtmosphericFactors", new Vector4(1f, ambient, 0f, 0f));
                     // g_ScreenShadowMap: the title's screen-space sun mask (L8), which the landscape
                     // PS multiplies into its sun term in place of the cascade samplers. The mask pass
@@ -361,8 +413,9 @@ public static class Engine_ClassicTerrain
     /// <summary>
     /// A patch's mesh: four quadrants of (quadrant + 1)^2 vertices carrying (q, u, v) in
     /// CUSTOM0 and their place on the heightfield as the position, in the grid's winding.
+    /// <paramref name="pageUvs"/>: each vertex's place on the patch's baked page, null without one.
     /// </summary>
-    private static ArrayMesh PatchMesh(GhfHeights heights, float ox, float oy, int quadrant, float spacing)
+    private static ArrayMesh PatchMesh(GhfHeights heights, float ox, float oy, int quadrant, float spacing, Vector2[]? pageUvs)
     {
         int edge = quadrant + 1;
         int perQuadrant = edge * edge;
@@ -406,6 +459,10 @@ public static class Engine_ClassicTerrain
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = positions;
         arrays[(int)Mesh.ArrayType.Custom0] = custom;
+        if (pageUvs is not null)
+        {
+            arrays[(int)Mesh.ArrayType.TexUV] = pageUvs;
+        }
         arrays[(int)Mesh.ArrayType.Index] = indices;
         var mesh = new ArrayMesh();
         Refii.Core.Engine_ArrayMeshes.AddSurface(mesh, Mesh.PrimitiveType.Triangles, arrays, null, null,

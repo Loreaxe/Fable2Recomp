@@ -243,13 +243,34 @@ public static class Engine_EhfPages
     /// page as albedo. The bake mapping is the grid's: one lightmap texel per cell over
     /// (W−1)x(H−1) cells from the origin, which `chunk_origin_extent` states in 32-cell chunks.
     /// </summary>
-    /// <summary>
-    /// Under the classic renderer, the title's background shader over the page the title loads:
-    /// the LAST record of the patch's page set (`sub_82A90628` 0x82A90D18..D20).
-    /// </summary>
+    /// <summary>Under the classic renderer, the title's background shader over <see cref="TitlePage"/>.</summary>
     private static ShaderMaterial? ClassicPageMaterial(byte[] ehf, EhfBackgroundPatch patch, GhfHeights heights)
     {
-        if (!Refii.Models.Engine_ClassicMaterial.Active ||
+        if (!Refii.Models.Engine_ClassicMaterial.Active || TitlePage(ehf, patch) is not { } page)
+        {
+            return null;
+        }
+        ShaderMaterial? material = Engine_ClassicVista.PageMaterial(page);
+        material?.SetMeta(Engine_ClassicVista.GridMeta, new Vector3(heights.OriginX, heights.OriginZ, heights.Spacing));
+        return material;
+    }
+
+    /// <summary>
+    /// The patch's page as the title draws it; null when it does not decode. Fable 2 only ever loads
+    /// the LAST record of the page set (`sub_82A90628` 0x82A90D18..D20).
+    /// Fable 3 loads one of them by distance, the finest (record 0) near the eye and one coarser with
+    /// each doubling (`sub_8221BDE0` -> `sub_8221D430`, disc): a mip choice, so its records are the
+    /// levels of one texture here.
+    /// </summary>
+    internal static Texture2D? TitlePage(byte[] ehf, EhfBackgroundPatch patch)
+    {
+        if (Refii.Models.Engine_ClassicTokensFable3.Active && PageLevels(ehf, patch) is { } levels)
+        {
+            ImageTexture chain = Refii.Textures.Engine_TextureUpload.CreateTexture(levels);
+            Refii.Textures.Engine_TextureUpload.RetireTransientImage(levels);
+            return chain;
+        }
+        if (patch.Pages.Count == 0 ||
             !Engine_EhfAtlas.TryDecodeAt(ehf, (int)patch.Pages[^1].Offset, out EhfAtlasImage page, out _))
         {
             return null;
@@ -260,11 +281,98 @@ public static class Engine_EhfPages
             image.Dispose();
             return null;
         }
-        ShaderMaterial? material = Engine_ClassicVista.PageMaterial(Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Landscape,
-            Refii.Textures.Engine_TextureUpload.CreateTexture(image)));
+        ImageTexture texture = Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Landscape,
+            Refii.Textures.Engine_TextureUpload.CreateTexture(image));
         Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
-        material?.SetMeta(Engine_ClassicVista.GridMeta, new Vector3(heights.OriginX, heights.OriginZ, heights.Spacing));
-        return material;
+        return texture;
+    }
+
+    /// <summary>
+    /// The page set as one image with its mip levels: each record is half the one before it. The
+    /// levels under the coarsest record are averages of it, a flat colour a block. Null when the
+    /// first record is not a plain BC1 page.
+    /// </summary>
+    internal static Image? PageLevels(byte[] ehf, EhfBackgroundPatch patch)
+    {
+        int width = 0, height = 0, level = 0;
+        byte[] rgba = Array.Empty<byte>();
+        var bytes = new List<byte>();
+        foreach ((uint offset, _) in patch.Pages)
+        {
+            if (!Engine_EhfAtlas.TryDecodeAt(ehf, (int)offset, out EhfAtlasImage page, out _) ||
+                page.Format != Refii.Textures.TexSurfaceFormat.Bc1 || !CanUploadPageBlocksDirectly(page, out _) ||
+                (level > 0 && (page.Width != width >> level || page.Height != height >> level)))
+            {
+                break;
+            }
+            if (level == 0)
+            {
+                (width, height) = (page.Width, page.Height);
+            }
+            bytes.AddRange(page.Blocks);
+            rgba = Engine_EhfAtlas.Bc1ToRgba(page.Blocks, page.Width, page.Height);
+            level++;
+        }
+        if (level == 0)
+        {
+            return null;
+        }
+        int w = Math.Max(1, width >> (level - 1)), h = Math.Max(1, height >> (level - 1));
+        while (w > 1 || h > 1)
+        {
+            rgba = Halve(rgba, w, h);
+            (w, h) = (Math.Max(1, w >> 1), Math.Max(1, h >> 1));
+            FlatBlocks(rgba, w, h, bytes);
+        }
+        return Image.CreateFromData(width, height, true,
+            Refii.Textures.Engine_TexImage.ToGodotFormat(Refii.Textures.TexSurfaceFormat.Bc1), bytes.ToArray());
+    }
+
+    private static byte[] Halve(byte[] rgba, int width, int height)
+    {
+        int w = Math.Max(1, width >> 1), h = Math.Max(1, height >> 1);
+        var half = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int x0 = Math.Min(x * 2, width - 1), x1 = Math.Min((x * 2) + 1, width - 1);
+                int y0 = Math.Min(y * 2, height - 1), y1 = Math.Min((y * 2) + 1, height - 1);
+                for (int c = 0; c < 4; c++)
+                {
+                    half[(((y * w) + x) * 4) + c] = (byte)((rgba[(((y0 * width) + x0) * 4) + c] + rgba[(((y0 * width) + x1) * 4) + c] +
+                        rgba[(((y1 * width) + x0) * 4) + c] + rgba[(((y1 * width) + x1) * 4) + c] + 2) / 4);
+                }
+            }
+        }
+        return half;
+    }
+
+    /// <summary>Appends BC1 blocks of one colour each: the average of the block's texels.</summary>
+    private static void FlatBlocks(byte[] rgba, int width, int height, List<byte> into)
+    {
+        for (int by = 0; by < height; by += 4)
+        {
+            for (int bx = 0; bx < width; bx += 4)
+            {
+                int r = 0, g = 0, b = 0, count = 0;
+                for (int y = by; y < Math.Min(by + 4, height); y++)
+                {
+                    for (int x = bx; x < Math.Min(bx + 4, width); x++, count++)
+                    {
+                        int at = ((y * width) + x) * 4;
+                        (r, g, b) = (r + rgba[at], g + rgba[at + 1], b + rgba[at + 2]);
+                    }
+                }
+                int colour = ((((r / count * 31) + 127) / 255) << 11) | ((((g / count * 63) + 127) / 255) << 5) | (((b / count * 31) + 127) / 255);
+                for (int twice = 0; twice < 2; twice++)
+                {
+                    into.Add((byte)colour);
+                    into.Add((byte)(colour >> 8));
+                }
+                into.AddRange(new byte[4]);
+            }
+        }
     }
 
     private static ShaderMaterial PageMaterial(EhfAtlasImage page, GhfHeights heights)

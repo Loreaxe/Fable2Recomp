@@ -276,6 +276,12 @@ public static partial class Engine_LevelScene
                         }
                     }
                 }
+                if (pair)
+                {
+                    Engine_ClassicGroundFade.BindBake(node, classicBake, classicIntensity, grid =>
+                        Engine_LevelBakedLighting.Fable3BackgroundLightmap(new Vector2(grid.X, grid.Y),
+                            Engine_LevelBakedLighting.Fable3LightmapUvFactor(texture.GetWidth() + 1, texture.GetHeight() + 1, grid.Z)));
+                }
                 // The title's patches take the lightmapped (AMB1) pair with the map on sampler 3,
                 // for EVERY layer: each layer pass carries its weighted share of the ambient,
                 // which on the title's terrain is the bake. Fable 3's lightmapped pair is AMB3

@@ -1130,6 +1130,12 @@ public static partial class Engine_LevelScene
             }
         }
 
+        // Fable 3's patches hand over to their baked pages with the distance, the bake bound by now.
+        foreach (MeshInstance3D chunk in allTerrainNodes)
+        {
+            Engine_ClassicGroundFade.Attach(chunk);
+        }
+
         Mark("terrain-join");
 
         Refii.Core.Engine_TitleGame.Active.DressLevel(root, level);

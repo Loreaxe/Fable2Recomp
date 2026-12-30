@@ -147,6 +147,7 @@ public static class Engine_LevelCaches
 		Refii.Entities.Engine_ShadowSkeletons.ClearRegionCaches();
 		Refii.Fx.Engine_FxPlayer.StopAll();
 		Refii.Level.Engine_ClassicVistaMist.ClearRegionCaches();
+		Refii.Level.Engine_ClassicGroundFade.ClearRegionCaches();
 		Refii.Level.Engine_ClassicVistaShadow.ClearRegionCaches();
 		Refii.Level.Engine_ClassicWater.ClearRegionCaches();
 		Refii.Entities.Engine_EntityHighlightLayer.ClearRegionCaches();

@@ -20,6 +20,8 @@ public static class Engine_ClassicVista
 {
     private const string VertexEntry = "res://src/Engine/level/terrain/classic_background_vertex.gdshaderinc";
     private const string RenderMode = "unshaded, depth_draw_opaque, cull_disabled";
+    // The foreground patches' own culling (Engine_ClassicTerrain): the page lies on their vertices.
+    private const string GroundRenderMode = "unshaded, depth_draw_opaque, cull_front";
 
     /// <summary>(origin x, origin y, metres per cell) of the landscape a page belongs to, guest axes.</summary>
     public static readonly StringName GridMeta = "xenos_vista_grid";
@@ -47,14 +49,44 @@ public static class Engine_ClassicVista
 
     private static readonly StringName MistedMeta = "xenos_vista_misted";
     private static readonly StringName LightmappedMeta = "xenos_vista_lightmapped";
+    private static readonly StringName GroundMeta = "xenos_vista_ground";
+
+    /// <summary>
+    /// The page of a foreground patch (Fable 3, Engine_ClassicGroundFade): the BLENDING stage on the
+    /// patch's own vertex stage, for the caller to place. Null without the pair.
+    /// </summary>
+    public static ShaderMaterial? GroundPage(Texture2D page, string vertexEntry)
+    {
+        Shader? shader = Engine_ClassicShaders.Compose(vertexEntry, Engine_ClassicGroundFade.PageEntry(false, false),
+            GroundRenderMode, 0, Engine_ClassicGroundFade.PageDefines);
+        if (shader is null)
+        {
+            return null;
+        }
+        var material = new ShaderMaterial { Shader = shader };
+        material.SetMeta(GroundMeta, vertexEntry);
+        material.SetShaderParameter("ps_g_BackgroundDiffuseTexture", page);
+        material.SetShaderParameter("ps_g_BackgroundFadeDistanceSquaredFactorAndOffset", Engine_ClassicGroundFade.FadeConstant);
+        material.SetShaderParameter("ps_g_AtmosphericFactors", new Vector4(1f, 1f, 0f, 0f));
+        material.SetShaderParameter("ps_g_Extinction", Engine_ClassicAtmosphere.ExtinctionTexture);
+        material.SetShaderParameter("ps_g_InScattering", Engine_ClassicAtmosphere.InScatteringTexture);
+        Engine_ClassicVistaShadow.Register(material);
+        return material;
+    }
+
+    /// <summary>The page's stage for its mist and bake: a foreground patch's page keeps its own vertex stage and blends.</summary>
+    private static Shader? Stage(ShaderMaterial page, bool mist, bool lightmapped) => page.HasMeta(GroundMeta)
+        ? Engine_ClassicShaders.Compose(page.GetMeta(GroundMeta).AsString(), Engine_ClassicGroundFade.PageEntry(mist, lightmapped),
+            GroundRenderMode, 0, Engine_ClassicGroundFade.PageDefines)
+        : Engine_ClassicShaders.Compose(VertexEntry,
+            "PSHADER_LANDSCAPE_BACKGROUND_" + (mist ? "MIST_" : string.Empty) + (lightmapped ? "LIGHTMAPPED_" : string.Empty) + "RENDER",
+            RenderMode);
 
     /// <summary>The page on its MIST variant (lightmapped or not, as the page is), the volume's textures bound.</summary>
     public static ShaderMaterial? Misted(ShaderMaterial page, Engine_ClassicMist.Volume mist)
     {
         bool lightmapped = page.HasMeta(LightmappedMeta);
-        Shader? shader = Engine_ClassicShaders.Compose(VertexEntry,
-            lightmapped ? "PSHADER_LANDSCAPE_BACKGROUND_MIST_LIGHTMAPPED_RENDER" : "PSHADER_LANDSCAPE_BACKGROUND_MIST_RENDER",
-            RenderMode);
+        Shader? shader = Stage(page, true, lightmapped);
         if (shader is null)
         {
             return null;
@@ -78,7 +110,7 @@ public static class Engine_ClassicVista
     public static ShaderMaterial? Lightmapped(
         ShaderMaterial page, Texture2D lightmap, Vector2 origin, Vector2 factor, Texture2D? intensity = null)
     {
-        Shader? shader = Engine_ClassicShaders.Compose(VertexEntry, "PSHADER_LANDSCAPE_BACKGROUND_LIGHTMAPPED_RENDER", RenderMode);
+        Shader? shader = Stage(page, false, true);
         if (shader is null)
         {
             return null;
@@ -110,19 +142,25 @@ public static class Engine_ClassicVistaMist
         public Aabb LocalBounds;
         public int Row;
         public ulong Viewport;
+
+        /// <summary>The page held as the node's override (a foreground patch's); null for one on the mesh.</summary>
+        public ShaderMaterial? Page;
     }
 
     private static readonly System.Collections.Generic.List<Entry> _entries = new();
     private static readonly StringName RowUniform = "xr_light_row";
     private static int _frame;
 
-    /// <summary>A vista patch to keep on the mist variant while a volume covers it.</summary>
-    public static void Track(MeshInstance3D node)
+    /// <summary>
+    /// A vista patch to keep on the mist variant while a volume covers it. <paramref name="page"/>:
+    /// the page of a node that holds it as its override, over a mesh whose own material is another.
+    /// </summary>
+    public static void Track(MeshInstance3D node, ShaderMaterial? page = null)
     {
         Aabb localBounds = node.Mesh?.GetAabb() ?? default;
         lock (_entries)
         {
-            _entries.Add(new Entry { Node = node, LocalBounds = localBounds });
+            _entries.Add(new Entry { Node = node, LocalBounds = localBounds, Page = page });
         }
     }
 
@@ -186,9 +224,11 @@ public static class Engine_ClassicVistaMist
                 Mesh? mesh = entry.Node.Mesh;
                 for (int s = 0; mesh is not null && s < mesh.GetSurfaceCount(); s++)
                 {
-                    ShaderMaterial? misted = mist is not null && entry.Row != 0 && mesh.SurfaceGetMaterial(s) is ShaderMaterial page
+                    ShaderMaterial? misted = mist is not null && entry.Row != 0 &&
+                        (entry.Page ?? mesh.SurfaceGetMaterial(s) as ShaderMaterial) is { } page
                         ? Engine_ClassicVista.Misted(page, mist)
                         : null;
+                    misted ??= entry.Page;
                     entry.Node.SetSurfaceOverrideMaterial(s, misted);
                 }
                 if (mist is null && entry.Row != 0)
