@@ -319,11 +319,16 @@ public partial class Engine_PostFxEffect
     /// factor out itself and has none of these passes.
     /// </summary>
     /// <remarks>
-    /// KNOWN GAP: the title then draws its DepthOfFieldMask layer over the factor with
-    /// POSTPROCESSING_COPY (`sub_82C82860`): a target cleared to black (`sub_82CA90C0`) that only the
-    /// objects of its DepthOfField pass draw into (`sub_82CA8FC0`). Neither those objects nor the
-    /// copy's blend are carried here, so an object the title keeps out of (or in) the blur follows its
-    /// depth alone.
+    /// THE MASK COPY IS NOT DRAWN, because nothing here would be in it. The title then blends its
+    /// DepthOfFieldMask layer over the factor (`sub_82C82860`: POSTPROCESSING_COPY, source alpha and
+    /// its inverse): a target cleared to zero, alpha included (`sub_82CA90C0`), so it changes only
+    /// what is drawn into it. That layer is registry bucket 10 (`lhGraphicsSystem_Init`
+    /// 0x82C4E04C), and two draws are found to file themselves there: the icons of CWorldIcon3D
+    /// (`sub_821BABA8` 0x821BACA4) and the renderer's 3D text (`sub_8227DA98` 0x8227DB80). The host
+    /// draws the icons and their lines on the HUD (Engine_HudWorldSprites), after the composite, so
+    /// the blur never reaches them.
+    /// NOT TRACED: which bucket the draws of `sub_82211F40` take (it is their layer's own number), and
+    /// whether the title shows 3D text anywhere but on those icons.
     /// </remarks>
     private void ClassicDofFactor(Rid depth)
     {
