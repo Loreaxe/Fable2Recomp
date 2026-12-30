@@ -18,6 +18,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_common import SDK_MODULES  # noqa: E402
+
 
 SYSTEM_LIBRARIES = frozenset({
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
@@ -146,9 +149,11 @@ def stage_closure(build: Path, sdk_package: Path, destination: Path, ndk_bin: Pa
     libcxx = ndk_bin.parent / "sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
     by_name[libcxx.name] = libcxx
     # Lua is a payload dependency even when the host bridge has no direct
-    # DT_NEEDED edge to it. Bink/XMA are loaded through managed P/Invoke.
+    # DT_NEEDED edge to it. Bink/XMA are loaded through managed P/Invoke. The SDK's modules are
+    # loaded by name, and the code generator on the phone links one of them (rexgpu).
     pending = ["librefii_hostbridge.so", "librefiii_hostbridge.so", "librefii_lua.so",
-               "librefiii_vfs.so", "librefii_binkdecode.so", "librefii_xmadecode.so"]
+               "librefiii_vfs.so", "librefii_binkdecode.so", "librefii_xmadecode.so",
+               *SDK_MODULES]
     staged = {}
     destination.mkdir(parents=True, exist_ok=True)
     while pending:

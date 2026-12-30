@@ -67,3 +67,28 @@ class GeneratorCompatibilityTests(unittest.TestCase):
             private = root / "out/private-codegen"
             self.assertEqual((private / "refiii_config.toml").read_text(), "# synthetic Fable 3 config\n")
             self.assertIn((private / "input/default.xex").as_posix(), (private / "refii_manifest.toml").read_text())
+
+
+class StagedLibrariesTests(unittest.TestCase):
+    def test_modules_loaded_by_name_are_staged_with_what_they_need(self):
+        """The title and the phone's code generator need librexgpu.so, which no staged library names."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build, package, ndk_bin = root / "build", root / "sdk", root / "ndk/bin"
+            libcxx = root / "ndk/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+            for folder in (build, package / "lib", ndk_bin, libcxx.parent):
+                folder.mkdir(parents=True)
+            libcxx.write_bytes(b"libcxx")
+            for name in ("librefii_hostbridge", "librefiii_hostbridge", "librefii_lua", "librefiii_vfs",
+                         "librefii_binkdecode", "librefii_xmadecode"):
+                (build / f"{name}.so").write_bytes(name.encode())
+            for name in ("librexbase.so", *native.SDK_MODULES):
+                (package / "lib" / name).write_bytes(name.encode())
+            needed = {"librexgpu.so": ["librexbase.so", "libvulkan.so"], "librexbase.so": ["libc++_shared.so"]}
+            with patch.object(native, "elf_info", side_effect=lambda _, library: {
+                    "soname": library.name, "needed": needed.get(library.name, [])}):
+                rows = native.stage_closure(build, package, root / "out", ndk_bin)
+            staged = {Path(row["path"]).name for row in rows}
+            self.assertIn("librexgpu.so", staged)
+            self.assertTrue(staged.issuperset({*native.SDK_MODULES, "librexbase.so", "libc++_shared.so"}))
+            self.assertNotIn("libvulkan.so", staged)

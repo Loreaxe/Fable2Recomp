@@ -13,6 +13,12 @@ import struct
 import subprocess
 
 
+# ReXGlue loads these by name when the title starts (its src/app/app.cpp, less the two that
+# src/host/refii_app.h takes out), so no library names them all as a dependency.
+SDK_MODULES = ("librexfilesystem.so", "librexxam.so", "librexxbdm.so", "librexkernel.so", "librexui.so",
+               "librexgpu.so")
+
+
 def sha256(path: Path) -> str:
     """Hash even a large private module with bounded memory use."""
     digest = hashlib.sha256()

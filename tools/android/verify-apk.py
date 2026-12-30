@@ -14,7 +14,7 @@ import struct
 import subprocess
 import zipfile
 
-from android_common import (data_sha256, dynamic_symbols, executable, inspect_elf,
+from android_common import (SDK_MODULES, data_sha256, dynamic_symbols, executable, inspect_elf,
                             ndk_prebuilt, private_resource, safe_relative, sha256)
 
 
@@ -130,7 +130,7 @@ def native_inputs(manifest_path: Path) -> tuple[dict, dict[str, Path]]:
             raise ValueError(f"Native manifest differs from actual ELF: {path}")
         paths[name] = path.resolve()
     for required in ("librefii_hostbridge.so", "librefii_runtime.so", "librexbase.so", "librexppc.so",
-                     "librexkernel.so", "librexxam.so", "libc++_shared.so"):
+                     "libc++_shared.so", *SDK_MODULES):
         if required not in paths:
             raise ValueError(f"Required production library absent from manifest: {required}")
     return manifest, paths
