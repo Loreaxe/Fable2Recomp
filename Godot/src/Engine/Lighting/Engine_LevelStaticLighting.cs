@@ -288,10 +288,12 @@ public static class Engine_LevelStaticLighting
 
 			Vector3 localOrigin = item.Transform.Origin;
 			Vector3 worldOrigin = new(-localOrigin.X, localOrigin.Y, localOrigin.Z);
-			bool isIndoorLight = !item.Light.IgnoreZoning &&
-				Refii.Level.Engine_BuildingVolumes.TryFindContaining(worldOrigin, out _, out _);
+			// Where the lamp stands decides whether it burns by day; whether it keeps to its zone
+			// decides only the scales of a building's own lights, as at run time.
+			bool insideBuilding = Refii.Level.Engine_BuildingVolumes.TryFindContaining(worldOrigin, out _, out _);
+			bool isIndoorLight = !item.Light.IgnoreZoning && insideBuilding;
 
-			bool includeInBake = item.Light.Active || (!isIndoorLight && !item.Light.IsFloatingAmbient);
+			bool includeInBake = item.Light.Active || (!insideBuilding && !item.Light.IsFloatingAmbient);
 			if (!includeInBake)
 			{
 				continue;
@@ -334,7 +336,7 @@ public static class Engine_LevelStaticLighting
 
 			bool isFlameFixture = Engine_LevelLights.IsAlwaysOnFlameFixture(item.EntityName);
 			bool isAlwaysOnChannel = item.Light.Active && Engine_LevelLights.IsBakedAlwaysOnChannel(
-				isIndoorLight,
+				insideBuilding,
 				item.Light.IsSyntheticFlame,
 				isFlameFixture,
 				item.Light.Active);

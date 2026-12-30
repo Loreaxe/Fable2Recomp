@@ -94,7 +94,11 @@ public static partial class Engine_LevelLights
 
 	public const uint AttachToEntityPosition = 0x84886409;
 
-	public const uint IgnoreZoning = 0x59732763;
+	/// <summary>
+	/// A light that lights every zone, whatever building its host stands in. Every light of both
+	/// games states it, and about 3,500 in each state it true.
+	/// </summary>
+	public const uint IgnoreZoning = 0x7E0A7030;
 
 	public const uint FlickeringBrightnessRange = 0xB6EE59FF;
 

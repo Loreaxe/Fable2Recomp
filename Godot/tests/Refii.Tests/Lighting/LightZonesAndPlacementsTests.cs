@@ -91,6 +91,51 @@ public class LightZonesAndPlacementsTests
     }
 
     [TestCase]
+    public void IgnoreZoning_IsTheFieldTheGamesState()
+    {
+        // The databases hold a field's name as its 32 bit FNV-1. The field was once written down wrong
+        // and matched no light of either game, so a lamp meant for every zone kept to its host's.
+        uint name = 0x811C9DC5u;
+        foreach (char c in "IgnoreZoning")
+        {
+            name = unchecked(name * 0x01000193u) ^ c;
+        }
+        AssertThat(Engine_LevelLights.IgnoreZoning).IsEqual(name);
+    }
+
+    [TestCase]
+    public void BakedLamps_InsideABuildingBurnByDayWhateverTheirZone()
+    {
+        Refii.Level.Engine_BuildingVolumes.Entry[] before = Refii.Level.Engine_BuildingVolumes.Snapshot();
+        try
+        {
+            Refii.Level.Engine_BuildingVolumes.Clear();
+            Refii.Level.Engine_BuildingVolumes.Register(
+                0x830D537Fu, Transform3D.Identity, new Vector3(-5, -5, -5), new Vector3(5, 5, 5));
+            Engine_LevelLights.ResolvedLightInstance Lamp(uint entity, bool ignoreZoning, bool active, Vector3 at) => new(
+                entity, 0, entity,
+                new Engine_LevelLights.LightPlacement(
+                    Vector3.One, 1f, 8f, Engine_LevelLights.LightTypePoint, 0f, 0f, 0f, false, active, string.Empty,
+                    0f, 0f, 0f, IgnoreZoning: ignoreZoning),
+                new Transform3D(Basis.Identity, at), "PlaceableLight");
+            var lamps = new List<Engine_LevelLights.ResolvedLightInstance>
+            {
+                Lamp(1, false, true, Vector3.Zero),
+                Lamp(2, true, true, Vector3.Zero),
+                Lamp(3, true, false, Vector3.Zero),
+                Lamp(4, true, true, new Vector3(50, 0, 0)),
+            };
+            List<BakeGiLightSpec> baked = Engine_LevelStaticLighting.CollectGiLights(lamps, isFable3: true, modernModel: true);
+            AssertThat(baked.ConvertAll(l => (l.Key, l.IsIndoor)))
+                .IsEqual(new List<(ulong, bool)> { (1, true), (2, true), (4, false) });
+        }
+        finally
+        {
+            Refii.Level.Engine_BuildingVolumes.Restore(before);
+        }
+    }
+
+    [TestCase]
     public void LightBearing_IncludesBothAuthoredLightsAndFlameFxFixtures()
     {
         var db = new GdbPatchDatabase();
