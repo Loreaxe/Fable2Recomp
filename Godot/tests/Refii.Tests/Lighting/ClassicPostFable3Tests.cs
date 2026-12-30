@@ -3,6 +3,7 @@ namespace Refii.Tests.Lighting;
 using System;
 using GdUnit4;
 using Godot;
+using Refii.Level;
 using Refii.Lighting;
 using static GdUnit4.Assertions;
 
@@ -78,5 +79,30 @@ public class ClassicPostFable3Tests
         AssertThat(((at - from) * factor - patch).Length() < 1e-5f).IsTrue();
         (_, Vector2 none) = Engine_LevelBakedLighting.Fable3BackgroundLightmap(origin, Vector4.Zero);
         AssertThat(none).IsEqual(Vector2.Zero);
+    }
+
+    /// <summary>
+    /// The theme block holds zero where Fable 3 has no parameter. With the floors and percentiles at
+    /// zero the curve's gain made the whole picture white.
+    /// </summary>
+    [TestCase]
+    public void TheToneTermsWithoutAParameterAreTheTitlesConstants()
+    {
+        var theme = new ToneMapTheme();
+        for (int field = 0; field < theme.V.Length; field++)
+        {
+            theme.V[field] = 0f;
+            theme.Present[field] = true;
+        }
+        theme[ToneMapParam.MiddleGray] = 0.37f;
+        theme[ToneMapParam.Contrast] = 0.4f;
+        Engine_ClassicPostFable3.StateToneConstants(theme);
+        AssertThat(theme[ToneMapParam.MaxLumLowerBound]).IsEqual(0.5f);
+        AssertThat(theme[ToneMapParam.MinLumPct]).IsEqual(0.01f);
+        AssertThat(theme[ToneMapParam.MaxLumPct]).IsEqual(0.999f);
+        AssertThat(theme[ToneMapParam.ExposureSpeed]).IsEqual(0.01f);
+        // What the theme states stays the theme's.
+        AssertThat(theme[ToneMapParam.MiddleGray]).IsEqual(0.37f);
+        AssertThat(theme[ToneMapParam.Contrast]).IsEqual(0.4f);
     }
 }

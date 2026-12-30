@@ -109,5 +109,48 @@ public static class Engine_ClassicPostFable3
         return pixel;
     }
 
+    /// <summary>
+    /// The tone-mapping terms Fable 3's theme has no parameter for: its frame setup (disc
+    /// `sub_82C85830`) states them as constants. They are not Fable 2's defaults: the white floor is
+    /// 0.5 for 0.3, the low percentile 0.01 for 0.001, the colour threshold 0.02 for 0.15. The
+    /// percentiles and floors here are the bases <see cref="Engine_PostFxModel"/> scales by the
+    /// theme's contrast and contrast clamping, as the title does. The inverse bloom and the overlay
+    /// are Fable 2's alone: no strength, no effect.
+    /// </summary>
+    public static readonly (Refii.Level.ToneMapParam Param, float Value)[] ToneConstants =
+    {
+        (Refii.Level.ToneMapParam.ExposureSpeed, 0.01f),
+        (Refii.Level.ToneMapParam.MinLumPct, 0.01f),
+        (Refii.Level.ToneMapParam.AvgLumPct, 0.5f),
+        (Refii.Level.ToneMapParam.MaxLumPct, 0.999f),
+        (Refii.Level.ToneMapParam.MinLumUpperBound, 0.1f),
+        (Refii.Level.ToneMapParam.AvgLumLowerBound, 0.15f),
+        (Refii.Level.ToneMapParam.MaxLumLowerBound, 0.5f),
+        (Refii.Level.ToneMapParam.InverseBloomThreshold, 0.2f),
+        (Refii.Level.ToneMapParam.InverseBloomDarkeningFactor, 0.01f),
+        (Refii.Level.ToneMapParam.InverseBloomStrength, 0f),
+        (Refii.Level.ToneMapParam.ColourSensitivityThreshold, 0.02f),
+        (Refii.Level.ToneMapParam.OverlayScaleU, 0f),
+        (Refii.Level.ToneMapParam.OverlayScaleV, 0f),
+        (Refii.Level.ToneMapParam.OverlayStrength, 0f),
+        (Refii.Level.ToneMapParam.RadialBlurFalloff, 0.87f),
+        (Refii.Level.ToneMapParam.RadialBlurMagnification, 0.935f),
+        (Refii.Level.ToneMapParam.RadialBlurBlurSize, 1.4f),
+        (Refii.Level.ToneMapParam.RadialBlurBlurIntensity, 0.9f),
+    };
+
+    /// <summary>
+    /// Puts <see cref="ToneConstants"/> into a tone map read from the title's theme block, which holds
+    /// zero for them: with the floors and percentiles at zero the statistics never leave zero and the
+    /// curve's gain turns every lit pixel white.
+    /// </summary>
+    public static void StateToneConstants(Refii.Level.ToneMapTheme theme)
+    {
+        foreach ((Refii.Level.ToneMapParam param, float value) in ToneConstants)
+        {
+            theme[param] = value;
+        }
+    }
+
     private static int B(bool on) => on ? 1 : 0;
 }

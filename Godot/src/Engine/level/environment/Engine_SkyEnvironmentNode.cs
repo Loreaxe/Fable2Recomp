@@ -754,6 +754,10 @@ public partial class Engine_SkyEnvironmentNode : WorldEnvironment
             _liveToneMap.V[field] = Refii.Models.Engine_ClassicTheme.Param(ToneMapTheme.ThemeParamOf(field));
             _liveToneMap.Present[field] = true;
         }
+        if (Engine_ClassicPostFable3.Active)
+        {
+            Engine_ClassicPostFable3.StateToneConstants(_liveToneMap);
+        }
         return _liveToneMap;
     }
 
