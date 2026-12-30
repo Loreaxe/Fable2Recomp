@@ -27,7 +27,7 @@
 
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/refii_mod.h"
 #include "hooks/entity_save_takeout.h"

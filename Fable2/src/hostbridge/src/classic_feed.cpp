@@ -42,7 +42,7 @@ uint32_t Fable2GetClassicParticles(float* out, uint32_t capacity) {
         return 0;
     }
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0;
     }
@@ -234,7 +234,7 @@ uint32_t Fable2GetClassicTrails(float* out, uint32_t capacity) {
         return 0;
     }
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0;
     }
@@ -463,7 +463,7 @@ uint32_t Fable2GetClassicWeather(float* out, uint32_t capacity) {
         return 0;
     }
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0;
     }

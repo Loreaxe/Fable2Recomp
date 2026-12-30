@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -87,7 +88,7 @@ REX_EXTERN(rex_lhGuiOptionsScreen_OnEnter) {
     OwnerScope owner(base, 18u, false);
     Call(ctx, base, s.frame, 0x82990610u, {h + 28u, pages, text, pres, 1u});
   }
-  base[h + 69u] = 0u;
+  refii::GuestByte(base, h + 69u) = 0u;
   Call(ctx, base, s.frame, 0x826B8348u, {LoadU32(base, g + 76u), 8u});
   StoreU32(base, h + 552u, LoadU32(base, h + 4u) != 0u ? 2u : 1u);
   Call(ctx, base, s.frame, 0x8246B5E8u, {pres, Address(0x8349B4D8u), 1u});

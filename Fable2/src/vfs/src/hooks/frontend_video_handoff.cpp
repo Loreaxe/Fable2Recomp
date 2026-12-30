@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "core/guest_yield_backoff.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge.h"
 #include "hooks/ppc_externs.h"
 #include "core/guest_build.h"
@@ -241,7 +242,7 @@ bool TakeWaitMark(uint32_t& mark, uint32_t value) {
 }
 }  // namespace
 
-void RefiiTickWaitYieldCall(PPCRegister& r1) { t_tick_wait_yield = r1.u32; }
+void RefiiTickWaitYieldCall(PPCContext& ctx) { t_tick_wait_yield = refii::HookedFrame(ctx); }
 
 void RefiiLhSuspendAckWaitCall(PPCRegister& r3) { t_suspend_ack_wait = r3.u32; }
 

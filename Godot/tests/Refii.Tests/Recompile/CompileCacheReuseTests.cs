@@ -234,11 +234,11 @@ public sealed class CompileCacheReuseTests
     public void TheStagedSdkHeadersCarryNoBuildTime()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        string relative = Path.Combine("rexglue-net", "shadow", "rexglue-sdk", "CMakeLists.txt");
+        string relative = Path.Combine("rexglue-net", "rexglue-sdk", "include", "rex", "version.h.in");
         while (folder != null && !File.Exists(Path.Combine(folder.FullName, relative))) folder = folder.Parent;
         AssertThat(folder).IsNotNull();
         string script = File.ReadAllText(Path.Combine(folder!.FullName, relative));
-        AssertThat(script.Contains("string(TIMESTAMP", StringComparison.OrdinalIgnoreCase)).IsFalse();
-        AssertThat(script.Contains("REXGLUE_BUILD_TIMESTAMP", StringComparison.Ordinal)).IsTrue();
+        AssertThat(script.Contains("REXGLUE_VERSION_STRING", StringComparison.Ordinal)).IsTrue();
+        AssertThat(script.Contains("TIMESTAMP", StringComparison.OrdinalIgnoreCase)).IsFalse();
     }
 }

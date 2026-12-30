@@ -46,8 +46,9 @@
 #include <mutex>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -243,7 +244,7 @@ REX_EXTERN(rex_SaveMenu_Poll) {
   if (!answer.yes) {
     return;
   }
-  if (base == nullptr || !Plausible(menu) || base[menu + kSaveMenuOpen] == 0u) {
+  if (base == nullptr || !Plausible(menu) || refii::GuestByte(base, menu + kSaveMenuOpen) == 0u) {
     REXLOG_INFO("[fable3-savemenu] row {} confirmed with the menu closed: nothing runs", answer.row);
     return;
   }

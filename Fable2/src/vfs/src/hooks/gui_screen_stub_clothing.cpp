@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -202,7 +203,7 @@ void ClothingScreenOnEnter(PPCContext& ctx, uint8_t* base) {
     Call(ctx, base, s.frame, 0x824698D8u, {info, h + 0xE4u});
     Call(ctx, base, s.frame, 0x826B81C0u, {LoadU32(base, g + 76u), info});
     Call(ctx, base, s.frame, 0x829B2168u, {h + 24u});
-    base[h + 0x59u] = 0u;
+    GuestByte(base, h + 0x59u) = 0u;
     Call(ctx, base, s.frame, 0x82469878u, {info});
   } else {
     Call(ctx, base, s.frame, 0x826B8348u, {LoadU32(base, g + 76u), 6u});
@@ -252,10 +253,10 @@ void ClothingScreenUpdate(PPCContext& ctx, uint8_t* base) {
       if (dyeing) {
         Call(ctx, base, s.frame, 0x826D31E0u, {h});
       } else {
-        base[h + 0x59u] = 1u;
+        GuestByte(base, h + 0x59u) = 1u;
       }
     } else {
-      base[h + 0x59u] = 0u;
+      GuestByte(base, h + 0x59u) = 0u;
       if (dyeing) {
         Call(ctx, base, s.frame, 0x826D3358u, {h});
       }
@@ -355,7 +356,7 @@ REX_EXTERN(rex_lhGuiClothingScreen_OnExit) {
   const Scratch s = Claim(ctx);
   Call(ctx, base, s.frame, 0x826D5C30u, {h});
   Call(ctx, base, s.frame, 0x829B2A20u, {h + 24u});
-  base[h + 0x59u] = 1u;
+  refii::GuestByte(base, h + 0x59u) = 1u;
   Call(ctx, base, s.frame, 0x826D7E90u, {LoadU32(base, Gui(base) + 8u), h + 44u});
   Said("clothing (16)", "OnExit", h);
 }

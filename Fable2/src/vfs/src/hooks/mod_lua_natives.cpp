@@ -98,7 +98,8 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/achievement_statement.h"
 #include "core/coop_item_receivers.h"
@@ -206,8 +207,6 @@ namespace {
 constexpr int32_t kGlobalsIndex = -10002;
 constexpr int32_t kTypeString = 4;
 constexpr int32_t kTypeTable = 5;
-/// A guest function inside the game module, for the thunk pool (RunScriptBuffer, TU1).
-constexpr uint32_t kModuleAnchor = 0x82451F18u;
 constexpr uint32_t kScratchBytes = 0x100u;
 /// The frame's scratch as a whole (the native's frame is 0x400 bytes, scratch from +0x40).
 constexpr uint32_t kLongScratchBytes = 0x300u;
@@ -238,8 +237,8 @@ struct Lua {
     if (n >= kScratchBytes - 1) {
       n = kScratchBytes - 1;
     }
-    std::memcpy(base + scratch, text, n);
-    base[scratch + n] = 0;
+    std::memcpy(refii::GuestAt(base, scratch), text, n);
+    refii::GuestByte(base, scratch + n) = 0;
     return scratch;
   }
 
@@ -287,7 +286,7 @@ struct Lua {
     }
     size_t n = 0;
     for (; n + 1 < size; ++n) {
-      const char c = static_cast<char>(base[text + n]);
+      const char c = static_cast<char>(refii::GuestByte(base, text + n));
       if (c == 0) {
         break;
       }
@@ -314,13 +313,13 @@ struct Lua {
       return {};
     }
     size_t size = 0;
-    while (size < (1u << 20) && text + size < 0xC0000000u && base[text + size] != 0) {
+    while (size < (1u << 20) && text + size < 0xC0000000u && refii::GuestByte(base, text + size) != 0) {
       ++size;
     }
     if (length != nullptr) {
       *length = size;
     }
-    return std::string(reinterpret_cast<const char*>(base + text), size < limit ? size : limit);
+    return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, text)), size < limit ? size : limit);
   }
   void PushNil() {
     PPCContext w = Work();
@@ -348,8 +347,8 @@ struct Lua {
     if (n >= kLongScratchBytes - 1) {
       n = kLongScratchBytes - 1;
     }
-    std::memcpy(base + scratch, text, n);
-    base[scratch + n] = 0;
+    std::memcpy(refii::GuestAt(base, scratch), text, n);
+    refii::GuestByte(base, scratch + n) = 0;
     PPCContext w = Work();
     w.r4.u32 = scratch;
     rex_lua_pushstring(w, base);
@@ -1981,7 +1980,7 @@ REFII_LUA_NATIVE(NativeScarRemove) {
     }
   }
   refii::mods::StoreU32(lua.base, morph + 28u, first + 12u * (count - 1u));
-  lua.base[morph + 16u] = 1u;
+  refii::GuestByte(lua.base, morph + 16u) = 1u;
   PPCContext work = refii::mods::Frame(lua.ctx);
   work.r3.u64 = morph;
   lua.PushBoolean(refii::mods::CallGuest(work, lua.base, refii::guest::Address(0x825F2518u)));
@@ -3939,9 +3938,8 @@ bool AllocateThunks() {
   }
   done = true;
   ok = true;
-  const uint32_t anchor = refii::guest::Address(kModuleAnchor);
   for (Native& native : g_natives) {
-    native.thunk = refii_bridge_rex_allocate_thunk(reinterpret_cast<void*>(native.function), anchor);
+    native.thunk = refii_bridge_rex_allocate_thunk(reinterpret_cast<void*>(native.function));
     if (native.thunk == 0) {
       REXLOG_WARN("Refii mod Lua: no guest address for Refii.{} -- the natives are not registered", native.name);
       ok = false;

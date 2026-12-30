@@ -97,8 +97,9 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "gui_statements.h"
 #include "headless_table.h"
@@ -144,7 +145,7 @@ const refii::guest::Addr kLoaderCurrent{0x825F28A8u};
 
 void StoreWord(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t v = __builtin_bswap32(value);
-  std::memcpy(base + at, &v, sizeof v);
+  std::memcpy(refii::GuestAt(base, at), &v, sizeof v);
 }
 
 bool Milestone(uint64_t n) { return n <= 32u || (n & (n - 1u)) == 0u; }
@@ -153,8 +154,8 @@ PPCFunc* Find(uint32_t address) {
   if (address == 0u) {
     return nullptr;
   }
-  for (PPCFuncMapping* mapping = PPCFuncMappings; mapping != nullptr && mapping->host != nullptr; ++mapping) {
-    if (static_cast<uint32_t>(mapping->guest) == address) {
+  for (const PPCFuncMapping* mapping = kPPCFuncMappings; mapping->address != 0u; ++mapping) {
+    if (static_cast<uint32_t>(mapping->address) == address) {
       return mapping->host;
     }
   }
@@ -269,7 +270,7 @@ REX_EXTERN(rex_CGameface_DestroyPresentation) {
 REX_EXTERN(rex_CGameface_Construct) {
   const uint32_t gameface = ctx.r3.u32;
   const uint32_t input = ctx.r4.u32;
-  std::memset(base + gameface, 0, kGamefaceSize);
+  std::memset(refii::GuestAt(base, gameface), 0, kGamefaceSize);
   StoreWord(base, gameface, kGamefaceVtable);
   Call(ctx, base, kTimerCtor, gameface + Table().gameface_clock);
   StoreWord(base, gameface + kGamefaceInput, input);
@@ -296,17 +297,17 @@ REX_EXTERN(rex_CGameface_Load) {
   const uint32_t path = ctx.r4.u32;
   const uint32_t is_bgf = ctx.r5.u32;
   std::string name;
-  for (uint32_t i = 0; path != 0u && i < 260u && base[path + i] != 0u; ++i) {
-    name.push_back(static_cast<char>(base[path + i]));
+  for (uint32_t i = 0; path != 0u && i < 260u && refii::GuestByte(base, path + i) != 0u; ++i) {
+    name.push_back(static_cast<char>(refii::GuestByte(base, path + i)));
   }
   const size_t dot = name.rfind('.');
   const std::string extension = dot == std::string::npos ? std::string() : name.substr(dot + 1u);
   uint32_t made = 0u;
   if (extension == "bgf") {
     made = Call(ctx, base, LoadGuestU32(base, LoadGuestU32(base, gameface) + kGamefaceSlotCreate), gameface, path);
-    base[is_bgf] = 1u;
+    refii::GuestByte(base, is_bgf) = 1u;
   } else if (extension == "bgp") {
-    base[is_bgf] = 0u;
+    refii::GuestByte(base, is_bgf) = 0u;
     REXLOG_WARN("Refii gameface (Fable 3) 0x{:08X}: gameplan '{}' asked for; there is no gameplan", gameface, name);
   }
   ctx.r3.u32 = made;

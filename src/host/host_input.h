@@ -5,18 +5,20 @@
 // XInput calls are served from it. Android retains physical phases through its sole
 // guest owner until the successful non-null XInput state-copy path acknowledges them.
 //
-// It exists because the guest's SDL input driver initialises its subsystems in
-// OnWindowAvailable, and an embedded guest deliberately has no window — so that driver
-// is permanently uninitialised and every XInput entry point was aborting the process
-// when Fable 2 polled for controller capabilities during startup.
+// It takes the place of the SDK's whole input module (rexhid) rather than being a driver
+// inside it. That module always gives user 0 a pad, an idle one when no device is there,
+// and counts packets of its own; the guest here must see exactly what Godot published —
+// "not connected" included — and the packet number that goes with it.
 
 #pragma once
 
 #include <cstdint>
-#include <vector>
+#include <memory>
 
-#include <rex/input/device.h>
-#include <rex/input/input_driver.h>
+#include <rex/hid/input_system.h>
+#include <rex/logging/logger.h>
+#include <rex/module.h>
+#include <rex/settings_registry.h>
 
 namespace refii::host {
 
@@ -55,40 +57,87 @@ uint64_t ControllerReadReceipt(uint32_t user_index);
 /// when the index is out of range.
 bool TakeVibration(uint32_t user_index, uint16_t* out_left, uint16_t* out_right);
 
-/// The guest-facing driver. Reads only what PublishControllerState wrote.
-class HostInputDriver final : public rex::input::InputDriver {
+/// The guest-facing input system. Guest user N reads slot N, and reads only what
+/// PublishControllerState wrote.
+///
+/// The keyboard, mouse and key-binding half of the interface serves the SDK's own window and
+/// its overlays, which a hosted guest does not have: nothing is ever down, nothing moves and
+/// there are no bindings.
+class HostInputSystem final : public rex::hid::IInputSystem {
 public:
-    HostInputDriver(rex::ui::Window* window, size_t window_z_order);
-    ~HostInputDriver() override;
+    HostInputSystem();
+    ~HostInputSystem() override;
 
-    rex::X_STATUS Setup() override;
+    rex::hid::InputSettings& GetSettings() override { return settings_; }
 
-    // THE DEVICE API (ReXGlue v0.10): the input system assigns each physical device an
-    // ordinal in enumeration order, and the default SlotAssignment feeds device ordinal N to
-    // guest user N. This driver therefore enumerates its four host slots ALWAYS — connected
-    // or not, in slot order — so slot N keeps ordinal N and the guest's user index still
-    // names the slot the host published (pad 0 is not the controller here; the index
-    // matters). A slot that is not connected answers DEVICE_NOT_CONNECTED like a pad
-    // that is plugged in and asleep. Ids are slot+1: DeviceId 0 is kInvalid.
-    void EnumerateDevices(std::vector<rex::input::DeviceInfo>& out) override;
-    rex::X_RESULT GetDeviceState(rex::input::DeviceId id,
-                                 rex::input::X_INPUT_STATE* out_state) override;
-    rex::X_RESULT GetDeviceCapabilities(rex::input::DeviceId id, uint32_t flags,
-                                        rex::input::X_INPUT_CAPABILITIES* out_caps) override;
-    rex::X_RESULT SetDeviceVibration(rex::input::DeviceId id,
-                                     rex::input::X_INPUT_VIBRATION* vibration) override;
-    rex::X_RESULT GetDeviceKeystroke(rex::input::DeviceId id, uint32_t flags,
-                                     rex::input::X_INPUT_KEYSTROKE* out_keystroke) override;
+    [[nodiscard]] rex::Result<PadReading> GetState(uint32_t user) override;
+    /// Confirms this exact thread's coherent state snapshot after XAM copied it into the
+    /// guest's buffer, excluding queries without one.
+    void OnStateDelivered(uint32_t user, const PadReading& reading) override;
+    [[nodiscard]] rex::Result<uint16_t> TakePadPresses(uint32_t user) override;
+    [[nodiscard]] rex::Result<rex::hid::PadCapabilities> GetCapabilities(uint32_t user) override;
+    [[nodiscard]] rex::Result<void> SetVibration(uint32_t user,
+                                                 const rex::hid::PadVibration& motors) override;
+    [[nodiscard]] rex::Result<rex::hid::PadKeystroke> GetKeystroke(
+        uint32_t user, rex::hid::KeystrokeSource sources) override;
+    [[nodiscard]] rex::Result<rex::hid::PadInfo> GetPadInfo(uint32_t user) override;
+    [[nodiscard]] rex::ScopeGuard OnConnectionChange(
+        rex::MoveOnlyFunction<void(uint32_t user, bool connected)> fn) override;
 
-    /// Registered only by the Android owner. Confirms this exact thread's coherent
-    /// state snapshot after InputSystem copied it, excluding NULL queries and merges.
-    static void ObserveStateCopy(void* context, rex::input::InputDriver* driver,
-                                 rex::input::DeviceId id,
-                                 const rex::input::X_INPUT_STATE& copied_state);
+    /// The host decides what reaches the guest, and publishes a neutral pad when nothing should.
+    void AcquireUIBlock() override {}
+    void ReleaseUIBlock() override {}
+
+    bool IsKeyDown(rex::VirtualKey) const override { return false; }
+    bool IsAnyKeyDown() const override { return false; }
+    rex::KeyModifiers GetModifiers() const override { return {}; }
+    rex::PointerState GetPointer() const override { return {}; }
+    bool IsButtonDown(rex::MouseButton) const override { return false; }
+    bool IsAnyButtonDown() const override { return false; }
+    bool TakePointerMoved() override { return false; }
+    rex::PointerDelta TakeMotion() override { return {}; }
+    rex::PointerDelta PeekMotion() const override { return {}; }
+    int32_t TakeWheel() override { return 0; }
+    int32_t GetWheel() const override { return 0; }
+    void SetPointerMode(rex::PointerMode) override {}
+    void OnInputEvent(rex::InputEvent&) override {}
+    void SetInputCaptured(bool) override {}
+    rex::PointerMode GetPointerModeToApply() const override { return rex::PointerMode::kFree; }
+    [[nodiscard]] rex::ScopeGuard SetPointerModeListener(rex::MoveOnlyFunction<void()>) override {
+        return {};
+    }
+    rex::hid::IBindingSet& GetKeyBindings() override;
+    [[nodiscard]] std::unique_ptr<rex::hid::IBindingSet> CreateBindingSet(
+        std::span<const rex::hid::BindingConfig> configs, std::string_view scope) override;
+    [[nodiscard]] std::unique_ptr<rex::hid::IKeyCapture> CreateKeyCapture(
+        rex::hid::KeyCaptureConfig config) override;
+    [[nodiscard]] rex::Result<rex::KeyChord> ParseKeyChord(std::string_view text) const override;
+    [[nodiscard]] std::string FormatKeyChord(rex::KeyChord chord) const override;
+    [[nodiscard]] rex::VirtualKey ParseVirtualKey(std::string_view name) const override;
+    [[nodiscard]] std::string VirtualKeyToString(rex::VirtualKey key) const override;
+    [[nodiscard]] rex::Result<rex::InputSource> ParseInputSource(
+        std::string_view text) const override;
+    [[nodiscard]] std::string InputSourceToString(const rex::InputSource& source) const override;
 
 private:
-    /// The host slot behind a device id, or kMaxControllers when the id is not ours.
-    static uint32_t SlotOf(rex::input::DeviceId id);
+    rex::hid::InputSettings settings_;
+    std::unique_ptr<rex::hid::IBindingSet> no_bindings_;
+};
+
+/// Serves HostInputSystem in place of the SDK's input module.
+class HostInputModule final : public rex::Module {
+public:
+    REX_MODULE_NAME("refii_host_input")
+    REX_SERVES_FROM(system_, ::rex::hid::IInputSystem)
+    REX_NEEDS(::rex::ISettingsRegistry, ::rex::ILogger)
+
+    [[nodiscard]] rex::Result<void> Connect(rex::IInterfaceFactory& factory) override;
+    void Disconnect() override;
+
+private:
+    HostInputSystem system_;
+    rex::ISettingsRegistry* settings_ = nullptr;
+    rex::ILogger* logger_ = nullptr;
 };
 
 }  // namespace refii::host

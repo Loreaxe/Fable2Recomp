@@ -11,7 +11,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "core/stated_pose_bridge.h"
@@ -24,7 +25,7 @@ bool RefiiPoseGateKeepsAnimated(const uint8_t* base, uint32_t comp3) {
     return false;
   }
   uint32_t radius_bits = 0u;
-  std::memcpy(&radius_bits, base + comp3 + 0x28u, sizeof(radius_bits));
+  std::memcpy(&radius_bits, refii::GuestAt(base, comp3 + 0x28u), sizeof(radius_bits));
   radius_bits = __builtin_bswap32(radius_bits);
   float radius = 0.0f;
   std::memcpy(&radius, &radius_bits, sizeof(radius));

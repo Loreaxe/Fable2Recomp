@@ -7,7 +7,7 @@ namespace Refii.Host;
 
 /// <summary>
 /// The game's own Tracy capture, for the dev menu: start, stop, save, and the queries over the
-/// held capture. Contracts are in refii_tracy_capture.h; these are typed wrappers over the host
+/// held capture. Contracts are in rex_tracy_capture.h; these are typed wrappers over the host
 /// bridge's RefiiHostTracy* exports (host_tracy.cpp).
 /// </summary>
 /// <remarks>
@@ -19,7 +19,7 @@ public static class HostTracy
 {
 	private const string Library = "refii_hostbridge";
 
-	/// <summary>Every other process's threads, as one id (see the shadowed TracySysTrace.cpp).</summary>
+	/// <summary>Every other process's threads, as one id (rex_tracy_capture.h).</summary>
 	public const ulong OtherProcessThread = 0xFFFFFFFE;
 
 	public enum CaptureState

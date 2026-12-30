@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_state.h"
 #include "gui/gui_menu_chunks.h"
 #include "hooks/ppc_externs.h"
@@ -57,9 +58,9 @@ void BuildString(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t text, 
                  const char* value) {
     uint32_t i = 0;
     for (; value[i] != '\0' && i < 127u; ++i) {
-        base[text + i] = static_cast<uint8_t>(value[i]);
+        refii::GuestByte(base, text + i) = static_cast<uint8_t>(value[i]);
     }
-    base[text + i] = 0;
+    refii::GuestByte(base, text + i) = 0;
     refii::vfs::StoreGuestU32(base, handle, 0u);
     CallOnFrame(ctx, base, frame, 0x8222CED0u, handle, text, 0xFFFFFFFFu);
 }

@@ -181,7 +181,8 @@ public sealed class ControllerReadReceiptTests
         string repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(
             System.IO.Path.GetDirectoryName(SourcePath())!, "../../.."));
         string refiiApp = System.IO.File.ReadAllText(System.IO.Path.Combine(repoRoot, "src/host/refii_app.h"));
-        AssertThat(refiiApp).Contains("if (tool_mode)");
+        // Godot draws. The guest's own GPU runs only when the config names its driver.
+        AssertThat(refiiApp).Contains("{\"gpu.driver\", \"none\"}");
         AssertThat(refiiApp.Contains("refii_app_android.h")).IsFalse();
         AssertThat(System.IO.File.Exists(System.IO.Path.Combine(repoRoot, "src/host/refii_app_android.h"))).IsFalse();
     }

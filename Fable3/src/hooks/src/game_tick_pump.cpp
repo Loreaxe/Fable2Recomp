@@ -38,8 +38,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "coop_camera.h"
@@ -115,9 +115,9 @@ void DebugCall(PPCContext& ctx, uint8_t* base, const char* args) {
   }
   const uint32_t target = static_cast<uint32_t>(values[0]);
   PPCFunc* function = nullptr;
-  for (PPCFuncMapping* mapping = PPCFuncMappings; target != 0u && mapping != nullptr && mapping->host != nullptr;
+  for (const PPCFuncMapping* mapping = kPPCFuncMappings; target != 0u && mapping->address != 0u;
        ++mapping) {
-    if (static_cast<uint32_t>(mapping->guest) == target) {
+    if (static_cast<uint32_t>(mapping->address) == target) {
       function = mapping->host;
       break;
     }

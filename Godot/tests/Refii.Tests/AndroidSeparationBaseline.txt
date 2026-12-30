@@ -1,6 +1,6 @@
 # Lines that name the phone in each shared file (AndroidSeparationTests). A count may only go
 # down; raise one only for a hook that has to stay in the shared file. Format: count<TAB>path
-4	CMakeLists.txt
+3	CMakeLists.txt
 1	Fable2/src/vfs/src/hooks/babel_text_hooks.cpp
 2	Godot/src/Engine/audio/Engine_AudioOutput.cs
 1	Godot/src/Engine/core/Engine_AppRoot.cs
@@ -13,21 +13,9 @@
 2	Godot/src/game/GameDevTabTracy.cs
 1	Godot/src/game/GameTracy.cs
 1	Godot/src/launcher/LauncherApp.cs
-3	rexglue-net/shadow/rexglue-sdk/CMakeLists.txt
-1	rexglue-net/shadow/rexglue-sdk/include/rex/chrono/chrono.h
-1	rexglue-net/shadow/rexglue-sdk/include/rex/chrono/chrono_steady_cast.h
-4	rexglue-net/shadow/rexglue-sdk/include/rex/string/numeric.h
-3	rexglue-net/shadow/rexglue-sdk/include/rex/thread/fiber.h
-1	rexglue-net/shadow/rexglue-sdk/include/rex/ui/windowed_app.h
-3	rexglue-net/shadow/rexglue-sdk/src/core/CMakeLists.txt
-1	rexglue-net/shadow/rexglue-sdk/src/core/fiber_posix.cpp
-5	rexglue-net/shadow/rexglue-sdk/src/core/memory_posix.cpp
-25	rexglue-net/shadow/rexglue-sdk/src/core/threading_posix.cpp
-1	rexglue-net/shadow/rexglue-sdk/src/system/xthread.cpp
-2	rexglue-net/shadow/rexglue-sdk/src/ui/CMakeLists.txt
-5	rexglue-net/shadow/rexglue-sdk/src/ui/vulkan/vulkan_presenter.cpp
-2	rexglue-net/shadow/rexglue-sdk/src/ui/window_sdl.cpp
+1	cmake/refii_rexglue.cmake
+1	cmake/refii_trial_016.cmake
 1	src/host/refii_host.cpp
 1	src/hostcore/CMakeLists.txt
 1	src/hostcore/include/host_backtrace.h
-3	src/hostcore/src/crash_handlers.cpp
+2	src/hostcore/src/crash_handlers.cpp

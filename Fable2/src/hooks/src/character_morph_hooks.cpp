@@ -5,9 +5,9 @@
 #include <cstdio>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/mod_values.h"
 #include "core/refii_mod.h"

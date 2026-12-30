@@ -10,7 +10,7 @@
 //   `bl NtSetEvent` (xboxkrnl ordinal 0xF6).
 // The request is taken once (src/core/guest_tick_pump_state.cpp): by the guest's take-down or the host
 // step finisher.
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge_fable2.h"
 

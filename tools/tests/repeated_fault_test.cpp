@@ -30,6 +30,26 @@ int main() {
         assert(watched.Note(7, kPc, kAddress, 101.3));
     }
     {
+        RepeatedFault declined;  // the runtime comes back from a declined fault as well
+        for (int i = 0; i < 2; ++i) {
+            assert(!declined.Note(7, kPc, kAddress, 100.0 + i * 0.1));
+            declined.Declined(7, kAddress);
+            declined.Served(7, kAddress);
+        }
+        assert(declined.Note(7, kPc, kAddress, 100.2));
+    }
+    {
+        RepeatedFault mixed;  // declined once, resolved the next time: the count starts again
+        assert(!mixed.Note(7, kPc, kAddress, 100.0));
+        mixed.Declined(7, kAddress);
+        mixed.Served(7, kAddress);
+        assert(!mixed.Note(7, kPc, kAddress, 100.1));
+        mixed.Served(7, kAddress);
+        assert(!mixed.Note(7, kPc, kAddress, 100.2));
+        assert(!mixed.Note(7, kPc, kAddress, 100.3));
+        assert(mixed.Note(7, kPc, kAddress, 100.4));
+    }
+    {
         RepeatedFault other;  // another thread's or address's progress is not this fault's
         assert(!other.Note(7, kPc, kAddress, 100.0));
         other.Served(8, kAddress);

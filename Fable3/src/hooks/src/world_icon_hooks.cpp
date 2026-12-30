@@ -91,8 +91,10 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
@@ -121,7 +123,7 @@ constexpr uint32_t kVtHudElementIcon = 0x820D889Cu;  // classified by ToTu3
 
 constexpr uint32_t kMaxChoices = 64u;
 
-uint8_t Byte(const uint8_t* base, uint32_t address) { return base[address]; }
+uint8_t Byte(const uint8_t* base, uint32_t address) { return refii::GuestByte(base, address); }
 
 /// The CThing behind the weak ref at `at`: `*(*(at+4))`, 0 when it is gone.
 uint32_t WeakRefTarget(const uint8_t* base, uint32_t at) {
@@ -342,15 +344,15 @@ REX_EXTERN(rex_EmotionChoice_Delete) {
 /// 0x829788D4; the hook at the next `addi r8,r1,0x150+var_F0`, TU3 0x829C1470 / disc 0x829788D8): icon r30,
 /// the camera r28, the frame r1. T is still the icon's +672; the projection is r1+0x60 (x, y, depth); the
 /// camera's viewport is +0x90 (top) .. +0x98 (bottom) high.
-void RefiiF3EmotionIconAnchor(PPCRegister& icon, PPCRegister& camera, PPCRegister& stack) {
+void RefiiF3EmotionIconAnchor(PPCRegister& icon, PPCRegister& camera, PPCContext& ctx) {
   const uint8_t* base = refii_bridge_rex_virtual_membase();
   if (base == nullptr || !Plausible(icon.u32) || !Plausible(camera.u32)) {
     return;
   }
   const float target[3] = {LoadGuestF32(base, icon.u32 + 672u), LoadGuestF32(base, icon.u32 + 676u),
                            LoadGuestF32(base, icon.u32 + 680u)};
-  const float screen[3] = {LoadGuestF32(base, stack.u32 + 0x60u), LoadGuestF32(base, stack.u32 + 0x64u),
-                           LoadGuestF32(base, stack.u32 + 0x68u)};
+  const uint32_t at = refii::HookedFrame(ctx) + 0x60u;
+  const float screen[3] = {LoadGuestF32(base, at), LoadGuestF32(base, at + 4u), LoadGuestF32(base, at + 8u)};
   const float height = LoadGuestF32(base, camera.u32 + 0x98u) - LoadGuestF32(base, camera.u32 + 0x90u);
   refii_bridge_world_icon_anchor_projected(icon.u32, target, screen, height);
 }

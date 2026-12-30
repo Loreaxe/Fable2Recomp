@@ -11,7 +11,7 @@
 #include <array>
 #include <atomic>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 namespace {
 

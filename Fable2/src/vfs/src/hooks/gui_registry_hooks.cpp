@@ -30,6 +30,7 @@
 #include "core/guest_build.h"
 #include "core/guest_state.h"
 #include "core/gui_native_calls.h"
+#include "core/hooked_frame.h"
 #include "hooks/ppc_externs.h"
 
 namespace {
@@ -179,12 +180,12 @@ extern "C" uint8_t* RefiiGuestBase(void);
 // finds the registry entry: r4 = the name hash (`lwz r4, dword_834983D4@l(r10)` 0x824F2838) and
 // the texture is the handle at r1+0x58 (`lwz r9, 0xA0+var_48(r1)` 0x824F2858, stored to every
 // quad's +0x200 at 0x824F288C) — the arguments TU1 passes SetImage.
-void RefiiGuiImageInlined(PPCRegister& r1, PPCRegister& r4) {
+void RefiiGuiImageInlined(PPCContext& ctx, PPCRegister& r4) {
     uint8_t* base = RefiiGuestBase();
     if (base == nullptr) {
         return;
     }
-    StateImage(r4.u32, refii::vfs::LoadGuestU32(base, r1.u32 + 0x58u));
+    StateImage(r4.u32, refii::vfs::LoadGuestU32(base, refii::HookedFrame(ctx) + 0x58u));
 }
 
 // THE METER AND TEXT WRITERS, stated at their entry from their arguments.

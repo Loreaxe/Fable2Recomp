@@ -22,7 +22,7 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/guest_state.h"
 #include "core/payload_bridge.h"

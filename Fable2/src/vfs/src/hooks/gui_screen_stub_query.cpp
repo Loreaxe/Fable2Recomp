@@ -10,7 +10,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -66,11 +67,11 @@ REX_EXTERN(rex_lhGuiQueryScreen_Update) {
   const uint32_t h = ctx.r3.u32;
   static std::atomic<bool> said{false};
   if (!said.exchange(true)) {
-    Said("villager card (10)", "Update", h, base[h + 0x20u]);
+    Said("villager card (10)", "Update", h, refii::GuestByte(base, h + 0x20u));
   }
   // On an online joiner the card's opinion block is the host's (coop_villager_use.cpp JoinerCardTick).
   refii::vfs::JoinerCardTick(ctx, base, h);
-  if (base[h + 0x20u] == 0u || LoadU32(base, h + 0x4Cu) == 997u) {
+  if (refii::GuestByte(base, h + 0x20u) == 0u || LoadU32(base, h + 0x4Cu) == 997u) {
     return;
   }
   const Scratch s = Claim(ctx);
@@ -96,7 +97,7 @@ REX_EXTERN(rex_lhGuiQueryScreen_Update) {
       renamed = true;
     }
   }
-  base[h + 0x20u] = 0u;
+  refii::GuestByte(base, h + 0x20u) = 0u;
   REXLOG_INFO("Refii screen stub: villager card (10) on 0x{:08X} — the rename keyboard answered {}: its target "
               "0x{:08X} (a villager, or the dog) {}",
               h, result, target,
@@ -120,7 +121,7 @@ namespace refii::vfs {
 bool DispatchQuery(PPCContext& ctx, uint8_t* base, uint32_t player, const std::string& verb) {
   const Scratch s = Claim(ctx);
   const uint32_t h = ScreenHandler(ctx, base, s.frame, 10u, kQueryVtable);
-  if (h == 0u || base[h + 0x20u] != 0u) {
+  if (h == 0u || GuestByte(base, h + 0x20u) != 0u) {
     REXLOG_INFO("Refii guest-tick pump: Query:{}:{} — {}", player, verb,
                 h == 0u ? "no card handler, dropped" : "the keyboard is pending, the card takes no button");
     return true;
@@ -132,7 +133,7 @@ bool DispatchQuery(PPCContext& ctx, uint8_t* base, uint32_t player, const std::s
     // description, h+34, 17, h+76)` through its thunk (0x826CDF60); 997 sets h+32.
     Call(ctx, base, s.frame, 0x826CDCD8u, {h});
     REXLOG_INFO("Refii guest-tick pump: Query:{}:rename — sub_826CDCD8 ran, the keyboard is {}", player,
-                base[h + 0x20u] != 0u ? "pending" : "not asked for (the target takes no name)");
+                GuestByte(base, h + 0x20u) != 0u ? "pending" : "not asked for (the target takes no name)");
     return true;
   }
   // B: the close helper `sub_826CCC10(h)` / 0x82583938, ported (gui_screen_stub_shared.cpp: h+24

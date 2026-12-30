@@ -14,14 +14,13 @@ tag=${2:-}
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 sdk=rexglue-net/rexglue-sdk
-shadow=rexglue-net/shadow/rexglue-sdk
 
 # <repository> <path in it>...: the libraries, then everything that configures and compiles them.
 parts=(
 	"$sdk/thirdparty/FFmpeg ."
 	"$sdk/thirdparty/libmspack ."
 	"$sdk LICENSE CMakeLists.txt cmake thirdparty/CMakeLists.txt thirdparty/ffmpeg-overlay"
-	". LICENSE CMakeLists.txt CMakePresets.json cmake src/binkdecode src/xmadecode $shadow/CMakeLists.txt $shadow/cmake $shadow/thirdparty/CMakeLists.txt"
+	". LICENSE CMakeLists.txt CMakePresets.json cmake src/binkdecode src/xmadecode"
 )
 
 hash=$(for part in "${parts[@]}"; do
@@ -47,7 +46,7 @@ Source of the LGPL-2.1 libraries in Return to Albion, with the files that config
   FFmpeg      $sdk/thirdparty/FFmpeg      $(git -C "$sdk/thirdparty/FFmpeg" rev-parse HEAD)
   libmspack   $sdk/thirdparty/libmspack   $(git -C "$sdk/thirdparty/libmspack" rev-parse HEAD)
 
-They are linked statically into librefii_binkdecode, librefii_xmadecode and the ReXGlue runtime. To use
+They are linked statically into librefii_binkdecode, librefii_xmadecode and ReXGlue's librexkernel and librexfilesystem. To use
 a modified version, get the complete Return to Albion source of the same version with its submodules,
 replace these two folders and build it as its README describes.
 EOF

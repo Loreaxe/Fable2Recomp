@@ -3,8 +3,9 @@
 #include "fable2_bridge_internal.h"
 #include "core/entity_component.h"
 #include "core/players_state.h"
+#include "core/setting_registration.h"
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 #include <rex/net/rexnet.h>
 #include <rex/net/rexnet_ffi.h>
 #include <rex/net/pseudonym.h>
@@ -255,14 +256,20 @@ namespace {
 
 namespace remaster {
 
-REXCVAR_DEFINE_BOOL(fx_weapon_augment_always_active, true, "Gameplay",
-                    "Keep weapon augmentation particle effects active and playing continuously while moving (walking/running).")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+class FxSettings final : public rex::SettingOwner {
+public:
+    FxSettings() : rex::SettingOwner("fx") {}
+    REX_SETTING(bool, weapon_augment_always_active, true,
+                "Keep weapon augmentation particle effects active and playing continuously while moving (walking/running).");
+};
+
+// Known before the settings are read, like every owner.
+[[maybe_unused]] const FxSettings& g_fx_settings = refii::settings::Registered<FxSettings>();
 
 PPCFunc* g_original_CAugmentation_MovementCheck = nullptr;
 
 void Hook_CAugmentation_MovementCheck(PPCContext& ctx, uint8_t* base) {
-    if (!REXCVAR_GET(fx_weapon_augment_always_active)) {
+    if (!g_fx_settings.weapon_augment_always_active.Get()) {
         if (g_original_CAugmentation_MovementCheck != nullptr) {
             g_original_CAugmentation_MovementCheck(ctx, base);
         }
@@ -293,16 +300,19 @@ void Hook_CAugmentation_MovementCheck(PPCContext& ctx, uint8_t* base) {
 }
 
 void InstallWeaponAugmentationHook() {
-    rex::Runtime* runtime = rex::Runtime::instance();
-    if (runtime == nullptr || runtime->function_dispatcher() == nullptr) {
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    rex::kernel::GuestAddressSpace* memory = refii::GuestSpace();
+    if (title == nullptr || memory == nullptr) {
         return;
     }
 
     const uint32_t addr = refii::guest::Address(0x825A0098u);
-    PPCFunc* original = runtime->function_dispatcher()->GetFunction(addr);
-    if (original != nullptr && g_original_CAugmentation_MovementCheck == nullptr) {
-        g_original_CAugmentation_MovementCheck = original;
-        runtime->function_dispatcher()->SetFunction(addr, Hook_CAugmentation_MovementCheck);
+    const auto original = title->FindFunction(addr);
+    if (original && *original != nullptr && g_original_CAugmentation_MovementCheck == nullptr) {
+        g_original_CAugmentation_MovementCheck = *original;
+        if (!memory->SetFunction(addr, Hook_CAugmentation_MovementCheck)) {
+            REXLOG_ERROR("Refii: the weapon augmentation hook at {:08X} was not taken", addr);
+        }
     }
 }
 
@@ -314,7 +324,7 @@ void Fable2Initialized() {
 
 void Fable2AfterStep() {
     if (auto* step_memory = SafeKernelMemory()) {
-        if (uint8_t* step_base = step_memory->virtual_membase()) {
+        if (uint8_t* step_base = step_memory->GetVirtualMembase()) {
             refii::vfs::FinishStuckInGameLoadingScreenFromHost(step_base);
         }
     }
@@ -325,7 +335,7 @@ void Fable2Shutdown() {
 
 uint32_t Fable2PollDrunkPlayers() {
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0u;
     }
@@ -413,7 +423,7 @@ const bool g_fable2_registered = [] {
     callbacks.fx_twin_table = &Fable2FxTwinTable;
     callbacks.stated_twin_matrix = true;
     callbacks.fx_mesh_descriptor_vtable = nullptr;
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     callbacks.guest_joined_session = &GuestJoinedSession;
     callbacks.net_host_state = &Fable2NetHostState;
     callbacks.net_set_joinable = &Fable2NetSetJoinable;

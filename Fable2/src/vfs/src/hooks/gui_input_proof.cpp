@@ -27,6 +27,7 @@
 #include <cstdint>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/payload_bridge_fable2.h"
 #include "hooks/ppc_externs.h"
 
@@ -49,7 +50,7 @@ REX_EXTERN(rex_lhGuiInput_RawPass) {
     const uint32_t record = ctx.r4.u32;
     if (record >= 0x10000u && record < 0xC0000000u &&
         refii::vfs::LoadGuestU32(base, record + 44u) == kPressKind) {
-        const uint32_t button = base[record + 8u];
+        const uint32_t button = refii::GuestByte(base, record + 8u);
         const uint32_t pad = refii::vfs::LoadGuestU32(base, record + 40u);
         uint32_t mode = 0u;
         uint32_t id = 0u;

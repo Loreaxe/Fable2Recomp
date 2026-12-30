@@ -181,6 +181,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "core/guest_address.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
 #include "core/mouse_look_common.h"
@@ -420,7 +421,7 @@ class CameraScript {
   void Send(uint32_t wrapper, uint32_t action, float x, float y) {
     PPCContext w = work_;
     const uint32_t message = (w.r1.u32 + 0x100u) & ~0xFu;
-    std::memset(base_ + message, 0, 24u);
+    std::memset(refii::GuestAt(base_, message), 0, 24u);
     refii::mods::StoreU32(base_, message, action);
     refii::mods::StoreF32(base_, message + 4u, x);
     refii::mods::StoreF32(base_, message + 8u, y);
@@ -525,8 +526,8 @@ class CameraScript {
 
   uint32_t Stage(const char* text) {
     const size_t n = std::strlen(text);
-    std::memcpy(base_ + names_, text, n);
-    base_[names_ + n] = 0;
+    std::memcpy(refii::GuestAt(base_, names_), text, n);
+    refii::GuestByte(base_, names_ + n) = 0;
     return names_;
   }
 
@@ -576,8 +577,8 @@ void ClearGlobal(PPCContext& ctx, uint8_t* base, uint32_t L, const char* name) {
   PPCContext w = refii::mods::Frame(ctx, 0x200u);
   const uint32_t text = w.r1.u32 + 0x100u;
   const size_t n = std::strlen(name);
-  std::memcpy(base + text, name, n);
-  base[text + n] = 0;
+  std::memcpy(refii::GuestAt(base, text), name, n);
+  refii::GuestByte(base, text + n) = 0;
   w.r3.u32 = L;
   rex_lua_pushnil(w, base);
   w = refii::mods::Frame(ctx, 0x200u);

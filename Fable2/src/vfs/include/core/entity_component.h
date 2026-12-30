@@ -19,6 +19,7 @@
 #include <cstring>
 
 #include "core/entity_walk_common.h"
+#include "core/guest_address.h"
 
 namespace refii::fable2 {
 
@@ -66,7 +67,7 @@ namespace detail {
 
 inline uint32_t ImageWord(const uint8_t* base, uint32_t at) {
   uint32_t be = 0u;
-  std::memcpy(&be, base + at, sizeof(be));
+  std::memcpy(&be, GuestAt(base, at), sizeof(be));
   return __builtin_bswap32(be);
 }
 
@@ -78,7 +79,7 @@ inline uint32_t EntityComponentSlotAt(const uint8_t* base, uint32_t entity, uint
     return 0u;
   }
   const auto word = [base](uint32_t at) { return detail::ImageWord(base, at); };
-  const auto byte = [base](uint32_t at) { return base[at]; };
+  const auto byte = [base](uint32_t at) { return GuestByte(base, at); };
   const auto field = [&](uint32_t offset) { return word(entity + offset); };
   return ComponentSlotOf(id, field, word, byte);
 }
@@ -89,7 +90,7 @@ inline uint32_t EntityComponentAt(const uint8_t* base, uint32_t entity, uint32_t
     return 0u;
   }
   const auto word = [base](uint32_t at) { return detail::ImageWord(base, at); };
-  const auto byte = [base](uint32_t at) { return base[at]; };
+  const auto byte = [base](uint32_t at) { return GuestByte(base, at); };
   const auto field = [&](uint32_t offset) { return word(entity + offset); };
   return ComponentOf(id, field, word, byte);
 }

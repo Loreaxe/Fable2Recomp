@@ -11,7 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/coop_item_receivers.h"
 #include "core/entity_component.h"
@@ -221,7 +222,7 @@ bool CopyGuestString(uint8_t* base, uint32_t text, char* out, uint32_t size) {
   }
   uint32_t n = 0;
   for (; n + 1 < size && n < 512u; ++n) {
-    const char c = static_cast<char>(base[text + n]);
+    const char c = static_cast<char>(refii::GuestByte(base, text + n));
     if (c == 0) {
       break;
     }
@@ -775,7 +776,7 @@ void SayNoHealthOnJoiner(uint8_t* base, HeroWriter writer) {
 }  // namespace
 
 extern "C" int32_t refii_mod_entity_alive(uint8_t* base, uint32_t entity) {
-  return Plausible(entity) && (base[entity + 0x90u] & 0x40u) != 0 ? 1 : 0;
+  return Plausible(entity) && (refii::GuestByte(base, entity + 0x90u) & 0x40u) != 0 ? 1 : 0;
 }
 
 extern "C" uint32_t refii_mod_world(uint8_t* base) {
@@ -988,7 +989,7 @@ uint32_t LightningCreatesImpactFx(PPCContext* ctx, uint8_t* base, uint32_t defin
     return 0u;
   }
   const uint32_t record = object + kLightningRecords + kLightningRecordBytes * static_cast<uint32_t>(power);
-  return base[record + kLightningCreateImpactFx] != 0 ? 1u : 0u;
+  return refii::GuestByte(base, record + kLightningCreateImpactFx) != 0 ? 1u : 0u;
 }
 
 /// The unit direction from `from` to `to`, else `fallback` normalised, else up.
@@ -2138,7 +2139,7 @@ int32_t DeliverStatedHit(PPCContext* ctx, uint8_t* base, uint32_t entity, const 
     refii::mods::StoreF32(base, hit + kHitDirection + 12u, 0.0f);
     refii::mods::StoreF32(base, hit + kHitDirectionBack + 12u, 0.0f);
     static constexpr char kResponse[] = "ResponseToKnockdownUp";
-    std::memcpy(base + name, kResponse, sizeof(kResponse));
+    std::memcpy(refii::GuestAt(base, name), kResponse, sizeof(kResponse));
     PPCContext naming = work;
     naming.r3.u32 = hit + kHitResponseName;
     naming.r4.u32 = name;
@@ -2245,7 +2246,7 @@ uint32_t SoundManager(uint8_t* base) {
 /// An LHString slot on the frame holding `text`; released by ReleaseLhString.
 bool MakeLhString(PPCContext& work, uint8_t* base, uint32_t slot, uint32_t chars, const char* text) {
   const size_t n = std::strlen(text);
-  std::memcpy(base + chars, text, n + 1);
+  std::memcpy(refii::GuestAt(base, chars), text, n + 1);
   refii::mods::StoreU32(base, slot, 0u);
   PPCContext call = work;
   call.r3.u32 = slot;
@@ -3946,8 +3947,8 @@ extern "C" int32_t refii_mod_record_string(PPCContext* ctx, uint8_t* base, uint3
   if (n > 63) {
     n = 63;
   }
-  std::memcpy(base + name, field, n);
-  base[name + n] = 0;
+  std::memcpy(refii::GuestAt(base, name), field, n);
+  refii::GuestByte(base, name + n) = 0;
   work.r3.u32 = entry;
   work.r4.u32 = name;
   if (!refii::mods::CallGuest(work, base, refii::guest::Address(kRecordStringGetter))) {
@@ -3958,8 +3959,8 @@ extern "C" int32_t refii_mod_record_string(PPCContext* ctx, uint8_t* base, uint3
     return 0;
   }
   uint32_t i = 0;
-  for (; i + 1 < size && base[text + i] != 0; ++i) {
-    out[i] = static_cast<char>(base[text + i]);
+  for (; i + 1 < size && refii::GuestByte(base, text + i) != 0; ++i) {
+    out[i] = static_cast<char>(refii::GuestByte(base, text + i));
   }
   out[i] = 0;
   return 1;
@@ -4105,7 +4106,7 @@ extern "C" int32_t refii_mod_entities_near(PPCContext* ctx, uint8_t* base, const
   uint32_t node = refii::vfs::LoadGuestU32(base, manager + kManagerList);
   for (int32_t i = 0; Plausible(node) && i < kNearScanLimit; ++i, node = refii::vfs::LoadGuestU32(base, node)) {
     const uint32_t entity = node - kEntityNode;
-    if ((base[entity + kEntityFlags] & kInWorld) == 0 ||
+    if ((refii::GuestByte(base, entity + kEntityFlags) & kInWorld) == 0 ||
         (refii::vfs::LoadGuestU32(base, entity + kPresenceWord) & kHasPlacementBit) == 0) {
       continue;
     }

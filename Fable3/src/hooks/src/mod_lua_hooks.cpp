@@ -61,8 +61,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/host_asset_reader.h"
 #include "core/camera_views.h"
@@ -200,13 +201,13 @@ bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
 uint32_t LoadU32(const uint8_t* base, uint32_t at) {
   uint32_t value;
-  std::memcpy(&value, base + at, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, at), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + at, &be, sizeof(be));
+  std::memcpy(refii::GuestAt(base, at), &be, sizeof(be));
 }
 
 uint32_t Word(const uint8_t* base, uint32_t at) { return Plausible(at) ? LoadU32(base, at) : 0u; }
@@ -326,10 +327,10 @@ struct GuestLua {
       return {};
     }
     size_t n = 0;
-    while (n < limit && text + n < 0xC0000000u && base[text + n] != 0) {
+    while (n < limit && text + n < 0xC0000000u && refii::GuestByte(base, text + n) != 0) {
       ++n;
     }
-    return std::string(reinterpret_cast<const char*>(base + text), n);
+    return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, text)), n);
   }
 
   void PushRaw(uint32_t value, uint32_t tag) {
@@ -361,8 +362,8 @@ struct GuestLua {
       }
       staged = heap;
     }
-    std::memcpy(base + staged, text.data(), text.size());
-    base[staged + text.size()] = 0;
+    std::memcpy(refii::GuestAt(base, staged), text.data(), text.size());
+    refii::GuestByte(base, staged + text.size()) = 0;
     PPCContext w = Call();
     w.r4.u32 = staged;
     w.r5.u32 = static_cast<uint32_t>(text.size());
@@ -375,8 +376,8 @@ struct GuestLua {
     if (n >= kScratchBytes) {
       n = kScratchBytes - 1u;
     }
-    std::memcpy(base + scratch, text, n);
-    base[scratch + n] = 0;
+    std::memcpy(refii::GuestAt(base, scratch), text, n);
+    refii::GuestByte(base, scratch + n) = 0;
     return scratch;
   }
 
@@ -423,8 +424,8 @@ struct GuestLua {
       }
       return false;
     }
-    std::memcpy(base + buffer, chunk.data(), size);
-    base[buffer + size] = 0;
+    std::memcpy(refii::GuestAt(base, buffer), chunk.data(), size);
+    refii::GuestByte(base, buffer + size) = 0;
 
     PPCContext w = Call();
     w.r4.u32 = LoadU32(base, L) + kGlobalLoadSettings;
@@ -1428,7 +1429,7 @@ uint32_t HeroComponent(GuestLua& lua, int32_t player, uint32_t id) {
 /// 0x8242C428 / disc 0x82AD0F00: `*(u8*)(c+29) = on`), which no native reads back.
 REFII_F3_NATIVE(NativeSpeedOverridden) {
   const uint32_t player = HeroComponent(lua, PlayerArgument(lua, 1, 1), 37u);
-  lua.PushBoolean(player != 0u && lua.base[player + 0x1Du] != 0u);
+  lua.PushBoolean(player != 0u && refii::GuestByte(lua.base, player + 0x1Du) != 0u);
   g_results = 1;
 }
 
@@ -1436,7 +1437,7 @@ REFII_F3_NATIVE(NativeSpeedOverridden) {
 /// calls when stamina runs out); false when the hero is not sprinting (+0x24).
 REFII_F3_NATIVE(NativeEndSprint) {
   const uint32_t sprint = HeroComponent(lua, PlayerArgument(lua, 1, 1), 169u);
-  const bool sprinting = sprint != 0u && lua.base[sprint + 0x24u] != 0u;
+  const bool sprinting = sprint != 0u && refii::GuestByte(lua.base, sprint + 0x24u) != 0u;
   if (sprinting) {
     PPCContext work = Frame(lua.ctx, 0x200u);
     work.r3.u32 = sprint;
@@ -1582,10 +1583,10 @@ REFII_F3_NATIVE(NativeApplyStatus) {
       rex_SpellChaos_ApplyToVictim(work, lua.base);
       break;
     default: {
-      lua.base[work.r1.u32 + 0x77u] = 1u;
+      refii::GuestByte(lua.base, work.r1.u32 + 0x77u) = 1u;
       StoreU32(lua.base, work.r1.u32 + 0x7Cu, 0u);
-      lua.base[work.r1.u32 + 0x87u] = 1u;
-      lua.base[work.r1.u32 + 0x8Fu] = 0u;
+      refii::GuestByte(lua.base, work.r1.u32 + 0x87u) = 1u;
+      refii::GuestByte(lua.base, work.r1.u32 + 0x8Fu) = 0u;
       work.r3.u32 = entity;
       work.r4.u32 = descriptor;
       work.r5.s64 = -1;
@@ -1803,8 +1804,8 @@ REFII_F3_NATIVE(NativeChargeLend) {
           lend.hero = hero;
           lend.manager = manager;
           for (uint32_t tier = 0; tier < 5u; ++tier) {
-            lend.saved[tier][0] = lua.base[manager + kSlotTable + 2u * tier];
-            lend.saved[tier][1] = lua.base[manager + kSlotTable + 2u * tier + 1u];
+            lend.saved[tier][0] = refii::GuestByte(lua.base, manager + kSlotTable + 2u * tier);
+            lend.saved[tier][1] = refii::GuestByte(lua.base, manager + kSlotTable + 2u * tier + 1u);
           }
         }
         lend.type = type;
@@ -1835,7 +1836,7 @@ REFII_F3_NATIVE(NativeByUid) {
   const uint32_t state = Word(lua.base, Word(lua.base, kGame) + 0xCu);
   const uint32_t world = World(lua.base);
   uint32_t entity = 0u;
-  if (uid != 0ull && end != nullptr && *end == 0 && Plausible(state) && lua.base[state + 186u] != 0u && Plausible(world)) {
+  if (uid != 0ull && end != nullptr && *end == 0 && Plausible(state) && refii::GuestByte(lua.base, state + 186u) != 0u && Plausible(world)) {
     PPCContext work = Frame(lua.ctx, 0x200u);
     const uint32_t key = work.r1.u32 + 0x100u;
     StoreU32(lua.base, key, static_cast<uint32_t>(uid >> 32));
@@ -2146,7 +2147,7 @@ REFII_F3_NATIVE(NativeExpression) {
   }
   const uint32_t entry = first + static_cast<uint32_t>(index) * kExpressionEntry;
   lua.PushRaw(LoadU32(lua.base, entry), kTagLightUserdata);
-  lua.PushBoolean(lua.base[entry + kExpressionExtendable] != 0u);
+  lua.PushBoolean(refii::GuestByte(lua.base, entry + kExpressionExtendable) != 0u);
   g_results = 2;
 }
 
@@ -2200,7 +2201,7 @@ REFII_F3_NATIVE(NativeSpellBalance) {
   }
   PPCContext work = Frame(lua.ctx, 0x400u);
   const uint32_t spell = work.r1.u32 + 0x100u;
-  std::memset(lua.base + spell, 0, 0xC0u);
+  std::memset(refii::GuestAt(lua.base, spell), 0, 0xC0u);
   StoreU32(lua.base, spell + 0x10u, static_cast<uint32_t>(type));
   StoreU32(lua.base, spell + 0x18u, 0xFFFFFFFFu);
   StoreU32(lua.base, spell + 0x20u, targeted ? 1u : 0u);
@@ -2261,7 +2262,7 @@ int32_t SignedInUser(const uint8_t* base) {
   if (pad >= 4u || !Plausible(records)) {
     return -1;
   }
-  const uint8_t* record = base + records + 32u * pad;
+  const uint8_t* record = refii::GuestAt(base, records + 32u * pad);
   return (record[0] != 0u || record[1] != 0u) && record[2] == 0u ? static_cast<int32_t>(pad) : -1;
 }
 
@@ -2447,7 +2448,7 @@ REX_EXTERN(rex_LocomotionData_GetValue) {
     __imp__rex_LocomotionData_GetValue(ctx, base);
     return;
   }
-  const std::string key(reinterpret_cast<const char*>(base + text), length);
+  const std::string key(reinterpret_cast<const char*>(refii::GuestAt(base, text)), length);
   const auto& held = g_locomotion_held[player - 1];
   const auto it = std::find_if(held.begin(), held.end(), [&](const auto& entry) { return entry.first == key; });
   if (it == held.end() || ((ctx.r5.u32 & 0xFFu) != 0u && LocomotionStateHolds(ctx, base, component, text, length))) {
@@ -2497,8 +2498,8 @@ bool PointPlayerListed(const uint8_t* base, uint32_t system, uint32_t player) {
 /// Writes `text` (at most 127 bytes) at `at`, NUL-terminated.
 void StageText(uint8_t* base, uint32_t at, const std::string& text) {
   const size_t n = std::min<size_t>(text.size(), 127u);
-  std::memcpy(base + at, text.data(), n);
-  base[at + n] = 0u;
+  std::memcpy(refii::GuestAt(base, at), text.data(), n);
+  refii::GuestByte(base, at + n) = 0u;
 }
 
 /// Refii._play_sound_at(cue, x, y, z, tag) -> bool: the cue started at the point (guest axes).
@@ -2516,7 +2517,7 @@ REFII_F3_NATIVE(NativePlaySoundAt) {
   const uint32_t at = outer.r1.u32 + 0x100u;
   const uint32_t cue_holder = at, tag_holder = at + 4u, out = at + 8u, sound = at + 0x10u, params = at + 0x80u;
   const uint32_t cue_text = at + 0x120u, tag_text = at + 0x1A0u;
-  std::memset(lua.base + at, 0, 0x220u);
+  std::memset(refii::GuestAt(lua.base, at), 0, 0x220u);
   StageText(lua.base, cue_text, cue);
   StageText(lua.base, tag_text, tag);
 
@@ -2546,7 +2547,7 @@ REFII_F3_NATIVE(NativePlaySoundAt) {
   // The stand-in CECSound: its player (+0x2C) and the enabled byte (+0x4D); the entity (+4) is read
   // only to make a player, which it has.
   StoreU32(lua.base, sound + 0x2Cu, slot);
-  lua.base[sound + 0x4Du] = 1u;
+  refii::GuestByte(lua.base, sound + 0x4Du) = 1u;
   for (const auto& [holder, text] : {std::pair{cue_holder, cue_text}, std::pair{tag_holder, tag_text}}) {
     work = outer;
     work.r3.u32 = holder;
@@ -2936,9 +2937,6 @@ Native g_natives[] = {
     {"_camera_player_icons", &NativeCameraPlayerIcons, 0u},
 };
 
-/// A guest function inside the game module, for the thunk pool: lhLua_RunScriptBuffer.
-const refii::guest::Addr kModuleAnchor{0x822E56E0u};
-
 bool AllocateThunks() {
   static bool done = false;
   static bool ok = false;
@@ -2948,7 +2946,7 @@ bool AllocateThunks() {
   done = true;
   ok = true;
   for (Native& native : g_natives) {
-    native.thunk = refii_bridge_rex_allocate_thunk(reinterpret_cast<void*>(native.function), kModuleAnchor);
+    native.thunk = refii_bridge_rex_allocate_thunk(reinterpret_cast<void*>(native.function));
     if (native.thunk == 0u) {
       REXLOG_WARN("Refii mod Lua: no guest address for Refii.{}; the natives are not registered", native.name);
       ok = false;
@@ -2968,15 +2966,15 @@ uint32_t RefiiNamespaceHolder(PPCContext& ctx, uint8_t* base) {
   if (!Plausible(block)) {
     return 0u;
   }
-  std::memset(base + block, 0, 0x40u);
+  std::memset(refii::GuestAt(base, block), 0, 0x40u);
   const uint32_t chars = block + 0x20u;
-  std::memcpy(base + chars, "Refii", 6u);
+  std::memcpy(refii::GuestAt(base, chars), "Refii", 6u);
   PPCContext w = Frame(ctx, 0x100u);
   w.r3.u32 = block + 8u;
   w.r4.u32 = chars;
   w.r5.s64 = -1;
   rex_lhCharString_Ctor(w, base);
-  base[block + 12u] = 1u;
+  refii::GuestByte(base, block + 12u) = 1u;
   StoreU32(base, block + 0x18u, block);
   holder = block + 0x18u;
   return holder;
@@ -3138,11 +3136,11 @@ bool PostTopBoxNotice(PPCContext& ctx, uint8_t* base, std::string_view text, flo
   }
   for (size_t i = 0; i < wide.size(); ++i) {
     const uint16_t be = __builtin_bswap16(static_cast<uint16_t>(wide[i]));
-    std::memcpy(base + chars + 2u * i, &be, 2u);
+    std::memcpy(refii::GuestAt(base, chars + 2u * i), &be, 2u);
   }
-  base[chars + 2u * wide.size()] = 0;
-  base[chars + 2u * wide.size() + 1u] = 0;
-  base[empty] = 0;
+  refii::GuestByte(base, chars + 2u * wide.size()) = 0;
+  refii::GuestByte(base, chars + 2u * wide.size() + 1u) = 0;
+  refii::GuestByte(base, empty) = 0;
 
   PPCContext w = frame;
   w.r3.u32 = tag;
@@ -3758,8 +3756,8 @@ bool CallRefii(PPCContext& ctx, uint8_t* base, const char* function, const std::
   if (!Plausible(buffer)) {
     return false;
   }
-  std::memcpy(base + buffer, chunk.data(), size);
-  base[buffer + size] = 0;
+  std::memcpy(GuestAt(base, buffer), chunk.data(), size);
+  GuestByte(base, buffer + size) = 0;
   PPCContext w = lua.Call();
   w.r4.u32 = LoadU32(base, state) + kGlobalLoadSettings;
   w.r5.u32 = buffer;
@@ -4015,8 +4013,8 @@ void NoteLendPick(const uint8_t* base, uint32_t manager, int32_t slot) {
   }
   for (ChargeLend& lend : g_lend) {
     if (lend.active && lend.manager == manager) {
-      lend.saved[slot][0] = base[manager + kSlotTable + 2u * static_cast<uint32_t>(slot)];
-      lend.saved[slot][1] = base[manager + kSlotTable + 2u * static_cast<uint32_t>(slot) + 1u];
+      lend.saved[slot][0] = GuestByte(base, manager + kSlotTable + 2u * static_cast<uint32_t>(slot));
+      lend.saved[slot][1] = GuestByte(base, manager + kSlotTable + 2u * static_cast<uint32_t>(slot) + 1u);
     }
   }
 }
@@ -4118,9 +4116,9 @@ void Tick(PPCContext& ctx, uint8_t* base) {
 REX_EXTERN(rex_lhLuaScriptSystem_LoadStartupScripts) {
   const PPCContext entry = ctx;
   const uint32_t system = ctx.r3.u32;
-  const bool ran_before = Plausible(system) && base[system + kScriptSystemRan] != 0u;
+  const bool ran_before = Plausible(system) && refii::GuestByte(base, system + kScriptSystemRan) != 0u;
   __imp__rex_lhLuaScriptSystem_LoadStartupScripts(ctx, base);
-  if (!Plausible(system) || ran_before || base[system + kScriptSystemRan] == 0u) {
+  if (!Plausible(system) || ran_before || refii::GuestByte(base, system + kScriptSystemRan) == 0u) {
     return;
   }
 
@@ -4229,7 +4227,7 @@ REX_EXTERN(rex_lhEntityManager_Add) {
   const uint32_t before = Plausible(manager) ? LoadU32(base, manager + 0xCu) : 0u;
   __imp__rex_lhEntityManager_Add(ctx, base);
   if (Plausible(manager) && Plausible(entity)) {
-    refii::fable3::t_temporary_hero.Added(entity, base[manager + refii::fable3::TemporaryHero::kLoadingTemporary]);
+    refii::fable3::t_temporary_hero.Added(entity, refii::GuestByte(base, manager + refii::fable3::TemporaryHero::kLoadingTemporary));
   }
   if (Plausible(manager) && Plausible(entity) && LoadU32(base, manager + 0xCu) != before) {
     QueueEdge(kEventEntitySpawned, entity);

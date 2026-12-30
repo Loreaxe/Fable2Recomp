@@ -9,7 +9,8 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/payload_bridge_fable2.h"
@@ -38,7 +39,7 @@ using refii::mods::StoreU32;
 
 bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
-uint8_t Load8(uint8_t* base, uint32_t at) { return base[at]; }
+uint8_t Load8(uint8_t* base, uint32_t at) { return GuestByte(base, at); }
 
 /// `G = *(0x83496B08)` (disc 0x834968A4).
 uint32_t Gui(uint8_t* base) { return LoadU32(base, Address(0x83496B08u)); }
@@ -121,7 +122,7 @@ uint32_t CallSlot(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t objec
 /// A guest CCharString at `handle` built from `text`, copied into the frame at `chars` first.
 void MakeString(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t handle, uint32_t chars, const char* text) {
   const size_t n = std::strlen(text);
-  std::memcpy(base + chars, text, n + 1u);
+  std::memcpy(GuestAt(base, chars), text, n + 1u);
   StoreU32(base, handle, 0u);
   Call(ctx, base, frame, 0x8222CED0u, {handle, chars, 0xFFFFFFFFu});  // lhCharString_CtorFromCStr
 }

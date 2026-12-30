@@ -97,7 +97,7 @@ public class Fable2ParticleViewTests
 			"if (slot == 0u || !Plausible(view)) {\n    return;",
 			"RefiiCoopSplitPartnerCameraHolder(base);",
 			"call.r4.u32 = holder;\n  __imp__rex_lhCamera_ScreenBlock(call, base);",
-			"std::memcpy(base + second, base + view, kViewBytes);",
+			"std::memcpy(refii::GuestAt(base, second), refii::GuestAt(base, view), kViewBytes);",
 			"LoadVector(set.v1, base, block + 0x00u);\n  LoadVector(set.v2, base, block + 0x20u);\n  set.f1.f64 = LoadF32(base, block + 0x30u);\n  __imp__rex_ParticleView_SetCamera(set, base);",
 			"t_world_view = view;\n  t_second_view = second;",
 		});

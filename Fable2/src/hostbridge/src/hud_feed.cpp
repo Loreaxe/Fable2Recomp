@@ -78,8 +78,8 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetSpellSlots(int32_t player, uint32_t* out) 
     uint32_t hero = 0u;
     if (player == 1 || player == 2) {
         hero = refii_bridge_player_hero(player);
-    } else if (auto* memory = SafeKernelMemory(); memory != nullptr && memory->virtual_membase() != nullptr) {
-        hero = ResolvePlayerHero(memory->virtual_membase());
+    } else if (auto* memory = SafeKernelMemory(); memory != nullptr && memory->GetVirtualMembase() != nullptr) {
+        hero = ResolvePlayerHero(memory->GetVirtualMembase());
     }
 
     uint32_t manager = 0u;

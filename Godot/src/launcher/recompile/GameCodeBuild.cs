@@ -997,7 +997,52 @@ public static class GameCodeBuild
 				}
 			}
 
-			// 3. Stale root VFS DLL if a title-specific copy exists under bin/<Title>/
+			// 3. The forced include of builds on ReXGlue 0.10. Its headers declare the same template
+			// themselves now, and nothing names the file any more.
+			string chronoShim = Path.Combine(recompile, "src", "libcxx_chrono_shim.h");
+			if (File.Exists(chronoShim))
+			{
+				File.Delete(chronoShim);
+			}
+
+			// 4. The header tree of ReXGlue 0.10 under another number than this build's: found first, it
+			// would be compiled in place of the current one. rex/chrono/chrono.h is only in the old
+			// SDK, rex/settings_registry.h only in the new.
+			string includes = Path.Combine(recompile, "include");
+			if (Directory.Exists(includes))
+			{
+				foreach (string directory in Directory.GetDirectories(includes))
+				{
+					string rex = Path.Combine(directory, "rex");
+					if (File.Exists(Path.Combine(rex, "chrono", "chrono.h")) &&
+						!File.Exists(Path.Combine(rex, "settings_registry.h")))
+					{
+						Directory.Delete(rex, recursive: true);
+					}
+				}
+			}
+
+			// 5. The libraries only ReXGlue 0.10 builds shipped.
+			if (!string.IsNullOrEmpty(BinDirectory))
+			{
+				foreach (string name in PayloadLibraries.Retired)
+				{
+					foreach (string suffix in LibrarySuffixes)
+					{
+						string shared = Refii.Core.Engine_NativeLibraries.FileNameFor(name + suffix);
+						foreach (string file in new[] { shared, name + suffix + ".lib", "lib" + shared })
+						{
+							string stale = Path.Combine(BinDirectory, file);
+							if (File.Exists(stale))
+							{
+								File.Delete(stale);
+							}
+						}
+					}
+				}
+			}
+
+			// 6. Stale root VFS DLL if a title-specific copy exists under bin/<Title>/
 			if (!string.IsNullOrEmpty(BinDirectory))
 			{
 				string rootVfs = Path.Combine(BinDirectory, "refii_vfs.dll");
@@ -1338,13 +1383,6 @@ public static class GameCodeBuild
 		List<string> compileFlags = CompileFlags(title, Array.Empty<string>());
 		for (int i = 0; i < compileFlags.Count; i++)
 		{
-			if (compileFlags[i] == "-include")
-			{
-				i++;
-				text.Append("-include:src/libcxx_chrono_shim.h\n");
-				continue;
-			}
-
 			if (compileFlags[i].StartsWith("-I", StringComparison.Ordinal))
 			{
 				continue;
@@ -1464,8 +1502,7 @@ public static class GameCodeBuild
 	}
 
 	private static IEnumerable<string> LinkedLibraryNames(Refii.Core.Engine_Title title) =>
-		new[] { "rexruntime", "refii_core", "refii_runtime", "refii_vfs" }
-			.Where(name => name != "refii_vfs" || title.Instance.Contains(name));
+		PayloadLibraries.Linked(title.Instance.Contains(PayloadLibraries.Vfs));
 
 	private static string? WriteModuleInputs(
 		Refii.Core.Engine_Title title,
@@ -1681,8 +1718,6 @@ public static class GameCodeBuild
 		return !File.Exists(Path.Combine(TitleBinDirectory,
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_hostbridge"))) ||
 			!File.Exists(Path.Combine(BinDirectory,
-				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_core"))) ||
-			!File.Exists(Path.Combine(BinDirectory,
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_runtime"))) ||
 			!File.Exists(Path.Combine(BinDirectory, "Fable2",
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_vfs"))) ||
@@ -1694,13 +1729,11 @@ public static class GameCodeBuild
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_binkdecode"))) ||
 			!File.Exists(Path.Combine(BinDirectory,
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_xmadecode"))) ||
-			!AnyFileExists(BinDirectory,
-				"rexruntime.dll", "rexruntimed.dll", "rexruntimerd.dll",
-				"librexruntime.dll", "librexruntimed.dll", "librexruntimerd.dll") ||
+			PayloadLibraries.Sdk.Any(name => !AnyFileExists(BinDirectory,
+				name + ".dll", name + "d.dll", name + "rd.dll")) ||
 			!File.Exists(Path.Combine(BinDirectory,
 				Refii.Core.Engine_NativeLibraries.FileNameFor("refii_recompiler"))) ||
-			FindShippedLibrary("rexruntime").Length == 0 ||
-			FindShippedLibrary("refii_core").Length == 0 ||
+			PayloadLibraries.Sdk.Any(name => FindShippedLibrary(name).Length == 0) ||
 			FindShippedLibrary("refii_runtime").Length == 0 ||
 			FindLibrary(Path.Combine(BinDirectory, "Fable2"), "refii_vfs").Length == 0 ||
 			FindLibrary(Path.Combine(BinDirectory, "Fable3"), "refii_vfs").Length == 0 ||
@@ -1708,6 +1741,7 @@ public static class GameCodeBuild
 			!DirectoryHasFiles(Path.Combine(recompile, "Fable3", "hooks")) ||
 			!DirectoryHasFiles(Path.Combine(recompile, "include")) ||
 			!File.Exists(Path.Combine(recompile, "include_dirs.cmake")) ||
+			!File.Exists(Path.Combine(recompile, "compile_definitions.txt")) ||
 			!File.Exists(Path.Combine(recompile, "Fable2", "hook_sources.cmake")) ||
 			!File.Exists(Path.Combine(recompile, "Fable3", "hook_sources.cmake")) ||
 			!File.Exists(Path.Combine(recompile, "payload_core_sources.cmake")) ||
@@ -1796,6 +1830,42 @@ public static class GameCodeBuild
 			string buildDirectory = Path.Combine(
 				sourceRoot, "out", "build", "windows-godot-install-inputs-" + arch);
 
+			// The SDK is a package our build finds. One made by a full build of this checkout is used as
+			// it is; otherwise one is built here, in a folder of its own and without RexNet: a payload
+			// links nothing of it, and it would ask for Rust.
+			string sdkPackage = Path.Combine(sourceRoot, "out", "sdk",
+				string.Equals(arch, "x86_64", StringComparison.OrdinalIgnoreCase) ? "win-amd64" : "win-arm64");
+			if (!File.Exists(Path.Combine(sdkPackage, "refii-sdk-commit.txt")))
+			{
+				sdkPackage = Path.Combine(buildDirectory, "rexglue-sdk");
+				LogPhase("prepare-windows-sdk");
+				progress(new Progress("Building the ReXGlue SDK...", 0.002f));
+				Result sdk = await RunStepAsync(
+					tools.CMake,
+					new List<string>
+					{
+						"-DPREFIX=" + sdkPackage,
+						"-DBUILD_DIR=" + buildDirectory + "-sdk",
+						"-DREXNET=OFF",
+						"-DFETCH_TAGS=ON",
+						"-DC_COMPILER=" + tools.CCompiler,
+						"-DCXX_COMPILER=" + tools.CxxCompiler,
+						"-DJOBS=" + JobCount(),
+						"-DEXTRA=-DCMAKE_MAKE_PROGRAM=" + tools.Ninja,
+						"-P", Path.Combine(sourceRoot, "cmake", "refii_build_sdk.cmake"),
+					},
+					sourceRoot,
+					line => ReportBootstrapLine(progress, "Building the ReXGlue SDK", line, 0.004f),
+					cancellation,
+					tools.SearchDirectories).ConfigureAwait(false);
+				if (!sdk.Ok)
+				{
+					return new Result(false,
+						"Could not build the ReXGlue SDK automatically. It needs Clang 22 or newer.\n\n" +
+						sdk.Error);
+				}
+			}
+
 			var configureArguments = new List<string>
 			{
 				"-S", sourceRoot,
@@ -1806,6 +1876,7 @@ public static class GameCodeBuild
 				"-DCMAKE_CXX_COMPILER=" + tools.CxxCompiler,
 				"-DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo",
 				"-DREFII_WINDOWS_INSTALL_INPUTS_ONLY=ON",
+				"-DREFII_REXGLUE_PACKAGE_DIR=" + sdkPackage,
 				"-DREFII_PACKAGE=OFF",
 			};
 			if (string.Equals(arch, "x86_64", StringComparison.OrdinalIgnoreCase))
@@ -1941,6 +2012,7 @@ public static class GameCodeBuild
 			         {
 				         "CMakeLists.txt", "CMakePresets.json",
 				         Path.Combine("cmake", "refii_finalize_windows_install_inputs.cmake"),
+				         Path.Combine("cmake", "refii_build_sdk.cmake"),
 				         Path.Combine("rexglue-net", "rexglue-sdk", "CMakeLists.txt"),
 				         Path.Combine("src", "extractor", "thirdparty", "zlib", "CMakeLists.txt"),
 			         })
@@ -2053,7 +2125,7 @@ public static class GameCodeBuild
 		var missing = new List<string>();
 		if (cmake.Length == 0) missing.Add("CMake");
 		if (ninja.Length == 0) missing.Add("Ninja");
-		if (clang.Length == 0 || clangxx.Length == 0) missing.Add("MSVC-compatible Clang");
+		if (clang.Length == 0 || clangxx.Length == 0) missing.Add("MSVC-compatible Clang 22 or newer");
 		if (missing.Count != 0)
 		{
 			error = "The clean Windows checkout needs " + string.Join(", ", missing) +
@@ -2267,9 +2339,12 @@ public static class GameCodeBuild
 				missing.Add("the code generator (" + generator + ")");
 			}
 
-			if (FindShippedLibrary(title, "rexruntime").Length == 0)
+			string[] absent = LinkedLibraryNames(title)
+				.Where(name => FindShippedLibrary(title, name).Length == 0)
+				.ToArray();
+			if (absent.Length != 0)
 			{
-				missing.Add("the link libraries (" + BinDirectory + ")");
+				missing.Add("the link libraries " + string.Join(", ", absent) + " (" + BinDirectory + ")");
 			}
 
 			if (!File.Exists(Path.Combine(RecompileDirectory, "include_dirs.cmake")))
@@ -2843,17 +2918,6 @@ public static class GameCodeBuild
 
 	private static void ApplyPostCodegenTransforms(string generatedDir)
 	{
-		string pchHeader = Path.Combine(generatedDir, "refii_pch.h");
-		if (File.Exists(pchHeader))
-		{
-			string original = File.ReadAllText(pchHeader);
-			string updated = CodegenTransforms.ThreadLocalLockDepth(original);
-			if (!string.Equals(original, updated, StringComparison.Ordinal))
-			{
-				File.WriteAllText(pchHeader, updated);
-			}
-		}
-
 		foreach (string regFile in Directory.EnumerateFiles(generatedDir, "*_register.cpp", SearchOption.TopDirectoryOnly))
 		{
 			string stem = Path.GetFileNameWithoutExtension(regFile);
@@ -2866,6 +2930,15 @@ public static class GameCodeBuild
 			string functionName = prefix + "_RegisterFunctions";
 			string initFile = Path.Combine(generatedDir, prefix + "_init.cpp");
 			string? initSource = File.Exists(initFile) ? File.ReadAllText(initFile) : null;
+			if (initSource != null)
+			{
+				string withoutModule = CodegenTransforms.WithoutModuleObject(initSource);
+				if (!string.Equals(initSource, withoutModule, StringComparison.Ordinal))
+				{
+					File.WriteAllText(initFile, withoutModule);
+					initSource = withoutModule;
+				}
+			}
 			try
 			{
 				string original = File.ReadAllText(regFile);
@@ -3152,23 +3225,21 @@ public static class GameCodeBuild
 		};
 
 	/// <summary>
-	/// Whether the module is compiled and linked under <c>-mcmodel=large</c>: x86-64 off Windows,
-	/// where the ~300 MB module overflows 32-bit PC-relative relocations without it. AArch64's
-	/// default model reaches far enough, and Clang refuses the large model for position-independent
-	/// code there. Matches refii_apply_generated_payload_compile_options in the top-level CMakeLists.
+	/// Whether the module is compiled and linked under <c>-mcmodel=medium</c>: x86-64 Linux, the
+	/// SDK's own setting there (rexglue_cpu_flags in its rexglue_target.cmake). NOT THE LARGE
+	/// MODEL, which 0.10 used: 0.16 stops a guest thread by throwing out of recompiled code, and
+	/// the large model puts that code in sections the unwinder finds no entry for, so the throw
+	/// ends the process.
 	/// </summary>
-	private static bool UsesLargeCodeModel =>
-		!OperatingSystem.IsWindows() && RuntimeInformation.OSArchitecture == Architecture.X64;
+	private static bool UsesMediumCodeModel =>
+		OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.X64;
 
 	/// <summary>
 	/// The flags every translation unit is compiled with.
 	/// </summary>
 	/// <remarks>
-	/// MATCHED TO THE DEV BUILD. <c>-mcmodel=large</c> and <c>-msse4.1</c> are applied to the
-	/// payload by refii_apply_generated_payload_compile_options in the top-level
-	/// CMakeLists, and the install-time project set NEITHER — so a player was compiling the
-	/// same sources under a different code model than anything we build or test. At ~300 MB
-	/// the module overflows 32-bit PC-relative relocations without the large model.
+	/// MATCHED TO THE DEV BUILD: the code model, the unwind tables and <c>-msse4.1</c> are what
+	/// refii_payload_cpu_options in cmake/refii_rexglue.cmake applies there.
 	///
 	/// Optimised even in a Debug install: this is the guest's hot code, the whole simulation
 	/// runs inside it, and -O0 would hand the player a guest that is the entire frame budget.
@@ -3223,7 +3294,8 @@ public static class GameCodeBuild
 	/// environment recipe so a change relinks.
 	/// </summary>
 	/// <remarks>
-	/// LINUX: the large code model on x86-64, and a runpath beside the module.
+	/// LINUX: the medium code model on x86-64, the unwind table index, and a runpath beside the
+	/// module.
 	///
 	/// MACOS: dyld has no <c>$ORIGIN</c>. The shipped libraries carry <c>@rpath/</c> install
 	/// names, and the module is linked against them explicitly, so each import is bound to its
@@ -3250,11 +3322,13 @@ public static class GameCodeBuild
 		}
 		else if (!OperatingSystem.IsWindows())
 		{
-			if (UsesLargeCodeModel)
+			if (UsesMediumCodeModel)
 			{
-				flags.Add("-mcmodel=large");
+				flags.Add("-mcmodel=medium");
 			}
 
+			// The table the unwinder searches when a guest thread is stopped inside the module.
+			flags.Add("-Wl,--eh-frame-hdr");
 			flags.Add("-Wl,-rpath,$ORIGIN:$ORIGIN/..:$ORIGIN/lib");
 		}
 
@@ -3370,9 +3444,9 @@ public static class GameCodeBuild
 			flags.Add(armCpu);
 		}
 
-		if (UsesLargeCodeModel)
+		if (UsesMediumCodeModel)
 		{
-			flags.Add("-mcmodel=large");
+			flags.Add("-mcmodel=medium");
 		}
 
 		if (OperatingSystem.IsWindows())
@@ -3381,6 +3455,19 @@ public static class GameCodeBuild
 			// asynchronous EH; the SDK's own recomp targets set the same flag (REXGLUE_RECOMP_OPTIONS
 			// in generated/rexglue.cmake). zig c++ is clang, so it is the GNU spelling.
 			flags.Add("-fasync-exceptions");
+
+			// The SDK's libraries are MSVC's C++ and this module is not, so it cannot import their
+			// C++ names. It defines the few the generated code calls itself, over C entries
+			// (src/payload/src/core/rex_bridge_payload.cpp), and REX_BUILDING_PPC makes the SDK's
+			// headers declare them as its own.
+			flags.Add("-DREFII_PAYLOAD_LOCAL_PPC=1");
+			flags.Add("-DREX_BUILDING_PPC");
+		}
+		else
+		{
+			// A guest thread is stopped by an exception thrown through recompiled code, from any
+			// instruction. The same flag as the SDK's recomp targets.
+			flags.Add("-fasynchronous-unwind-tables");
 		}
 
 		// MATCHED TO THE PAYLOAD TARGETS IN OUR OWN BUILD. The hook sources now compile
@@ -3396,22 +3483,11 @@ public static class GameCodeBuild
 			flags.Add("-DREFII_GUEST_BUILD_UNPATCHED=1");
 		}
 
-		// HEADER-ONLY fmt. The log bridge still formats with ::fmt::format before handing the
-		// finished string across the C boundary, so the payload pulls in fmt::vformat, which is
-		// NOT inline. On Linux that resolves inside librexruntime because both sides are GNU; on
-		// Windows the runtime is MSVC-built and mangles it differently, so it can never resolve
-		// and the link ends on one undefined symbol. Inlining fmt removes the import entirely,
-		// which is the same answer on both platforms rather than a Windows special case.
-		flags.Add("-DFMT_HEADER_ONLY");
+		foreach (string definition in SdkDefinitions())
+		{
+			flags.Add("-D" + definition);
+		}
 
-		// SPDLOG_COMPILED_LIB is not optional here. Without it spdlog's headers switch to
-		// header-only and define logger::flush() inline, which collides with the payload's
-		// own forwarder for it:
-		//   "error: redefinition of 'flush'" against spdlog/logger-inl.h
-		// SPDLOG_FMT_EXTERNAL goes with it, because that is how this build compiles spdlog
-		// and the two must agree on which fmt the headers expect.
-		flags.Add("-DSPDLOG_COMPILED_LIB");
-		flags.Add("-DSPDLOG_FMT_EXTERNAL");
 		foreach (string undefine in new[]
 		{
 			"TRACY_ENABLE", "TRACY_MANUAL_LIFETIME", "TRACY_DELAYED_INIT",
@@ -3419,20 +3495,6 @@ public static class GameCodeBuild
 		})
 		{
 			flags.Add("-U" + undefine);
-		}
-
-		// FORCE-INCLUDED AHEAD OF EVERYTHING. The SDK's chrono headers specialize
-		// std::chrono::clock_time_conversion, which libstdc++ declares and libc++ does not, and
-		// an explicit specialization of an undeclared template is an error rather than something
-		// the preprocessor can be talked out of. On Linux the build compiles against staged
-		// libstdc++ headers so it never arises; on Windows refii_stage_stdcxx.cmake stages
-		// nothing and zig supplies libc++, so it always does. The header self-guards on
-		// _LIBCPP_VERSION and costs a libstdc++ build one <version> include.
-		string chronoShim = Path.Combine(RecompileDirectory, "src", "libcxx_chrono_shim.h");
-		if (File.Exists(chronoShim))
-		{
-			flags.Add("-include");
-			flags.Add(chronoShim);
 		}
 
 		flags.Add("-I" + GetGeneratedDirectory(title));
@@ -3444,6 +3506,24 @@ public static class GameCodeBuild
 		return flags;
 	}
 
+	/// <summary>
+	/// The definitions the shipped SDK libraries were built with and their headers insist on
+	/// (cmake/refii_payload_sdk.cmake writes them): how the 0xE0000000 view of guest memory is
+	/// mapped, which the recompiled code must agree with. Without the file, the SDK's own rule for
+	/// this platform (its rexglue_physical_offset.cmake).
+	/// </summary>
+	private static IReadOnlyList<string> SdkDefinitions()
+	{
+		string list = Path.Combine(RecompileDirectory, "compile_definitions.txt");
+		if (File.Exists(list))
+		{
+			return File.ReadAllLines(list).Select(line => line.Trim()).Where(line => line.Length != 0).ToArray();
+		}
+
+		bool inCode = (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && RuntimeInformation.OSArchitecture == Architecture.Arm64;
+		return new[] { "REX_PHYSICAL_OFFSET_IN_CODE=" + (inCode ? "1" : "0") };
+	}
+
 	private static string StdCxxDirectory => Path.Combine(RecompileDirectory, "stdcxx");
 
 	/// <summary>
@@ -3451,9 +3531,7 @@ public static class GameCodeBuild
 	/// </summary>
 	/// <remarks>
 	/// ZIG BUNDLES libc++, AND THE PAYLOAD NEEDS libstdc++ — see cmake/refii_stage_stdcxx.cmake
-	/// for why. Under libc++ our own rex/chrono/chrono.h does not even parse:
-	///   "error: explicit specialization of undeclared template struct 'clock_time_conversion'"
-	/// and the std::-typed symbols the payload imports from librefii_vfs would not resolve,
+	/// for why. Under libc++ the std::-typed symbols the payload imports from librefii_vfs would not resolve,
 	/// because libc++ mangles them through an inline namespace.
 	///
 	/// ORDER IS THE CONTRACT. The C++ headers must come FIRST and Zig's libc headers after,

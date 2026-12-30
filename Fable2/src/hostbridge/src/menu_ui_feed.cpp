@@ -161,14 +161,14 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostTakeMenuChunks(char* out_utf8, uint32_t 
 
         const uint32_t text_mark = text_at;
         const uint32_t kind_mark = kind_at;
-        bool ok = put(fmt::format("{:08X}", call.presentation)) && put(call.chunk);
+        bool ok = put(std::format("{:08X}", call.presentation)) && put(call.chunk);
         out_kinds[kind_at++] = static_cast<uint8_t>(call.staged.size());
 
         for (const refii::vfs::MenuChunkAttribute& attribute : call.staged) {
             if (!ok) break;
             out_kinds[kind_at++] = attribute.is_number ? 1u : 0u;
             ok = put(attribute.name) &&
-                 put(attribute.is_number ? fmt::format("{}", attribute.number) : attribute.text);
+                 put(attribute.is_number ? std::format("{}", attribute.number) : attribute.text);
         }
 
         if (!ok) {

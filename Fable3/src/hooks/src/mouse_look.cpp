@@ -124,8 +124,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "coop_camera.h"
 #include "core/mouse_look_common.h"
@@ -226,7 +227,7 @@ bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
 uint32_t LoadU32(const uint8_t* base, uint32_t address) {
   uint32_t be;
-  std::memcpy(&be, base + address, sizeof(be));
+  std::memcpy(&be, refii::GuestAt(base, address), sizeof(be));
   return __builtin_bswap32(be);
 }
 
@@ -247,7 +248,7 @@ double LoadF64(const uint8_t* base, uint32_t address) {
 
 void StoreU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + address, &be, sizeof(be));
+  std::memcpy(refii::GuestAt(base, address), &be, sizeof(be));
 }
 
 void StoreF32(uint8_t* base, uint32_t address, float value) {
@@ -274,7 +275,7 @@ uint32_t ActiveCamera(const uint8_t* base, uint32_t manager) {
 }
 
 /// The receiver's own standing gate the hook can see: the debug camera holds the pad.
-bool TakesInput(const uint8_t* base) { return base[kDebugCameraFlag] == 0u; }
+bool TakesInput(const uint8_t* base) { return refii::GuestByte(base, kDebugCameraFlag) == 0u; }
 
 uint32_t Word(const uint8_t* base, uint32_t at) { return Plausible(at) ? LoadU32(base, at) : 0u; }
 
@@ -403,7 +404,7 @@ class CameraScript {
   void Send(uint32_t mode, uint32_t action, float x, float y) {
     PPCContext w = work_;
     const uint32_t message = (w.r1.u32 + 0x100u) & ~0xFu;
-    std::memset(base_ + message, 0, 32u);
+    std::memset(refii::GuestAt(base_, message), 0, 32u);
     StoreU32(base_, message, action);
     StoreF32(base_, message + 4u, x);
     StoreF32(base_, message + 8u, y);
@@ -561,8 +562,8 @@ class CameraScript {
 
   uint32_t Stage(const char* text) {
     const size_t n = std::strlen(text);
-    std::memcpy(base_ + names_, text, n);
-    base_[names_ + n] = 0;
+    std::memcpy(refii::GuestAt(base_, names_), text, n);
+    refii::GuestByte(base_, names_ + n) = 0;
     return names_;
   }
 
@@ -629,8 +630,8 @@ void ClearGlobal(PPCContext& ctx, uint8_t* base, uint32_t L, const char* name) {
   PPCContext w = Frame(ctx, 0x200u);
   const uint32_t text = w.r1.u32 + 0x100u;
   const size_t n = std::strlen(name);
-  std::memcpy(base + text, name, n);
-  base[text + n] = 0;
+  std::memcpy(refii::GuestAt(base, text), name, n);
+  refii::GuestByte(base, text + n) = 0;
   StoreU32(base, top, 0u);
   StoreU32(base, top + 4u, kTagNil);
   StoreU32(base, L + kLuaTop, top + 8u);
@@ -778,7 +779,7 @@ void ExpireWheelStatements(PPCContext& ctx, uint8_t* base) {
   for (WheelStated& stated : g_wheel_stated) {
     // Live: +0x94 & 0x40, the test Camera.GetFOV's trampoline makes (TU3 826a65f0 `lbz r11,0x94(r4)`,
     // 826a65f4 `rlwinm r10,r11,0,25,25`).
-    const bool live = Plausible(stated.hero) && (base[stated.hero + 0x94u] & 0x40u) != 0u;
+    const bool live = Plausible(stated.hero) && (refii::GuestByte(base, stated.hero + 0x94u) & 0x40u) != 0u;
     if (stated.hero != 0u && stated.sticky && (!live || !TargetLocked(ctx, base, stated.hero))) {
       stated = WheelStated{};
     }
@@ -1298,7 +1299,7 @@ namespace {
 /// The aim's +0xCD as the call that wrote it left it, for the aim whose cursor the mouse moves.
 void StateAimFree(const uint8_t* base, uint32_t aim) {
   if (aim != 0u && aim == g_aim_obj) {
-    g_aim_free = base[aim + kAimFreeOffset] != 0u;
+    g_aim_free = refii::GuestByte(base, aim + kAimFreeOffset) != 0u;
   }
 }
 

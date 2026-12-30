@@ -5,7 +5,7 @@
 // and answers 0 for the component a NetworkAuthorityClearedScope names on this thread.
 #include "hooks/network_authority_read.h"
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 namespace {
 

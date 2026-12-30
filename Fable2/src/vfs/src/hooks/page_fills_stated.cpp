@@ -63,7 +63,8 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "vfs_hooks_private.h"
 #include "core/guest_build.h"
@@ -294,7 +295,7 @@ void OpenPageFillRelay(PPCContext& ctx, uint8_t* base) {
         t_relay.block = CallLhMalloc(ctx, base, kStandIns * kStandInSize);
     }
     if (t_relay.block != 0u) {
-        std::memset(base + t_relay.block, 0, kStandIns * kStandInSize);
+        std::memset(GuestAt(base, t_relay.block), 0, kStandIns * kStandInSize);
     }
     t_relay.on = t_relay.block != 0u;
     t_relay.used = 0u;

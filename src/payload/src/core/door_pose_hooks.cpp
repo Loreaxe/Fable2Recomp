@@ -4,7 +4,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/door_pose_guard.h"
 #include "core/rex_payload_bridge.h"

@@ -8,7 +8,7 @@
 // the same loop object. State in src/core/sim_clock_state.cpp.
 #include <cstdint>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge_fable2.h"
 

@@ -29,8 +29,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 
@@ -59,7 +60,7 @@ constexpr uint32_t kTrackIds[6] = {0u, 1u, 2u, 3u, 4u, 5u};
 
 int32_t LoadGuestI32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return static_cast<int32_t>(__builtin_bswap32(value));
 }
 
@@ -119,7 +120,7 @@ REX_EXTERN(rex_BinkPlayer_Draw) {
   const uint32_t player = ctx.r3.u32;
   __imp__rex_BinkPlayer_Draw(ctx, base);
   if (refii_bridge_movie_host_finished(player) != 0) {
-    base[player + kDone] = 1u;
+    refii::GuestByte(base, player + kDone) = 1u;
   }
 }
 

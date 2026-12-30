@@ -44,8 +44,9 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/gui_native_calls.h"
 #include "core/payload_bridge.h"
@@ -101,13 +102,13 @@ constexpr uint64_t kCensusAfterCalls = 2000u;
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 uint16_t LoadGuestU16(const uint8_t* base, uint32_t address) {
   uint16_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap16(value);
 }
 
@@ -128,7 +129,7 @@ std::string ReadGuestAscii(const uint8_t* base, uint32_t address, uint32_t max_c
     return text;
   }
   for (uint32_t i = 0; i < max_chars; ++i) {
-    const char ch = static_cast<char>(base[address + i]);
+    const char ch = static_cast<char>(refii::GuestByte(base, address + i));
     if (ch == '\0') {
       break;
     }
@@ -150,7 +151,7 @@ std::string ReadLuaString(const uint8_t* base, uint32_t tstring, uint32_t max_ch
   std::string text;
   text.reserve(length);
   for (uint32_t i = 0; i < length; ++i) {
-    const char ch = static_cast<char>(base[tstring + kTStringChars + i]);
+    const char ch = static_cast<char>(refii::GuestByte(base, tstring + kTStringChars + i));
     if (ch == '\0') {
       break;
     }

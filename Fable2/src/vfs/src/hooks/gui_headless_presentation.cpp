@@ -90,10 +90,12 @@
 #include <vector>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
 #include "core/gui_native_calls.h"
 #include "core/headless_presentation.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge.h"
 #include "core/payload_bridge_fable2.h"
 #include "gui/gui_told_statements.h"
@@ -305,7 +307,7 @@ std::string CharStringText(uint8_t* base, uint32_t handle) {
     const uint32_t length = std::min(LoadGuestU32(base, rep + 4u), kMaxTextUnits);
     text.reserve(length);
     for (uint32_t i = 0; i < length; ++i) {
-        const char c = static_cast<char>(base[data + i]);
+        const char c = static_cast<char>(refii::GuestByte(base, data + i));
         if (c == '\0') {
             break;
         }
@@ -420,7 +422,7 @@ REX_EXTERN(rex_CGameface_Construct) {
     const uint32_t gameface = ctx.r3.u32;
     const uint32_t input = ctx.r4.u32;
     const auto started = std::chrono::steady_clock::now();
-    std::memset(base + gameface, 0, kGamefaceSize);
+    std::memset(refii::GuestAt(base, gameface), 0, kGamefaceSize);
     StoreGuestU32(base, gameface, kGamefaceVtable);
     Call(ctx, base, kTimerCtor, gameface + Table().gameface_clock);
     StoreGuestU32(base, gameface + kGamefaceInput, input);
@@ -441,8 +443,8 @@ REX_EXTERN(rex_CGameface_Load) {
     const uint32_t path = ctx.r4.u32;
     const uint32_t is_bgf = ctx.r5.u32;
     std::string name;
-    for (uint32_t i = 0; path != 0u && i < 260u && base[path + i] != 0u; ++i) {
-        name.push_back(static_cast<char>(base[path + i]));
+    for (uint32_t i = 0; path != 0u && i < 260u && refii::GuestByte(base, path + i) != 0u; ++i) {
+        name.push_back(static_cast<char>(refii::GuestByte(base, path + i)));
     }
     const size_t dot = name.rfind('.');
     const std::string extension = dot == std::string::npos ? std::string() : name.substr(dot + 1u);
@@ -836,15 +838,15 @@ REX_EXTERN(rex_lhGuiExpressionWheel_SetItem) {
 
 // The d-pad quick slots (`sub_823D2C98` 0x823D30D4, disc `sub_824069F0` 0x82406E2C): the slot
 // element `sub_823D34B8` returned in r3, the name at sp+0x50.
-void RefiiHeadlessTextureOnStack(PPCRegister& r3, PPCRegister& r1) {
-    StateNamedTexture(ContextOf(r3), RefiiGuestBase(), r3.u32, r1.u32 + kStackName);
+void RefiiHeadlessTextureOnStack(PPCRegister& r3, PPCContext& ctx) {
+    StateNamedTexture(ctx, RefiiGuestBase(), r3.u32, refii::HookedFrame(ctx) + kStackName);
 }
 
 // The spell wheel's icon (`sub_826B5D30` 0x826B5E34 r31, disc `sub_8259AFC8` 0x8259B0CC) and the
 // spell charges' registry walk (`sub_825E9EA0` 0x825EA1F4 r10, disc `sub_82405C60` 0x82405FB4):
 // the element in a register, the name at sp+0x50.
-void RefiiHeadlessTextureOnStackOf(PPCRegister& r3, PPCRegister& element, PPCRegister& r1) {
-    StateNamedTexture(ContextOf(r3), RefiiGuestBase(), element.u32, r1.u32 + kStackName);
+void RefiiHeadlessTextureOnStackOf(PPCRegister&, PPCRegister& element, PPCContext& ctx) {
+    StateNamedTexture(ctx, RefiiGuestBase(), element.u32, refii::HookedFrame(ctx) + kStackName);
 }
 
 void RefiiGuiStateImage(uint32_t hash, uint32_t texture);
@@ -852,12 +854,12 @@ void RefiiGuiStateImage(uint32_t hash, uint32_t texture);
 // The spell charges' icons (`sub_825E9EA0` 0x825EA1C8, disc `sub_82405C60` 0x82405F88): r4 the
 // image name's hash, the texture's name at sp+0x50, just before the image registry's record
 // lookup — stated as the call names them, whether or not the name has a record.
-void RefiiHudChargeImage(PPCRegister& r3, PPCRegister& r4, PPCRegister& r1) {
+void RefiiHudChargeImage(PPCRegister&, PPCRegister& r4, PPCContext& ctx) {
     uint8_t* base = RefiiGuestBase();
-    if (base == nullptr || !Plausible(r1.u32)) {
+    if (base == nullptr || !Plausible(refii::HookedFrame(ctx))) {
         return;
     }
-    RefiiGuiStateImage(r4.u32, TextureHashOfName(ContextOf(r3), base, r1.u32 + kStackName));
+    RefiiGuiStateImage(r4.u32, TextureHashOfName(ctx, base, refii::HookedFrame(ctx) + kStackName));
 }
 
 namespace {
@@ -1039,7 +1041,7 @@ REX_EXTERN(rex_lhGuiSlider_SetValue) {
     REX_FUNC_PROLOGUE();
     const uint32_t slider = ctx.r3.u32;
     const float value = std::clamp(static_cast<float>(ctx.f1.f64), 0.0f, 1.0f);
-    const bool ready = Plausible(slider) && base[slider + 12u] != 0u;
+    const bool ready = Plausible(slider) && refii::GuestByte(base, slider + 12u) != 0u;
     __imp__rex_lhGuiSlider_SetValue(ctx, base);
     if (!ready) {
         return;

@@ -23,19 +23,19 @@ class ModuleIdentityTests(unittest.TestCase):
         self.module.write_bytes(b"synthetic module identity only; ELF validation is tested separately")
         self.path = self.root / "private-module-manifest.json"
         self.native = dict(abi="arm64-v8a", header_identity={
-            "src\\vfs\\include\\rex\\thread\\mutex.h": "a" * 64,
-            "C:/builder/rexglue-sdk/include/rex/ppc/context.h": "b" * 64})
+            "src\\runtime\\include\\core\\rex_payload_bridge.h": "a" * 64,
+            "sdk\\include\\rex\\ppc\\context.h": "b" * 64})
         self.private = dict(private_game_derived=True, abi="arm64-v8a", api=31, sha256=sha256(self.module),
-            header_identity={"src/vfs/include/rex/thread/mutex.h": "a" * 64,
-                "/another/checkout/rexglue-sdk/include/rex/ppc/context.h": "b" * 64,
+            header_identity={"src/runtime/include/core/rex_payload_bridge.h": "a" * 64,
+                "sdk/include/rex/ppc/context.h": "b" * 64,
                 "tools/android/payload_abi_guard.h": "c" * 64},
-            object_audit=dict(no_raw_recursive_mutex_imports=True, shared_critical_region_bridge_imported=True))
+            object_audit=dict(no_sdk_logger_imports=True, guest_clock_bridge_imported=True))
 
     def check(self):
         self.path.write_text(json.dumps(self.private), encoding="utf-8")
         return verifier.module_identity(self.native, self.module, self.path, 33)
 
-    def test_matching_recorded_headers_across_sdk_locations(self):
+    def test_matching_recorded_headers_across_separators(self):
         result = self.check()
         self.assertTrue(result["checked"])
         self.assertEqual(result["matching_runtime_headers"], 2)
@@ -47,16 +47,16 @@ class ModuleIdentityTests(unittest.TestCase):
             with self.subTest(change=change):
                 original = dict(self.private["header_identity"])
                 if change == "different":
-                    self.private["header_identity"]["src/vfs/include/rex/thread/mutex.h"] = "d" * 64
+                    self.private["header_identity"]["src/runtime/include/core/rex_payload_bridge.h"] = "d" * 64
                 else:
-                    del self.private["header_identity"]["src/vfs/include/rex/thread/mutex.h"]
+                    del self.private["header_identity"]["src/runtime/include/core/rex_payload_bridge.h"]
                 with self.assertRaises(ValueError):
                     self.check()
                 self.private["header_identity"] = original
 
     def test_wrong_binary_hash_architecture_api_or_object_audit_rejected(self):
         for key, value in (("sha256", "f" * 64), ("abi", "x86_64"), ("api", 34),
-            ("object_audit", dict(no_raw_recursive_mutex_imports=False, shared_critical_region_bridge_imported=True))):
+            ("object_audit", dict(no_sdk_logger_imports=False, guest_clock_bridge_imported=True))):
             with self.subTest(key=key):
                 original = self.private[key]
                 self.private[key] = value
@@ -70,8 +70,8 @@ class ModuleIdentityTests(unittest.TestCase):
             verifier.module_identity(self.native, None, self.path, 33)
 
     def test_empty_or_ambiguous_recorded_headers_rejected(self):
-        for headers in ({}, {"C:/a/rexglue-sdk/include/rex/ppc/context.h": "a" * 64,
-                             "D:/b/rexglue-sdk/include/rex/ppc/context.h": "b" * 64}):
+        for headers in ({}, {"sdk\\include\\rex\\ppc\\context.h": "a" * 64,
+                             "sdk/include/rex/ppc/context.h": "b" * 64}):
             with self.assertRaises(ValueError):
                 verifier.header_identity(headers)
 

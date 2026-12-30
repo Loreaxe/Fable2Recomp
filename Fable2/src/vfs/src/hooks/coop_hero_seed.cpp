@@ -62,7 +62,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/coop_hero_seed_rule.h"
@@ -141,7 +142,7 @@ std::string LhText(uint8_t* base, uint32_t at) {
   if (!Plausible(text) || length == 0u || length > 64u) {
     return {};
   }
-  return std::string(reinterpret_cast<const char*>(base + text), length);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, text)), length);
 }
 
 /// One guest copy of the save, its stream, and the two readers the loader would use on it.
@@ -201,11 +202,11 @@ struct Chain {
       block = 0u;
       return false;
     }
-    std::memset(base + block, 0, kBlock);
+    std::memset(refii::GuestAt(base, block), 0, kBlock);
     uint32_t at = block + kNames;
     for (size_t i = 0; i < std::size(kNameList); ++i) {
       const size_t size = std::strlen(kNameList[i]) + 1u;
-      std::memcpy(base + at, kNameList[i], size);
+      std::memcpy(refii::GuestAt(base, at), kNameList[i], size);
       names[i] = at;
       at += static_cast<uint32_t>((size + 3u) & ~size_t{3});
     }
@@ -215,7 +216,7 @@ struct Chain {
     if (!Plausible(data)) {
       return false;
     }
-    std::memcpy(base + data, bytes.data(), bytes.size());
+    std::memcpy(refii::GuestAt(base, data), bytes.data(), bytes.size());
     Call(base, 0x82B4E3F0u, block + kBasic, file, 0u, kStreamBuffer);
     basic = LoadU32(base, block + kBasic);
     Call(base, 0x82B4D990u, block + kPacked, basic, kStreamBuffer, 0u);

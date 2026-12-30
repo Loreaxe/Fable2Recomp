@@ -13,6 +13,7 @@
 // THE DESTROY. The handles, their string cells, the scene block and the presentation block are
 // freed; nothing of a headless presentation is in the renderer or the kernel's list.
 
+#include "core/guest_address.h"
 #include "core/headless_presentation.h"
 
 #include <algorithm>
@@ -25,7 +26,7 @@
 #include <unordered_map>
 #include <utility>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/host_asset_reader.h"
 #include "core/payload_bridge.h"
@@ -39,13 +40,13 @@ namespace {
 
 uint32_t LoadU32(const uint8_t* base, uint32_t at) {
     uint32_t v = 0;
-    std::memcpy(&v, base + at, sizeof v);
+    std::memcpy(&v, GuestAt(base, at), sizeof v);
     return __builtin_bswap32(v);
 }
 
 void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
     const uint32_t v = __builtin_bswap32(value);
-    std::memcpy(base + at, &v, sizeof v);
+    std::memcpy(GuestAt(base, at), &v, sizeof v);
 }
 
 bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
@@ -521,7 +522,7 @@ std::string GuestCString(const uint8_t* base, uint32_t at) {
         return out;
     }
     for (uint32_t i = 0; i < 260u; ++i) {
-        const char c = static_cast<char>(base[at + i]);
+        const char c = static_cast<char>(GuestByte(base, at + i));
         if (c == '\0') {
             break;
         }
@@ -573,7 +574,7 @@ void EnsureInertRecord(const GamefaceTable& t, PPCContext& ctx, uint8_t* base) {
     if (record == 0u) {
         return;
     }
-    std::memset(base + record, 0, t.quad_record_size);
+    std::memset(GuestAt(base, record), 0, t.quad_record_size);
     Call(t, ctx, base, t.quad_record_ctor, record);
     uint32_t none = 0u;
     if (!g_inert_record.compare_exchange_strong(none, record)) {
@@ -678,7 +679,7 @@ uint32_t HandleLocked(const GamefaceTable& t, PPCContext& ctx, uint8_t* base, He
     if (handle == 0u) {
         return 0u;
     }
-    std::memset(base + handle, 0, kHandleBytes);
+    std::memset(GuestAt(base, handle), 0, kHandleBytes);
     uint32_t id = 0u;
     if (ordinal != 0) {
         entry.elements.push_back(handle);
@@ -819,7 +820,7 @@ uint32_t Create(const GamefaceTable& t, PPCContext& ctx, uint8_t* base, uint32_t
     const uint32_t block = Alloc(t, ctx, base, kBlockSize);
     bool scene_vtable = false;
     if (presentation != 0u) {
-        std::memset(base + presentation, 0, t.presentation_size);
+        std::memset(GuestAt(base, presentation), 0, t.presentation_size);
         StoreU32(base, presentation, t.presentation_vtable);
         std::lock_guard<std::mutex> lock(g_mutex);
         scene_vtable = EnsureSceneVtable(t, ctx, base, presentation);
@@ -830,7 +831,7 @@ uint32_t Create(const GamefaceTable& t, PPCContext& ctx, uint8_t* base, uint32_t
         REXLOG_WARN("Refii headless presentation ({}): no guest heap for '{}'", t.title, file);
         return 0u;
     }
-    std::memset(base + block, 0, kBlockSize);
+    std::memset(GuestAt(base, block), 0, kBlockSize);
     const uint32_t scene = block + kBlockScene;
     StoreU32(base, scene, g_scene_vtable);
     StoreU32(base, scene + t.scene_render_list, block + kBlockRenderList);
@@ -1318,8 +1319,8 @@ Answer StatedRecord(const GamefaceTable& t, PPCContext& ctx, uint8_t* base, uint
         return Answer::kNo;
     }
     StoreU32(base, cell, cell + 4u);
-    std::memcpy(base + cell + 4u, text.data(), text.size());
-    base[cell + 4u + text.size()] = 0u;
+    std::memcpy(GuestAt(base, cell + 4u), text.data(), text.size());
+    GuestByte(base, cell + 4u + text.size()) = 0u;
     std::lock_guard<std::mutex> lock(g_mutex);
     HandleState* state = HandleLockedOf(element);
     if (state == nullptr) {
@@ -1341,7 +1342,7 @@ uint32_t RecordScratch(const GamefaceTable& t, PPCContext& ctx, uint8_t* base, u
         if (made == 0u) {
             return 0u;
         }
-        std::memset(base + made, 0, kRecords * kAttributeRecord);
+        std::memset(GuestAt(base, made), 0, kRecords * kAttributeRecord);
         uint32_t none = 0u;
         if (!ring.compare_exchange_strong(none, made)) {
             Free(t, ctx, base, made);

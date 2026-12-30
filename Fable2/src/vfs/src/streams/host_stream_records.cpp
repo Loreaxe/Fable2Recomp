@@ -430,7 +430,7 @@ bool ShouldLogLooseStreamOperation(std::string_view api,
   std::lock_guard<std::mutex> lock(mutex);
   std::string key = std::string(api);
   key += ':';
-  key += fmt::format("{:08X}", stream_guest);
+  key += std::format("{:08X}", stream_guest);
   const uint32_t next_count = ++counts[key];
   return next_count <= limit || next_count == 32 || next_count == 128;
 }
@@ -473,7 +473,7 @@ bool FindLooseStreamRecord(uint8_t* base,
       *out_record = inner->second;
     }
     if (out_match != nullptr) {
-      *out_match = fmt::format("inner+0x{:02X}", offset);
+      *out_match = std::format("inner+0x{:02X}", offset);
     }
     return true;
   }

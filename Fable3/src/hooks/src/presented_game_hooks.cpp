@@ -7,7 +7,7 @@
 // each passing the component's own game (component+0xC).
 // rex_Game_Destroy: TU3 sub_8234F200 / disc sub_82347900, r3 = the game, before it is torn down.
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "../../vfs/include/fable3_presented_game.h"
 

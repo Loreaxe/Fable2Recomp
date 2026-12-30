@@ -14,7 +14,8 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/gui_native_calls.h"
 #include "core/guest_build.h"
@@ -394,9 +395,9 @@ bool DispatchLanguage(PPCContext& ctx, uint8_t* base, uint32_t id) {
           Call(ctx, base, s.frame, 0x82BF5F58u, {buffer, static_cast<uint32_t>(size)}));
       if (used > 0) {
         const uint32_t setting = s.data;
-        std::memset(base + setting, 0, 0x28u);
+        std::memset(GuestAt(base, setting), 0, 0x28u);
         refii::mods::StoreU32(base, setting + 0x10u, 0x63E83FFEu);
-        base[setting + 0x18u] = 6u;
+        GuestByte(base, setting + 0x18u) = 6u;
         refii::mods::StoreU32(base, setting + 0x20u, static_cast<uint32_t>(used));
         refii::mods::StoreU32(base, setting + 0x24u, buffer);
         Call(ctx, base, s.frame, 0x82D01548u, {pad, 1u, setting, 0u});

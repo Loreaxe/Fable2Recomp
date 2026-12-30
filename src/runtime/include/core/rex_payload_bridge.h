@@ -1,8 +1,7 @@
 // refii — the payload/host C ABI for the ReXGlue runtime entries the payload calls.
 //
 // Same contract as core/payload_bridge.h: C linkage, explicit-width scalars, nothing owned
-// crossing. Objects are passed as opaque void* — the host casts them back to the rex type
-// it already owns, so no rex layout is duplicated here.
+// crossing. No rex object crosses either: what the payload needs of one is an entry here.
 
 #pragma once
 
@@ -53,29 +52,13 @@ int32_t refii_bridge_rex_has_function(uint32_t guest_address);
 
 /// Gives `host_function` (a PPCFunc: void(PPCContext&, uint8_t*)) a GUEST address the guest can
 /// call through its function table — what a Lua C function registered into the game VM needs.
-/// `caller_address` is any address inside the game module (the thunk is allocated from that
-/// module's pool). 0 when the pool is exhausted.
-uint32_t refii_bridge_rex_allocate_thunk(void* host_function, uint32_t caller_address);
-void refii_bridge_rex_increment_counter(uint32_t counter_id, int64_t delta);
-
-uint32_t refii_bridge_rex_system_heap_alloc(void* memory, uint32_t size, uint32_t alignment,
-                                            uint32_t flags);
-void refii_bridge_rex_system_heap_free(void* memory, uint32_t address,
-                                       uint32_t* out_region_size);
-const void* refii_bridge_rex_lookup_heap(const void* memory, uint32_t address);
-int32_t refii_bridge_rex_query_region_info(void* heap, uint32_t base_address, void* out_info);
-
-void* refii_bridge_rex_mmio_global_handler(void);
-int32_t refii_bridge_rex_mmio_check_load(void* handler, uint32_t address, uint32_t* out_value);
-int32_t refii_bridge_rex_mmio_check_store(void* handler, uint32_t address, uint32_t value);
-
-void* refii_bridge_rex_runtime_instance(void);
-
-/// Runtime's `game_data_root()` UTF-8 path written into `out` (NUL-terminated when capacity > 0).
+/// 0 when there is no title or its thunk pool is exhausted.
+uint32_t refii_bridge_rex_allocate_thunk(void* host_function);
+/// The title's game folder (`title.game_root`) as a UTF-8 path written into `out` (NUL-terminated when capacity > 0).
 /// Returns the required length (excluding NUL), or 0 when unavailable.
 size_t refii_bridge_rex_game_data_root(char* out, size_t capacity);
 
-/// Runtime's `update_data_root()` UTF-8 path written into `out` (NUL-terminated when capacity > 0).
+/// The title's update folder (`title.update_root`) as a UTF-8 path written into `out` (NUL-terminated when capacity > 0).
 /// Returns the required length (excluding NUL), or 0 when unavailable.
 size_t refii_bridge_rex_update_data_root(char* out, size_t capacity);
 
@@ -86,49 +69,37 @@ int32_t refii_bridge_rex_is_heap_range_free(uint32_t address, uint32_t size, uin
 /// Releases a reservation at `address` on its owning guest heap, if kernel memory and heap exist.
 void refii_bridge_rex_heap_release(uint32_t address);
 
-void* refii_bridge_rex_kernel_state(void);
-
-/// Guest virtual memory base pointer (`kernel_state()->memory()->virtual_membase()`), evaluated on
-/// the host side so payload code (compiled with a different C++ STL ABI) never dereferences
-/// `rex::memory::Memory` member offsets directly.
+/// Guest virtual memory base pointer, or nullptr with no title loaded.
 uint8_t* refii_bridge_rex_virtual_membase(void);
 
-void* refii_bridge_rex_xthread_current(void);
+// THE PPC HELPERS THE GENERATED CODE CALLS, for a payload built by another C++ compiler than the
+// SDK's libraries (Windows: ours are MSVC's, the player's is MinGW). rex_bridge_payload.cpp defines
+// each rex::ppc name over these there.
 
-/// Current guest XThread's guest KTHREAD address (`XThread::GetCurrentThread()->guest_object()`),
-/// or 0 outside a guest thread. Evaluated on the host side so payload code never dereferences
-/// `rex::system::XObject` member offsets across C++ STL ABIs.
+/// Logs a guest trap instruction. `context` is the caller's PPCContext.
+void refii_bridge_rex_ppc_trap(void* context, uint8_t* base, uint16_t trap_type);
+/// The calling thread's host jump buffer (a std::jmp_buf) for a guest jump buffer address.
+void* refii_bridge_rex_ppc_jump_buffer(uint32_t guest_address);
+/// Ends the guest thread for an instruction the generator does not translate. Does not return.
+void refii_bridge_rex_ppc_unimplemented(const char* opcode);
+uint32_t refii_bridge_rex_mmio_load32(uint32_t address);
+void refii_bridge_rex_mmio_store32(uint32_t address, uint32_t value);
+/// Ends the process, naming a store narrower than a register. Does not return.
+void refii_bridge_rex_mmio_narrow_store(uint32_t address, uint32_t size);
+/// The bytes of section `name` of the loaded image at `image`, their count in `size`; null when it
+/// has none.
+const uint8_t* refii_bridge_rex_find_image_section(const void* image, const char* name,
+                                                   size_t* size);
+
+/// The calling guest thread's KTHREAD address, or 0 outside a guest thread.
 uint32_t refii_bridge_rex_xthread_guest_object(void);
-int32_t refii_bridge_rex_xthread_is_in_thread(void);
-void refii_bridge_rex_xthread_set_last_error(uint32_t error_code);
-void refii_bridge_rex_xthread_enqueue_apc(void* thread, uint32_t normal_routine,
-                                          uint32_t normal_context, uint32_t arg1,
-                                          uint32_t arg2);
 
-void refii_bridge_rex_vd_query_video_mode(void* video_mode);
-uint32_t refii_bridge_rex_nt_set_event(uint32_t handle, void* previous_state);
+// THE SETTINGS A PAYLOAD READS (src/core/payload_settings.cpp). The payload owns none itself: the
+// registry is the SDK's C++ and stays on the host's side.
 
-void* refii_bridge_rex_default_logger(void);
-void refii_bridge_rex_logger_flush(void* logger);
+/// `language.over_profile`: start in the console's language even when the profile stores another.
+int32_t refii_bridge_setting_language_over_profile(void);
+/// `lua.trace_script_loads`: log script source paths at the Lua file-load choke point.
+int32_t refii_bridge_setting_lua_trace_script_loads(void);
 
-void refii_bridge_rex_global_critical_region_lock(void);
-int32_t refii_bridge_rex_global_critical_region_try_lock(void);
-void refii_bridge_rex_global_critical_region_unlock(void);
-
-// CVAR REGISTRATION. The payload defines cvars of its own -- the Lua runtime's ten, since its
-// sources compile into the payload rather than shipping as a library -- and rex::cvar's
-// registry lives in the runtime. FlagEntry cannot cross: it holds std::function and
-// std::string. So the scalars and text cross as C, and the two accessors cross as function
-// pointers the payload owns, keyed BY NAME so one fixed pair serves every cvar instead of a
-// trampoline each.
-//
-// `lifecycle` and `is_debug_only` are passed rather than defaulted because the chain methods
-// (.lifecycle(), .debug_only()) mutate them after construction, and re-registering is how the
-// payload side replays that. A custom validator cannot cross and is not supported here.
-int32_t refii_bridge_rex_cvar_register(
-    const char* name, uint32_t type, const char* category, const char* description,
-    const char* default_value, uint32_t lifecycle, int32_t is_debug_only,
-    int32_t (*setter)(const char* name, const char* value),
-    size_t (*getter)(const char* name, char* out, size_t capacity));
-void refii_bridge_rex_cvar_unregister(const char* name);
 }  // extern "C"

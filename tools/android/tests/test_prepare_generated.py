@@ -44,9 +44,16 @@ class BarrierUnits(unittest.TestCase):
         self.assertEqual(output.count(MODULE.FENCE), 2)
         self.assertEqual(counts['lwsync']['inserted'], 1)
 
+    def test_fences_the_generator_writes_pass_unchanged(self):
+        data = b''.join(b'\t// ' + name.encode() + b' \n\t' + fence + b'\n'
+                        for name, fence in MODULE.GENERATOR_FENCES.items())
+        output, counts = MODULE.restore_barriers(data)
+        self.assertEqual(output, data)
+        self.assertEqual([value['existing'] for value in counts.values()], [1, 1, 1])
+
     def test_malformed_or_ambiguous_expansion_refused(self):
         cases = [b'// sync 1\n', b'// lwsync extra\n', b'// eieio;\n',
-                 b'// sync\n' + MODULE.FENCE + b'\n',
+                 b'// sync\n' + MODULE.GENERATOR_FENCES['lwsync'] + b'\n',
                  b'// sync\n#if mystery\n' + MODULE.FENCE + b'\n#endif\n',
                  b'// sync\n#if ' + MODULE.ARM64_GUARD.encode() + b'\n' + MODULE.FENCE + b'\n']
         for data in cases:

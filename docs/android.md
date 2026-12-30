@@ -16,11 +16,9 @@ co-op work, with the gaps listed at the end.
 ## What it changes outside Android
 
 - **Native.** The runtime and host build with the NDK behind `if(ANDROID)` in CMake
-  (`cmake/refii_android_toolchain.cmake`, `cmake/refii_android.cmake`, and the shadow SDK's
-  `thirdparty/sdl_android.cmake`). Phone-only native code sits in `*_android` files beside
-  the shared ones (`lifecycle_android.cpp`, `babel_text_hooks_android.cpp`,
-  `refii_app_android.h`, the shadow SDK's `threading_owner_lifetime_android.h`), and the
-  shadow SDK gains POSIX/Android paths for threads, fibers, input and the window. Desktop
+  (`cmake/refii_android_toolchain.cmake`, `cmake/refii_android.cmake`). Phone-only native code sits in `*_android` files beside
+  the shared ones (`host_backtrace_android.cpp`, `babel_text_hooks_android.cpp`,
+  `refii_app_android.h`); threads, fibers and the window on Android are the SDK's own. Desktop
   builds take the same sources.
 - **C#.** Android-only code lives in `Godot/src/android` (Fable 2's own in
   `Godot/src/Titles/Fable2/android`), mostly as `partial` files of the shared classes it
@@ -85,7 +83,7 @@ one step from a config file naming the tools. It runs, each as a script of its o
 |---|---|
 | Godot .NET editor and Android templates | 4.7.1 stable mono (or the 4.7.1 source, SCons, Swappy and NDK r29 to patch the templates) |
 | .NET SDK | 9.0 with the `android` workload (the desktop is on .NET 10) |
-| Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r28c (28.2.13676358) |
+| Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r29 (29.0.14206865) |
 | Native tools | CMake 3.25+, Ninja, Python 3.11+, rustup with `aarch64-linux-android` |
 | ReXGlue generator | only to generate a module on the PC (`build-native.py --game-directory`): the desktop `rexglue` built from this checkout's SDK, as the config's optional `host_codegen` |
 | Phone compiler tools | `build-phone-tools.py`, or an earlier phone compiler bundle (see below) |

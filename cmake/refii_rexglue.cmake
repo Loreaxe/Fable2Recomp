@@ -1,781 +1,281 @@
+# ReXGlue, from an INSTALLED package of our own SDK branch (rexglue-net/rexglue-sdk).
+#
+#   cmake -P cmake/refii_build_sdk.cmake     builds the submodule and installs it to out/sdk/<platform>
+#   cmake --preset <ours>                    finds it there
+#
+# Another package: -DREFII_REXGLUE_PACKAGE_DIR=<one that script made>, or -DCMAKE_PREFIX_PATH=<any
+# install> -DREFII_REXGLUE_SDK_LIBRARY_DIR=<that SDK build's library folder, for the code generator>.
+#
+# Nothing of ours is laid over the SDK: what it needs is a commit on that branch, and what is Fable's
+# is in src/. Up to 0.10 the files of rexglue-net/shadow were copied over the SDK's here.
 include_guard(GLOBAL)
 
-# The bundled ReXGlue tree is rexglue-net/: the netplay SDK (upstream v0.10 plus the
-# RexNet module). It needs a Rust toolchain (corrosion/cargo) and Clang 20+ on Linux;
-# see rexglue-net/README.md.
-set(_refii_rexglue_tree_root "${CMAKE_CURRENT_SOURCE_DIR}/rexglue-net")
+include(${CMAKE_CURRENT_LIST_DIR}/refii_sdk_package.cmake)
 
-set(REFII_REXGLUE_SDK_SOURCE_DIR
-    "${_refii_rexglue_tree_root}/rexglue-sdk"
-    CACHE PATH
-    "Path to the bundled ReXGlue SDK source tree"
-)
+# The SDK's source tree, for what the package leaves out: FFmpeg, a few private headers, Tracy.
+set(REFII_REXGLUE_SDK_SOURCE_DIR "${CMAKE_SOURCE_DIR}/rexglue-net/rexglue-sdk"
+    CACHE PATH "The ReXGlue SDK source tree the installed package was built from")
+set(REFII_REXGLUE_SDK_LIBRARY_DIR ""
+    CACHE PATH "The SDK build's folder with the static libraries of the code generator")
 
-set(REFII_REXGLUE_OUTPUT_ROOT
-    "${CMAKE_BINARY_DIR}/rexglue"
-    CACHE PATH
-    "Directory where the bundled ReXGlue SDK emits its compiled binaries"
-)
-
-set(REFII_REXGLUE_SHADOW_DIR
-    "${_refii_rexglue_tree_root}/shadow/rexglue-sdk"
-    CACHE PATH
-    "Path to Refii's ReXGlue SDK shadow source tree"
-)
-
-set(REFII_REXGLUE_SHADOW_BUILD_DIR
-    "${CMAKE_BINARY_DIR}/rexglue-sdk-shadow"
-    CACHE PATH
-    "Build-local ReXGlue SDK source tree with Refii shadow files overlaid"
-)
-
-# A build dir configured against the old two-tree layout still caches paths under
-# rexglue/; repoint them and rebuild the shadow overlay from scratch.
-if(DEFINED CACHE{REFII_REXGLUE_SELECTED_TREE} AND
-   NOT REFII_REXGLUE_SELECTED_TREE STREQUAL _refii_rexglue_tree_root)
-    message(STATUS
-        "ReXGlue tree moved to ${_refii_rexglue_tree_root}; "
-        "repointing SDK/shadow paths and resetting the shadow overlay"
-    )
-    set(REFII_REXGLUE_SDK_SOURCE_DIR
-        "${_refii_rexglue_tree_root}/rexglue-sdk"
-        CACHE PATH
-        "Path to the bundled ReXGlue SDK source tree"
-        FORCE
-    )
-    set(REFII_REXGLUE_SHADOW_DIR
-        "${_refii_rexglue_tree_root}/shadow/rexglue-sdk"
-        CACHE PATH
-        "Path to Refii's ReXGlue SDK shadow source tree"
-        FORCE
-    )
-    file(REMOVE_RECURSE "${REFII_REXGLUE_SHADOW_BUILD_DIR}")
-    unset(REXSDK_DIR CACHE)
+# The package cmake/refii_build_sdk.cmake made. Named by its own folder, so that no other install a
+# search would come to (the SDK enters each in CMake's user registry) can be taken for it.
+if(ANDROID)
+    refii_sdk_platform(_refii_sdk_platform ndk)
+else()
+    refii_sdk_platform(_refii_sdk_platform "")
 endif()
-set(REFII_REXGLUE_SELECTED_TREE
-    "${_refii_rexglue_tree_root}"
-    CACHE INTERNAL
-    "ReXGlue tree the build dir was last configured against"
-)
+set(REFII_REXGLUE_PACKAGE_DIR "${CMAKE_SOURCE_DIR}/out/sdk/${_refii_sdk_platform}"
+    CACHE PATH "The ReXGlue SDK package cmake/refii_build_sdk.cmake installed")
+unset(_refii_sdk_platform)
+if(NOT REFII_REXGLUE_SDK_LIBRARY_DIR AND EXISTS "${REFII_REXGLUE_PACKAGE_DIR}/${REFII_SDK_STAMP}")
+    set(rexglue_DIR "${REFII_REXGLUE_PACKAGE_DIR}/lib/cmake/rexglue" CACHE PATH "The ReXGlue SDK package" FORCE)
+    set(REFII_REXGLUE_SDK_LIBRARY_DIR "${REFII_REXGLUE_PACKAGE_DIR}/${REFII_SDK_GENERATOR_FOLDER}")
+endif()
 
-# Default the RexNet module on; -DREXGLUE_ENABLE_REXNET=OFF still works for a build
-# without the networking module.
-set(REXGLUE_ENABLE_REXNET ON CACHE BOOL "Build the RexNet netplay module")
-if(NOT WIN32 AND NOT APPLE AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "20.0")
+# A build folder from before the installed package keeps the path of its own overlaid copy.
+if(DEFINED REXSDK_DIR AND REXSDK_DIR MATCHES "/(rexglue-sdk-shadow|refii-rexglue-sdk|rexglue-sdk-patched)$")
+    message(STATUS "Ignoring the overlaid ReXGlue copy of an earlier build: ${REXSDK_DIR}")
+endif()
+foreach(_refii_old IN ITEMS REXSDK_DIR REFII_REXGLUE_SHADOW_DIR REFII_REXGLUE_SHADOW_BUILD_DIR
+                            REFII_REXGLUE_OUTPUT_ROOT REFII_REXGLUE_SELECTED_TREE)
+    unset(${_refii_old} CACHE)
+    unset(${_refii_old})
+endforeach()
+unset(_refii_old)
+
+if(WIN32 AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "22.0")
+    message(WARNING "ReXGlue ${REFII_REXGLUE_VERSION} needs Clang 22+ on Windows; found ${CMAKE_CXX_COMPILER_VERSION}")
+elseif(NOT WIN32 AND NOT APPLE AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "20.0")
     message(WARNING
-        "The ReXGlue SDK needs Clang 20+ on Linux (std::expected); found "
+        "ReXGlue ${REFII_REXGLUE_VERSION} needs Clang 20+ on Linux (std::expected); found "
         "${CMAKE_CXX_COMPILER_VERSION}. Pass "
-        "-DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20."
-    )
+        "-DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20.")
 endif()
-unset(_refii_rexglue_tree_root)
 
-option(
-    REFII_REXGLUE_GENERATE_SOURCES_AT_CONFIGURE
-    "Generate missing ReXGlue sources during configure"
-    ON
-)
+option(REFII_REXGLUE_GENERATE_SOURCES_AT_CONFIGURE
+    "Generate missing ReXGlue sources during configure" ON)
+set(REFII_REXGLUE_CODEGEN_EXECUTABLE "" CACHE FILEPATH
+    "Existing rexglue executable used for configure-time codegen; empty takes the package's")
 
-set(REFII_REXGLUE_CODEGEN_EXECUTABLE
-    ""
-    CACHE FILEPATH
-    "Existing rexglue executable used for configure-time codegen"
-)
+# The SDK's modules our libraries link and the game carries. rexapu, rexhid and rexui are linked for
+# the types and settings they own; our app replaces the first two at run time (src/host/refii_app.h).
+set(REFII_REXGLUE_LINKED_MODULES filesystem apu hid ui)
+set(REFII_REXGLUE_STAGED_MODULES
+    base ppc kernel xam xbdm app filesystem apu hid ui gpu
+    # Loaded by name at run time: the guest's own drawing (Classic).
+    gpu-xenos-vulkan gpu-xenos-d3d12
+    # The in-game profiler, in a package that was built with it.
+    TracyClient)
 
-function(refii_rexglue_read_file out_var file_path)
-    if(EXISTS "${file_path}")
-        file(READ "${file_path}" _refii_rexglue_file_content)
-        set(${out_var} "${_refii_rexglue_file_content}" PARENT_SCOPE)
-    else()
-        set(${out_var} "" PARENT_SCOPE)
+# Finds the package and defines rex::runtime, the one name our folders link, and rex::codegen.
+# A macro: find_package sets variables the caller reads.
+macro(refii_rexglue_use_sdk)
+    find_package(rexglue ${REFII_REXGLUE_VERSION} CONFIG)
+    if(NOT rexglue_FOUND)
+        message(FATAL_ERROR "No ReXGlue SDK ${REFII_REXGLUE_VERSION} package. Build it first:\n"
+                            "  cmake -P cmake/refii_build_sdk.cmake\n"
+                            "It goes to ${REFII_REXGLUE_PACKAGE_DIR}.")
     endif()
-    unset(_refii_rexglue_file_content)
-endfunction()
-
-function(refii_rexglue_write_file_if_different file_path file_content)
-    refii_rexglue_read_file(_refii_rexglue_existing_content "${file_path}")
-    if(EXISTS "${file_path}" AND
-       _refii_rexglue_existing_content STREQUAL file_content)
-        unset(_refii_rexglue_existing_content)
-        return()
+    if(NOT EXISTS "${REFII_REXGLUE_SDK_SOURCE_DIR}/src/codegen")
+        message(FATAL_ERROR "REFII_REXGLUE_SDK_SOURCE_DIR is not the SDK's source tree: "
+                            "'${REFII_REXGLUE_SDK_SOURCE_DIR}'")
     endif()
 
-    get_filename_component(_refii_rexglue_file_parent "${file_path}" DIRECTORY)
-    file(MAKE_DIRECTORY "${_refii_rexglue_file_parent}")
-    file(REMOVE "${file_path}")
-    file(WRITE "${file_path}" "${file_content}")
-
-    unset(_refii_rexglue_file_parent)
-    unset(_refii_rexglue_existing_content)
-endfunction()
-
-function(refii_rexglue_copy_file_if_different source_path destination_path)
-    if(NOT EXISTS "${source_path}")
-        return()
-    endif()
-
-    refii_rexglue_read_file(_refii_rexglue_source_content "${source_path}")
-    refii_rexglue_read_file(_refii_rexglue_destination_content "${destination_path}")
-    if(EXISTS "${destination_path}" AND
-       _refii_rexglue_destination_content STREQUAL _refii_rexglue_source_content)
-        unset(_refii_rexglue_destination_content)
-        unset(_refii_rexglue_source_content)
-        return()
-    endif()
-
-    get_filename_component(_refii_rexglue_destination_parent
-        "${destination_path}"
-        DIRECTORY
-    )
-    file(MAKE_DIRECTORY "${_refii_rexglue_destination_parent}")
-    file(REMOVE "${destination_path}")
-    file(COPY_FILE "${source_path}" "${destination_path}")
-
-    unset(_refii_rexglue_destination_parent)
-    unset(_refii_rexglue_destination_content)
-    unset(_refii_rexglue_source_content)
-endfunction()
-
-function(refii_rexglue_copy_tree_if_different source_dir destination_dir)
-    file(GLOB_RECURSE _refii_rexglue_tree_files
-        LIST_DIRECTORIES FALSE
-        RELATIVE "${source_dir}"
-        "${source_dir}/*"
-    )
-
-    foreach(_refii_rexglue_tree_file IN LISTS _refii_rexglue_tree_files)
-        refii_rexglue_copy_file_if_different(
-            "${source_dir}/${_refii_rexglue_tree_file}"
-            "${destination_dir}/${_refii_rexglue_tree_file}"
-        )
-    endforeach()
-
-    unset(_refii_rexglue_tree_file)
-    unset(_refii_rexglue_tree_files)
-endfunction()
-
-function(refii_rexglue_shadow_link_sdk_tree)
-    file(GLOB_RECURSE _refii_rexglue_sdk_files
-        LIST_DIRECTORIES FALSE
-        RELATIVE "${REFII_REXGLUE_SDK_SOURCE_DIR}"
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/*"
-    )
-
-    foreach(_refii_rexglue_sdk_file IN LISTS _refii_rexglue_sdk_files)
-        if(_refii_rexglue_sdk_file MATCHES "^out(/|$)")
-            continue()
-        endif()
-
-        set(_refii_rexglue_sdk_source_file
-            "${REFII_REXGLUE_SDK_SOURCE_DIR}/${_refii_rexglue_sdk_file}"
-        )
-        set(_refii_rexglue_sdk_shadow_file
-            "${REFII_REXGLUE_SHADOW_BUILD_DIR}/${_refii_rexglue_sdk_file}"
-        )
-        # A DANGLING SYMLINK HAS NOTHING TO LINK. The glob lists it as a file, and where git
-        # checks symlinks out as symlinks (core.symlinks, on by default on GitHub's Windows
-        # runners) MoltenVK's `Demos/Cube/include/cube` and its siblings point into an
-        # `External/` tree only its own fetch script creates. CREATE_LINK then fails the whole
-        # configure on a macOS-only dependency. EXISTS follows the link, so it is false for these.
-        if(NOT EXISTS "${_refii_rexglue_sdk_source_file}")
-            continue()
-        endif()
-        get_filename_component(_refii_rexglue_sdk_shadow_parent
-            "${_refii_rexglue_sdk_shadow_file}"
-            DIRECTORY
-        )
-        file(MAKE_DIRECTORY "${_refii_rexglue_sdk_shadow_parent}")
-        # A hardlink keeps the shadow current for free until git rewrites the SDK file: a
-        # checkout replaces the inode rather than editing it, leaving the shadow on the old
-        # content. Skipping every file that merely EXISTS is what froze this tree on the
-        # pre-v0.10 SDK, while Linux -- which wipes and re-copies -- tracked the bump.
-        # IS_NEWER_THAN is true on equal timestamps, so a live hardlink still costs nothing.
-        if(EXISTS "${_refii_rexglue_sdk_shadow_file}")
-            if("${_refii_rexglue_sdk_shadow_file}" IS_NEWER_THAN
-               "${_refii_rexglue_sdk_source_file}")
-                continue()
+    if(NOT TARGET refii_rex_runtime)
+        add_library(refii_rex_runtime INTERFACE)
+        target_link_libraries(refii_rex_runtime INTERFACE rex::sdk)
+        foreach(_refii_module IN LISTS REFII_REXGLUE_LINKED_MODULES)
+            if(NOT TARGET rex::${_refii_module})
+                message(FATAL_ERROR "The installed SDK has no rex::${_refii_module}")
             endif()
-            file(REMOVE "${_refii_rexglue_sdk_shadow_file}")
-        endif()
-        file(CREATE_LINK
-            "${_refii_rexglue_sdk_source_file}"
-            "${_refii_rexglue_sdk_shadow_file}"
-            COPY_ON_ERROR
-        )
-    endforeach()
-
-    unset(_refii_rexglue_sdk_shadow_parent)
-    unset(_refii_rexglue_sdk_shadow_file)
-    unset(_refii_rexglue_sdk_source_file)
-    unset(_refii_rexglue_sdk_file)
-    unset(_refii_rexglue_sdk_files)
-endfunction()
-
-# The link pass can add and refresh but cannot notice a REMOVAL, and the SDK globs its own
-# sources -- so a file upstream deleted keeps being compiled against headers that moved on.
-# v0.10 retired sha256, the graphics trace_* set and the legacy_config/migration_scan
-# commands, and all of them were still here. This is the missing half of the wipe Linux does.
-#
-# Two things are spared: "out/", the SDK's own build output, which the link pass also skips;
-# and the .git submodule markers written below, which by design are in neither input tree.
-function(refii_rexglue_shadow_prune_orphans)
-    file(GLOB_RECURSE _refii_rexglue_shadow_files
-        LIST_DIRECTORIES FALSE
-        RELATIVE "${REFII_REXGLUE_SHADOW_BUILD_DIR}"
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}/*"
-    )
-
-    set(_refii_rexglue_pruned 0)
-    foreach(_refii_rexglue_shadow_file IN LISTS _refii_rexglue_shadow_files)
-        if(_refii_rexglue_shadow_file MATCHES "^out(/|$)")
-            continue()
-        endif()
-        if(_refii_rexglue_shadow_file MATCHES "(^|/)\.git$")
-            continue()
-        endif()
-        if(EXISTS "${REFII_REXGLUE_SDK_SOURCE_DIR}/${_refii_rexglue_shadow_file}")
-            continue()
-        endif()
-        if(EXISTS "${REFII_REXGLUE_SHADOW_DIR}/${_refii_rexglue_shadow_file}")
-            continue()
-        endif()
-
-        file(REMOVE "${REFII_REXGLUE_SHADOW_BUILD_DIR}/${_refii_rexglue_shadow_file}")
-        math(EXPR _refii_rexglue_pruned "${_refii_rexglue_pruned} + 1")
-    endforeach()
-
-    if(_refii_rexglue_pruned GREATER 0)
-        message(STATUS
-            "ReXGlue shadow: pruned ${_refii_rexglue_pruned} file(s) no longer present "
-            "in the SDK or the shadow overlay"
-        )
+            target_link_libraries(refii_rex_runtime INTERFACE rex::${_refii_module})
+        endforeach()
+        unset(_refii_module)
+        add_library(rex::runtime ALIAS refii_rex_runtime)
     endif()
 
-    unset(_refii_rexglue_pruned)
-    unset(_refii_rexglue_shadow_file)
-    unset(_refii_rexglue_shadow_files)
-endfunction()
-
-function(refii_rexglue_shadow_copy_mutable_sdk_file relative_path)
-    set(_refii_rexglue_mutable_source
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/${relative_path}"
-    )
-    set(_refii_rexglue_mutable_shadow
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}/${relative_path}"
-    )
-    if(NOT EXISTS "${_refii_rexglue_mutable_source}")
-        return()
-    endif()
-
-    get_filename_component(_refii_rexglue_mutable_shadow_parent
-        "${_refii_rexglue_mutable_shadow}"
-        DIRECTORY
-    )
-    file(MAKE_DIRECTORY "${_refii_rexglue_mutable_shadow_parent}")
-    refii_rexglue_read_file(_refii_rexglue_mutable_source_content
-        "${_refii_rexglue_mutable_source}"
-    )
-    refii_rexglue_read_file(_refii_rexglue_mutable_shadow_content
-        "${_refii_rexglue_mutable_shadow}"
-    )
-    if(NOT EXISTS "${_refii_rexglue_mutable_shadow}" OR
-       _refii_rexglue_mutable_shadow_content STREQUAL _refii_rexglue_mutable_source_content)
-        file(REMOVE "${_refii_rexglue_mutable_shadow}")
-        file(COPY_FILE
-            "${_refii_rexglue_mutable_source}"
-            "${_refii_rexglue_mutable_shadow}"
-        )
-    endif()
-
-    unset(_refii_rexglue_mutable_shadow_content)
-    unset(_refii_rexglue_mutable_source_content)
-    unset(_refii_rexglue_mutable_shadow_parent)
-    unset(_refii_rexglue_mutable_shadow)
-    unset(_refii_rexglue_mutable_source)
-endfunction()
-
-function(refii_rexglue_prepare_shadow_sdk out_var)
-    if(NOT EXISTS "${REFII_REXGLUE_SHADOW_DIR}")
-        set(${out_var} "${REFII_REXGLUE_SDK_SOURCE_DIR}" PARENT_SCOPE)
-        return()
-    endif()
-
-    # CONFIGURE_DEPENDS ON THE GLOB ITSELF, not only on the files it found. The plain
-    # file-list dependency below tracks EDITS to shadow files that existed at configure
-    # time, but a file list cannot see a NEW shadow file — it did not exist when the list
-    # was captured, so nothing dirtied the configure, the stage never refreshed, and a fix
-    # added as a new shadow sat uncompiled while the build button reported nothing to do.
-    # The verified glob makes ninja re-evaluate the file SET before every build and
-    # reconfigure when it changes.
-    file(GLOB_RECURSE _refii_rexglue_shadow_inputs
-        CONFIGURE_DEPENDS
-        LIST_DIRECTORIES FALSE
-        "${REFII_REXGLUE_SHADOW_DIR}/*"
-    )
-    if(_refii_rexglue_shadow_inputs)
-        set_property(DIRECTORY APPEND PROPERTY
-            CMAKE_CONFIGURE_DEPENDS ${_refii_rexglue_shadow_inputs}
-        )
-    endif()
-
-    # THE SDK TREE IS OURS TOO. RexNet is edited in rexglue-net/rexglue-sdk directly (we
-    # own the fork), and the build compiles the staged COPY below, refreshed only here at
-    # configure. With nothing tracking the SDK's own sources, an SDK edit followed by a
-    # plain build compiled the stale copy: the Discord null-frame fix sat in the source
-    # while both instances kept crashing on the binary (2026-10-07). The SDK's src/ and
-    # include/ are tracked like the shadow; thirdparty/ and out/ are left out, upstream's
-    # vendored trees do not change under us.
-    file(GLOB_RECURSE _refii_rexglue_sdk_inputs
-        CONFIGURE_DEPENDS
-        LIST_DIRECTORIES FALSE
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/src/*"
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/include/*"
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/cmake/*"
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/CMakeLists.txt"
-    )
-    list(FILTER _refii_rexglue_sdk_inputs EXCLUDE REGEX "/src/rexnet/core/target/")
-    if(_refii_rexglue_sdk_inputs)
-        set_property(DIRECTORY APPEND PROPERTY
-            CMAKE_CONFIGURE_DEPENDS ${_refii_rexglue_sdk_inputs}
-        )
-    endif()
-
-    file(MAKE_DIRECTORY "${REFII_REXGLUE_SHADOW_BUILD_DIR}")
-    if(CMAKE_HOST_WIN32)
-        refii_rexglue_shadow_link_sdk_tree()
-        refii_rexglue_shadow_prune_orphans()
-    else()
-        file(REMOVE_RECURSE "${REFII_REXGLUE_SHADOW_BUILD_DIR}")
-        file(MAKE_DIRECTORY "${REFII_REXGLUE_SHADOW_BUILD_DIR}")
-        file(COPY "${REFII_REXGLUE_SDK_SOURCE_DIR}/"
-            DESTINATION "${REFII_REXGLUE_SHADOW_BUILD_DIR}"
-            PATTERN "out" EXCLUDE
-        )
-    endif()
-    refii_rexglue_copy_tree_if_different(
-        "${REFII_REXGLUE_SHADOW_DIR}"
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}"
-    )
-
-
-    set(_refii_rexglue_submodule_marker_dirs
-        thirdparty/FFmpeg
-        thirdparty/catch2
-        thirdparty/cli11
-        thirdparty/corrosion
-        thirdparty/fmt
-        thirdparty/glslang
-        thirdparty/imgui
-        thirdparty/inja
-        thirdparty/libmspack
-        thirdparty/o1heap
-        thirdparty/sdl3
-        thirdparty/simde
-        thirdparty/simde/test/munit
-        thirdparty/snappy
-        thirdparty/snappy/third_party/benchmark
-        thirdparty/snappy/third_party/googletest
-        thirdparty/spdlog
-        thirdparty/spirv-headers
-        thirdparty/spirv-tools
-        thirdparty/stb
-        thirdparty/tomlplusplus
-        thirdparty/tracy
-        thirdparty/utfcpp
-        thirdparty/volk
-        thirdparty/vulkan-headers
-        thirdparty/vulkan-memory-allocator
-        thirdparty/xxHash
-    )
-    foreach(_refii_rexglue_submodule_marker_dir IN LISTS _refii_rexglue_submodule_marker_dirs)
-        if(EXISTS "${REFII_REXGLUE_SDK_SOURCE_DIR}/${_refii_rexglue_submodule_marker_dir}")
-            refii_rexglue_write_file_if_different(
-                "${REFII_REXGLUE_SHADOW_BUILD_DIR}/${_refii_rexglue_submodule_marker_dir}/.git"
-                "shadow-sdk-submodule-marker\n"
-            )
-        endif()
-    endforeach()
-    unset(_refii_rexglue_submodule_marker_dir)
-    unset(_refii_rexglue_submodule_marker_dirs)
-
-    set(${out_var} "${REFII_REXGLUE_SHADOW_BUILD_DIR}" PARENT_SCOPE)
-    unset(_refii_rexglue_shadow_inputs)
-endfunction()
-
-function(refii_rexglue_shadow_source out_var relative_path)
-    set(_refii_rexglue_shadow_source
-        "${REFII_REXGLUE_SHADOW_DIR}/${relative_path}"
-    )
-    if(EXISTS "${_refii_rexglue_shadow_source}")
-        set(${out_var} "${_refii_rexglue_shadow_source}" PARENT_SCOPE)
-    else()
-        set(${out_var} "${REFII_REXGLUE_SDK_SOURCE_DIR}/${relative_path}" PARENT_SCOPE)
-    endif()
-endfunction()
-
-function(refii_rexglue_replace_target_source target_name sdk_relative_path)
-    if(NOT TARGET "${target_name}")
-        return()
-    endif()
-
-    set(_refii_rexglue_shadow_source
-        "${REFII_REXGLUE_SHADOW_DIR}/${sdk_relative_path}"
-    )
-    if(NOT EXISTS "${_refii_rexglue_shadow_source}")
-        return()
-    endif()
-
-    string(REGEX REPLACE "^src/ui/" "" _refii_rexglue_ui_relative
-        "${sdk_relative_path}"
-    )
-    set(_refii_rexglue_sdk_source
-        "${REFII_REXGLUE_SDK_SOURCE_DIR}/${sdk_relative_path}"
-    )
-
-    get_target_property(_refii_rexglue_sources "${target_name}" SOURCES)
-    if(_refii_rexglue_sources)
-        set(_refii_rexglue_found_source OFF)
-        foreach(_refii_rexglue_candidate IN ITEMS
-            "${_refii_rexglue_ui_relative}"
-            "${_refii_rexglue_sdk_source}"
-        )
-            list(FIND _refii_rexglue_sources "${_refii_rexglue_candidate}"
-                _refii_rexglue_source_index
-            )
-            if(NOT _refii_rexglue_source_index EQUAL -1)
-                set(_refii_rexglue_found_source ON)
+    # The code generator: static libraries the SDK builds and does not install.
+    if(NOT TARGET rex::codegen)
+        set(_refii_lib "${CMAKE_STATIC_LIBRARY_PREFIX}")
+        set(_refii_ext "${CMAKE_STATIC_LIBRARY_SUFFIX}")
+        foreach(_refii_name IN LISTS REFII_SDK_GENERATOR_LIBRARIES)
+            if(NOT EXISTS "${REFII_REXGLUE_SDK_LIBRARY_DIR}/${_refii_lib}${_refii_name}${_refii_ext}")
+                message(FATAL_ERROR "REFII_REXGLUE_SDK_LIBRARY_DIR has no "
+                                    "${_refii_lib}${_refii_name}${_refii_ext}: '${REFII_REXGLUE_SDK_LIBRARY_DIR}'")
             endif()
         endforeach()
-        if(NOT _refii_rexglue_found_source)
-            return()
+        add_library(rex::codegen STATIC IMPORTED GLOBAL)
+        set_target_properties(rex::codegen PROPERTIES
+            IMPORTED_LOCATION "${REFII_REXGLUE_SDK_LIBRARY_DIR}/${_refii_lib}rexcodegen${_refii_ext}"
+            # Its headers name toml++ types.
+            INTERFACE_INCLUDE_DIRECTORIES "${REFII_REXGLUE_SDK_SOURCE_DIR}/thirdparty/tomlplusplus/include"
+            INTERFACE_LINK_LIBRARIES
+                "${REFII_REXGLUE_SDK_LIBRARY_DIR}/${_refii_lib}ppc_decoder${_refii_ext};${REFII_REXGLUE_SDK_LIBRARY_DIR}/${_refii_lib}xxhash${_refii_ext};rex::kernel;rex::app;rex::xam;rex::filesystem;rex::ui;rex::hid;rex::apu;rex::gpu")
+        unset(_refii_lib)
+        unset(_refii_ext)
+        unset(_refii_name)
+    endif()
+endmacro()
+
+# The files of the SDK the game carries, as generator expressions, for staging.
+function(refii_rexglue_runtime_files out_var)
+    set(_files "")
+    foreach(_module IN LISTS REFII_REXGLUE_STAGED_MODULES)
+        if(TARGET rex::${_module})
+            list(APPEND _files "$<TARGET_FILE:rex::${_module}>")
         endif()
-
-        list(REMOVE_ITEM _refii_rexglue_sources
-            "${_refii_rexglue_ui_relative}"
-            "${_refii_rexglue_sdk_source}"
-        )
-        set_property(TARGET "${target_name}" PROPERTY SOURCES
-            ${_refii_rexglue_sources}
-        )
-    endif()
-
-    target_sources("${target_name}" PRIVATE "${_refii_rexglue_shadow_source}")
-endfunction()
-
-function(refii_rexglue_add_shadow_source target_name sdk_relative_path)
-    if(NOT TARGET "${target_name}")
-        return()
-    endif()
-
-    set(_refii_rexglue_shadow_source
-        "${REFII_REXGLUE_SHADOW_DIR}/${sdk_relative_path}"
-    )
-    if(EXISTS "${_refii_rexglue_shadow_source}")
-        target_sources("${target_name}" PRIVATE "${_refii_rexglue_shadow_source}")
-    endif()
-endfunction()
-
-# rexnet-core is Rust and reaches rexruntime as a STATICLIB. WINDOWS_EXPORT_ALL_SYMBOLS,
-# which is how rexruntime exports anything, builds its .def from the target's own objects
-# and those of the OBJECT libraries it links -- never from inside a .lib. So the rexnet_*
-# entry points are linked into rexruntime.dll and sealed there, and refii_hostbridge, which
-# calls them through rexnet_ffi.h, has no import library entry to bind to. ELF has no such
-# gap: the Rust symbols are #[no_mangle] pub extern "C" with default visibility and the .so
-# exports them unasked, which is why this only broke on Windows.
-#
-# The list is READ FROM THE HEADER. rexnet_ffi.h is cbindgen output, so it is the same
-# surface the caller compiles against; a hand-kept list would omit the next entry point
-# someone adds and bring this same link error back. Only declaration lines match -- a line
-# beginning with a type, not the " *" of a doc comment.
-function(refii_rexglue_export_rexnet_ffi)
-    if(NOT WIN32 OR NOT REXGLUE_ENABLE_REXNET OR NOT TARGET rexruntime)
-        return()
-    endif()
-
-    set(_refii_rexnet_ffi_header
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}/include/rex/net/rexnet_ffi.h"
-    )
-    if(NOT EXISTS "${_refii_rexnet_ffi_header}")
-        set(_refii_rexnet_ffi_header
-            "${REFII_REXGLUE_SDK_SOURCE_DIR}/include/rex/net/rexnet_ffi.h"
-        )
-    endif()
-    if(NOT EXISTS "${_refii_rexnet_ffi_header}")
-        message(WARNING
-            "RexNet is enabled but rexnet_ffi.h was not found; refii_hostbridge will not "
-            "link against the rexnet C ABI."
-        )
-        return()
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY
-        CMAKE_CONFIGURE_DEPENDS "${_refii_rexnet_ffi_header}"
-    )
-
-    file(STRINGS "${_refii_rexnet_ffi_header}" _refii_rexnet_ffi_declarations
-        REGEX "^[A-Za-z_].*[ *]rexnet_[A-Za-z0-9_]*\\("
-    )
-
-    set(_refii_rexnet_ffi_symbols)
-    foreach(_refii_rexnet_ffi_declaration IN LISTS _refii_rexnet_ffi_declarations)
-        string(REGEX MATCHALL "[ *]rexnet_[A-Za-z0-9_]*\\("
-            _refii_rexnet_ffi_matches
-            "${_refii_rexnet_ffi_declaration}"
-        )
-        foreach(_refii_rexnet_ffi_match IN LISTS _refii_rexnet_ffi_matches)
-            string(REGEX REPLACE "^[ *]" "" _refii_rexnet_ffi_symbol "${_refii_rexnet_ffi_match}")
-            string(REGEX REPLACE "\\($" "" _refii_rexnet_ffi_symbol "${_refii_rexnet_ffi_symbol}")
-            list(APPEND _refii_rexnet_ffi_symbols "${_refii_rexnet_ffi_symbol}")
-        endforeach()
     endforeach()
-    list(REMOVE_DUPLICATES _refii_rexnet_ffi_symbols)
-
-    if(NOT _refii_rexnet_ffi_symbols)
-        message(WARNING
-            "No rexnet_* entry points were found in ${_refii_rexnet_ffi_header}; "
-            "refii_hostbridge will not link against the rexnet C ABI."
-        )
-        return()
-    endif()
-
-    # Undecorated on x86-64, so the C name is the symbol name. /EXPORT adds to the
-    # generated .def rather than replacing it, leaving the rest of rexruntime untouched.
-    foreach(_refii_rexnet_ffi_symbol IN LISTS _refii_rexnet_ffi_symbols)
-        target_link_options(rexruntime PRIVATE "LINKER:/EXPORT:${_refii_rexnet_ffi_symbol}")
-    endforeach()
-
-    list(LENGTH _refii_rexnet_ffi_symbols _refii_rexnet_ffi_count)
-    message(STATUS
-        "RexNet: exporting ${_refii_rexnet_ffi_count} rexnet_* entry point(s) from rexruntime"
-    )
-
-    unset(_refii_rexnet_ffi_count)
-    unset(_refii_rexnet_ffi_symbol)
-    unset(_refii_rexnet_ffi_match)
-    unset(_refii_rexnet_ffi_matches)
-    unset(_refii_rexnet_ffi_declaration)
-    unset(_refii_rexnet_ffi_declarations)
-    unset(_refii_rexnet_ffi_symbols)
-    unset(_refii_rexnet_ffi_header)
+    set(${out_var} "${_files}" PARENT_SCOPE)
 endfunction()
 
-function(refii_rexglue_apply_shadow_overrides)
-    if(NOT EXISTS "${REFII_REXGLUE_SHADOW_DIR}")
-        return()
-    endif()
-
-    if(TARGET rexruntime)
-        target_include_directories(rexruntime BEFORE PUBLIC
-            "${REFII_REXGLUE_SHADOW_DIR}/include"
-        )
-
-        # The seam's OBJECTS, as rexruntime's own — its single home (src/achievement/CMakeLists.txt).
-        if(TARGET refii_achievement)
-            target_sources(rexruntime PRIVATE $<TARGET_OBJECTS:refii_achievement>)
-            target_include_directories(rexruntime PRIVATE
-                $<TARGET_PROPERTY:refii_achievement,INTERFACE_INCLUDE_DIRECTORIES>)
-            add_dependencies(rexruntime refii_achievement)
-        endif()
-
-        refii_rexglue_replace_target_source(rexruntime "src/kernel/xam/xam_user.cpp")
-
-        # XamAlloc's first argument is a FLAGS word, and upstream asserts it is zero. The title
-        # passes 0x10000000 for every overlapped system request, which is what a pub game makes as
-        # it starts — so sitting down at a Keystone table aborted the process. See the shadow copy.
-        refii_rexglue_replace_target_source(rexruntime "src/kernel/xam/xam_info.cpp")
-
-        refii_rexglue_export_rexnet_ffi()
-    endif()
-
-    if(TARGET rexui)
-        target_include_directories(rexui BEFORE PUBLIC
-            "${REFII_REXGLUE_SHADOW_DIR}/include"
-        )
-
-        refii_rexglue_replace_target_source(rexui "src/ui/surface_gnulinux.cpp")
-        refii_rexglue_replace_target_source(rexui "src/ui/vulkan/vulkan_instance.cpp")
-        refii_rexglue_replace_target_source(rexui "src/ui/vulkan/vulkan_presenter.cpp")
-
-        if(REFII_SDL3_WINDOW_ENABLED AND TARGET SDL3::SDL3)
-            target_link_libraries(rexui PUBLIC SDL3::SDL3)
-        endif()
-    endif()
-
-    if(WIN32 AND TARGET rexinput AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        target_compile_options(rexinput PRIVATE -Wno-microsoft-cast)
-    endif()
-endfunction()
-
-function(refii_rexglue_configure_sdk)
-    set(_refii_rexglue_legacy_patched_source_dir "${CMAKE_BINARY_DIR}/refii-rexglue-sdk")
-    set(_refii_rexglue_build_copy_source_dir "${CMAKE_BINARY_DIR}/rexglue-sdk-patched")
-    if(DEFINED REXSDK_DIR AND
-       (REXSDK_DIR STREQUAL "${_refii_rexglue_legacy_patched_source_dir}" OR
-        REXSDK_DIR STREQUAL "${_refii_rexglue_build_copy_source_dir}"))
-        message(STATUS "Ignoring stale copied ReXGlue SDK path: ${REXSDK_DIR}")
-        unset(REXSDK_DIR CACHE)
-    endif()
-    unset(_refii_rexglue_legacy_patched_source_dir)
-    unset(_refii_rexglue_build_copy_source_dir)
-
-    set(_refii_rexglue_using_bundled_sdk OFF)
-    if((NOT DEFINED REXSDK_DIR OR NOT REXSDK_DIR) AND
-       EXISTS "${REFII_REXGLUE_SDK_SOURCE_DIR}/CMakeLists.txt")
-        refii_rexglue_prepare_shadow_sdk(_refii_rexglue_sdk_dir)
-        set(REXSDK_DIR
-            "${_refii_rexglue_sdk_dir}"
-            CACHE PATH
-            "Path to rexglue-sdk source tree"
-            FORCE
-        )
-        set(_refii_rexglue_using_bundled_sdk ON)
-    elseif(DEFINED REXSDK_DIR AND
-           (REXSDK_DIR STREQUAL "${REFII_REXGLUE_SDK_SOURCE_DIR}" OR
-            REXSDK_DIR STREQUAL "${REFII_REXGLUE_SHADOW_BUILD_DIR}"))
-        if(EXISTS "${REFII_REXGLUE_SHADOW_DIR}")
-            refii_rexglue_prepare_shadow_sdk(_refii_rexglue_sdk_dir)
-            set(REXSDK_DIR
-                "${_refii_rexglue_sdk_dir}"
-                CACHE PATH
-                "Path to rexglue-sdk source tree"
-                FORCE
-            )
-        endif()
-        set(_refii_rexglue_using_bundled_sdk ON)
-    endif()
-
-    if(_refii_rexglue_using_bundled_sdk)
-        set(REXGLUE_OUTPUT_ROOT
-            "${REFII_REXGLUE_OUTPUT_ROOT}"
-            CACHE PATH
-            "Directory where ReXGlue emits compiled binaries"
-            FORCE
-        )
-        set(REXGLUE_VERSION_SOURCE_DIR
-            "${REFII_REXGLUE_SDK_SOURCE_DIR}"
-            CACHE PATH
-            "Git checkout used for ReXGlue version resolution"
-            FORCE
-        )
-        message(STATUS "Using bundled ReXGlue SDK source tree: ${REXSDK_DIR}")
-        message(STATUS "ReXGlue compiled output root: ${REXGLUE_OUTPUT_ROOT}")
-    endif()
-    unset(_refii_rexglue_sdk_dir)
-    unset(_refii_rexglue_using_bundled_sdk)
-endfunction()
-
+# Runs the code generator during configure when generated/ holds no sources yet (a DEV build of the
+# payload; a player's is the launcher's). The package brings the generator, so nothing is built first.
 function(refii_rexglue_generate_sources_if_missing)
-    if(NOT REFII_BUILD_GENERATED_PAYLOAD)
+    if(EXISTS "${CMAKE_SOURCE_DIR}/generated/sources.cmake" OR NOT REFII_REXGLUE_GENERATE_SOURCES_AT_CONFIGURE)
         return()
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/sources.cmake")
-        return()
+    set(_tool "${REFII_REXGLUE_CODEGEN_EXECUTABLE}")
+    if(NOT _tool AND TARGET rex::rexglue)
+        get_target_property(_tool rex::rexglue IMPORTED_LOCATION_RELEASE)
+        if(NOT _tool)
+            get_target_property(_tool rex::rexglue IMPORTED_LOCATION)
+        endif()
     endif()
-    if(NOT REFII_REXGLUE_GENERATE_SOURCES_AT_CONFIGURE)
-        return()
+    if(NOT _tool)
+        message(FATAL_ERROR "generated/sources.cmake is missing, and there is no rexglue to make it")
     endif()
 
-    set(_refii_rexglue_codegen_tool "${REFII_REXGLUE_CODEGEN_EXECUTABLE}")
-    if(NOT _refii_rexglue_codegen_tool)
-        find_program(_refii_rexglue_codegen_tool NAMES rexglue)
-    endif()
-    if(NOT _refii_rexglue_codegen_tool)
-        return()
-    endif()
-
-    message(STATUS "Generating missing Refii sources with ${_refii_rexglue_codegen_tool}")
+    message(STATUS "Generating the missing game sources with ${_tool}")
     execute_process(
-        COMMAND "${_refii_rexglue_codegen_tool}" --force codegen
-                "${REFII_REXGLUE_MANIFEST}"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        RESULT_VARIABLE _refii_rexglue_codegen_result
-    )
-    if(NOT _refii_rexglue_codegen_result EQUAL 0)
-        message(FATAL_ERROR "ReXGlue codegen failed")
-    endif()
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/sources.cmake")
-        message(FATAL_ERROR
-            "ReXGlue codegen completed, but generated/sources.cmake was not produced"
-        )
-    endif()
-
-    unset(_refii_rexglue_codegen_result)
-    unset(_refii_rexglue_codegen_tool)
-endfunction()
-
-function(refii_define_rexglue_build_target)
-    set(_refii_rexglue_targets)
-    foreach(_refii_rexglue_target IN ITEMS rexruntime rexglue)
-        if(TARGET "${_refii_rexglue_target}")
-            list(APPEND _refii_rexglue_targets "${_refii_rexglue_target}")
-        endif()
-    endforeach()
-
-    if(_refii_rexglue_targets AND NOT TARGET refii_rexglue_sdk)
-        add_custom_target(refii_rexglue_sdk ALL
-            DEPENDS ${_refii_rexglue_targets}
-            COMMENT "Building ReXGlue SDK dependency targets"
-        )
+        COMMAND "${_tool}" codegen "${REFII_REXGLUE_MANIFEST}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        RESULT_VARIABLE _result)
+    if(NOT _result EQUAL 0 OR NOT EXISTS "${CMAKE_SOURCE_DIR}/generated/sources.cmake")
+        message(FATAL_ERROR "ReXGlue codegen failed (${_result})")
     endif()
 endfunction()
 
-function(refii_define_rexglue_codegen_bootstrap_target)
-    if(NOT REFII_BUILD_GENERATED_PAYLOAD)
-        return()
+# The game code in `generated_dir` as `module`, with our hooks and the payload's own sources: what the
+# launcher builds on a player's machine. `folder` is the title's folder under the library folder, or "".
+function(refii_add_generated_payload generated_dir module folder)
+    if(NOT EXISTS "${generated_dir}/sources.cmake")
+        message(FATAL_ERROR "No sources.cmake in ${generated_dir}")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/sources.cmake")
-        return()
+    include("${generated_dir}/sources.cmake")
+    if(NOT GENERATED_SOURCES)
+        message(FATAL_ERROR "${generated_dir}/sources.cmake names no GENERATED_SOURCES")
     endif()
+    rexglue_cpu_flags(_cpu_flags)
+    rexglue_recomp_options(_recomp_options _recomp_optimized)
 
-    # After codegen produces generated/sources.cmake, the configure that made
-    # this bootstrap graph is stale, and ninja will NOT regenerate on its own:
-    # CMake drops nonexistent CONFIGURE_DEPENDS files from the regeneration
-    # rule, so the file appearing later never dirties it. Chain an explicit
-    # reconfigure, then build the full project in the same invocation.
-    get_property(_refii_rexglue_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-    set(_refii_rexglue_continue_configure
-        "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}")
-    set(_refii_rexglue_continue_build "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}")
-    if(_refii_rexglue_multi_config)
-        list(APPEND _refii_rexglue_continue_build --config $<CONFIG>)
+    # The game code alone first, so the precompiled header and the recompiled code's options stay
+    # off our own sources.
+    add_library(refii_generated_code OBJECT ${GENERATED_SOURCES})
+    set_target_properties(refii_generated_code PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(refii_generated_code PUBLIC "${generated_dir}")
+    target_link_libraries(refii_generated_code PUBLIC rex::runtime)
+    target_compile_options(refii_generated_code PRIVATE ${_cpu_flags} ${_recomp_options})
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" AND NOT MSVC)
+        target_compile_options(refii_generated_code PRIVATE -mfma)
     endif()
+    target_precompile_headers(refii_generated_code PRIVATE "${generated_dir}/refii_pch.h")
 
-    if(TARGET refii_codegen)
-        add_custom_target(refii_codegen_if_empty ALL
-            COMMAND ${_refii_rexglue_continue_configure}
-            COMMAND ${_refii_rexglue_continue_build}
-            DEPENDS refii_codegen
-            COMMENT "Reconfiguring and building Refii with the generated sources"
-            USES_TERMINAL
-            VERBATIM
-        )
-    elseif(TARGET rexglue)
-        add_custom_target(refii_codegen_if_empty ALL
-            COMMAND $<TARGET_FILE:rexglue> --force codegen
-                    "${REFII_REXGLUE_MANIFEST}"
-            COMMAND ${_refii_rexglue_continue_configure}
-            COMMAND ${_refii_rexglue_continue_build}
-            DEPENDS rexglue
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-            COMMENT "Generating Refii sources because generated/sources.cmake is missing"
-            USES_TERMINAL
-            VERBATIM
-        )
-    else()
-        return()
+    add_library(${module} SHARED
+        $<TARGET_OBJECTS:refii_generated_code>
+        ${REFII_HOOK_OBJECTS}
+        $<TARGET_OBJECTS:refii_payload_core>
+        ${REFII_PAYLOAD_EXPORT_SOURCE})
+    rexglue_apply_target_settings(${module})
+    target_compile_definitions(${module} PRIVATE REFII_PAYLOAD_LOG_BRIDGE=1)
+    target_include_directories(${module} PRIVATE "${generated_dir}")
+    target_link_libraries(${module} PRIVATE
+        rex::runtime refii_runtime ${REFII_LUA_LIBRARIES} ${REFII_VFS_LIBRARIES})
+    # A name the module cannot resolve would otherwise end the process the first time it is called.
+    # Apple's linker has no --no-undefined; its default is the same rule.
+    if(NOT WIN32 AND NOT APPLE)
+        target_link_options(${module} PRIVATE -Wl,--no-undefined)
     endif()
+    set_target_properties(${module} PROPERTIES
+        OUTPUT_NAME ${module}
+        ARCHIVE_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}/${folder}"
+        LIBRARY_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}/${folder}"
+        RUNTIME_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}/${folder}")
+endfunction()
 
-    # The nested build recompiles the full project; make sure every other
-    # target in this bootstrap graph is finished first so two build processes
-    # never write the same objects concurrently.
-    foreach(_refii_rexglue_prior_target IN ITEMS
-            refii_rexglue_sdk refii_achievement)
-        if(TARGET "${_refii_rexglue_prior_target}")
-            add_dependencies(refii_codegen_if_empty "${_refii_rexglue_prior_target}")
+# The compile options of a target that goes into the payload. No -mcmodel=large: 0.16 stops a guest
+# thread by throwing out of recompiled code, and the unwind tables of the large model do not survive
+# that. The SDK's own medium model covers the module.
+#
+# -mfma: the recompiler lowers every PPC fmadd/fmsub to std::fma, and without the instruction that is
+# a library call. Payload targets only: they are built on the machine that runs them, never shipped.
+function(refii_payload_cpu_options target_name)
+    rexglue_cpu_flags(_cpu_flags)
+    target_compile_options(${target_name} PRIVATE ${_cpu_flags})
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" AND NOT MSVC)
+        target_compile_options(${target_name} PRIVATE -mfma)
+    endif()
+    if(NOT MSVC AND NOT WIN32)
+        target_compile_options(${target_name} PRIVATE -fasynchronous-unwind-tables)
+    endif()
+endfunction()
+
+# The guest address check, before a hook is compiled: `base + address` compiles on every host and reads
+# the wrong bytes from 0xE0000000 up where the SDK adds the physical offset in code (ARM64).
+function(refii_define_guest_address_check)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    set(REFII_GUEST_ADDRESS_CHECK "${CMAKE_SOURCE_DIR}/tools/check_guest_addresses.py" CACHE FILEPATH
+        "tools/check_guest_addresses.py")
+    if(NOT EXISTS "${REFII_GUEST_ADDRESS_CHECK}")
+        message(FATAL_ERROR "No guest address check at ${REFII_GUEST_ADDRESS_CHECK}")
+    endif()
+    set(_refii_address_inputs "")
+    foreach(_tree src Fable2/src Fable3/src)
+        foreach(_extension cpp h inl)
+            file(GLOB_RECURSE _refii_found CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_tree}/*.${_extension}")
+            list(APPEND _refii_address_inputs ${_refii_found})
+        endforeach()
+    endforeach()
+    list(FILTER _refii_address_inputs EXCLUDE REGEX "/thirdparty/")
+    set(_refii_address_stamp "${CMAKE_BINARY_DIR}/guest_addresses_checked")
+    add_custom_command(
+        OUTPUT "${_refii_address_stamp}"
+        COMMAND Python3::Interpreter "${REFII_GUEST_ADDRESS_CHECK}" "${CMAKE_SOURCE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E touch "${_refii_address_stamp}"
+        DEPENDS "${REFII_GUEST_ADDRESS_CHECK}" ${_refii_address_inputs}
+        COMMENT "Checking that every guest address is translated through GuestAt or GuestPtr"
+        VERBATIM)
+    add_custom_target(refii_guest_address_check ALL DEPENDS "${_refii_address_stamp}")
+    foreach(_target IN LISTS ARGN)
+        if(TARGET ${_target})
+            add_dependencies(${_target} refii_guest_address_check)
         endif()
     endforeach()
+endfunction()
 
-    message(STATUS
-        "generated/sources.cmake is missing; this build will run ReXGlue "
-        "codegen and then automatically reconfigure and build the full project."
-    )
+# The stack hook check, before a hook is compiled: a mid function hook that reads ctx.r1 itself
+# compiles, links and reads the wrong stack slot (0.16 lowers r1 around the call).
+function(refii_define_stack_hook_check)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    set(REFII_STACK_HOOK_CHECK "${CMAKE_SOURCE_DIR}/tools/check_stack_hooks.py" CACHE FILEPATH
+        "tools/check_stack_hooks.py")
+    if(NOT EXISTS "${REFII_STACK_HOOK_CHECK}")
+        message(FATAL_ERROR "No stack hook check at ${REFII_STACK_HOOK_CHECK}")
+    endif()
+    file(GLOB_RECURSE _refii_hook_inputs CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/Fable*/versions/*_config.toml" "${CMAKE_SOURCE_DIR}/Fable*/src/*.cpp")
+    set(_refii_stack_stamp "${CMAKE_BINARY_DIR}/stack_hooks_checked")
+    add_custom_command(
+        OUTPUT "${_refii_stack_stamp}"
+        COMMAND Python3::Interpreter "${REFII_STACK_HOOK_CHECK}" "${CMAKE_SOURCE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E touch "${_refii_stack_stamp}"
+        DEPENDS "${REFII_STACK_HOOK_CHECK}" ${_refii_hook_inputs}
+        COMMENT "Checking that every mid function hook reads the guest stack through HookedFrame"
+        VERBATIM)
+    add_custom_target(refii_stack_hook_check ALL DEPENDS "${_refii_stack_stamp}")
+    foreach(_target IN LISTS ARGN)
+        if(TARGET ${_target})
+            add_dependencies(${_target} refii_stack_hook_check)
+        endif()
+    endforeach()
 endfunction()

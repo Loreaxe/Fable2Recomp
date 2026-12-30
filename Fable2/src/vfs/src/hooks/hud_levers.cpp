@@ -59,7 +59,8 @@
 #include <cstring>
 #include <initializer_list>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -105,10 +106,10 @@ uint32_t CardHeroTwo(uint8_t* base) {
   }
   const uint32_t own =
       RefiiCoopIsJoiner(base) != 0 && RefiiCoopGetOwnHero() != 0 ? refii_mod_player_hero(base, 2) : 0u;
-  return Plausible(own) && (base[own + 0x90u] & 0x40u) != 0u ? own : 0u;
+  return Plausible(own) && (refii::GuestByte(base, own + 0x90u) & 0x40u) != 0u ? own : 0u;
 }
 
-bool Alive(const uint8_t* base, uint32_t entity) { return Plausible(entity) && (base[entity + 0x90u] & 0x40u) != 0u; }
+bool Alive(const uint8_t* base, uint32_t entity) { return Plausible(entity) && (refii::GuestByte(base, entity + 0x90u) & 0x40u) != 0u; }
 
 /// Player two's card target: the gates `sub_8218FC60` applies before stating hero one's T+4, each on hero two
 /// (header). 0 with `why` set when one refuses.
@@ -120,7 +121,7 @@ uint32_t CardTargetTwo(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t 
     return 0u;
   }
   const uint32_t targeted = refii_mod_component(base, target, 23u);
-  if (targeted == 0u || base[targeted + 0x22u] == 0u) {
+  if (targeted == 0u || refii::GuestByte(base, targeted + 0x22u) == 0u) {
     *why = "not hero two's target (CECTargeted +0x22)";
     return 0u;
   }
@@ -134,7 +135,7 @@ uint32_t CardTargetTwo(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t 
     return 0u;
   }
   const uint32_t counter = LoadU32(base, refii::guest::Address(0x83319650u));
-  if (base[comp33 + 0x3Bu] != 0u || counter <= LoadU32(base, comp33 + 0x40u) + 10u) {
+  if (refii::GuestByte(base, comp33 + 0x3Bu) != 0u || counter <= LoadU32(base, comp33 + 0x40u) + 10u) {
     *why = "hero two's comp33 +0x3B / +0x40 gate";
     return 0u;
   }
@@ -146,7 +147,7 @@ uint32_t CardTargetTwo(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t 
     *why = "hero two's safety is off";
     return 0u;
   }
-  if (base[refii::guest::Address(0x83319583u)] == 0u) {
+  if (refii::GuestByte(base, refii::guest::Address(0x83319583u)) == 0u) {
     *why = "the HUD top box is disabled";
     return 0u;
   }
@@ -162,7 +163,7 @@ uint32_t CardTargetTwo(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t 
 REX_EXTERN(rex_lhGuiHud_TargetQueryArm) {
   REX_FUNC_PROLOGUE();
   const uint32_t event = ctx.r4.u32;
-  const bool y = !t_card_player_two && Plausible(event) && base[event + 8u] == 14u;
+  const bool y = !t_card_player_two && Plausible(event) && refii::GuestByte(base, event + 8u) == 14u;
   const uint32_t game = y ? Game(base) : 0u;
   const uint32_t two = Plausible(game) ? CardHeroTwo(base) : 0u;
   // Stack: the arm's caller's r1 is R. Claim: frame F = (R - 0x600) & ~0xF, data D = F + 0x200; T is D..D+8.
@@ -201,7 +202,7 @@ REX_EXTERN(rex_lhGuiHud_TargetQueryArm) {
   // R - 0x530), so T is written after it is entered. Its leave makes no guest call.
   const int32_t scoped = joiner ? 0 : refii_mod_opinion_enter(&ctx, base, villager, two);
   const uint32_t target = s.data;
-  std::memset(base + target, 0, 8u);
+  std::memset(refii::GuestAt(base, target), 0, 8u);
   StoreU32(base, target + 4u, villager);
   t_card_player_two = true;
   t_card_villager_stated = stated;
@@ -315,7 +316,7 @@ bool DispatchSafetyToggle(PPCContext& ctx, uint8_t* base, uint32_t player) {
     hero = Plausible(world) ? Call(ctx, base, s.frame, 0x8222C1B8u, {LoadU32(base, world)}) : 0u;
   }
   const uint32_t comp33 =
-      Plausible(hero) && (base[hero + 0x90u] & 0x40u) != 0u ? refii_mod_component(base, hero, 33u) : 0u;
+      Plausible(hero) && (GuestByte(base, hero + 0x90u) & 0x40u) != 0u ? refii_mod_component(base, hero, 33u) : 0u;
   t_safety_hero_two = two != 0u;
   const bool may = comp33 != 0u && (Call(ctx, base, s.frame, 0x823E0B50u, {comp33}) & 0xFFu) != 0u;
   t_safety_hero_two = false;
@@ -360,8 +361,8 @@ bool DispatchTargetQuery(PPCContext& ctx, uint8_t* base, uint32_t player) {
     return true;
   }
   const uint32_t event = s.data;
-  std::memset(base + event, 0, 0x40u);
-  base[event + 8u] = 14u;
+  std::memset(GuestAt(base, event), 0, 0x40u);
+  GuestByte(base, event + 8u) = 14u;
   StoreU32(base, event + 0x28u, LoadU32(base, record + 0x28u));
   StoreU32(base, event + 0x2Cu, 13u);
   Call(ctx, base, s.frame, 0x823FDA78u, {target, event});

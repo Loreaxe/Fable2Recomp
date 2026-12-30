@@ -2,7 +2,7 @@
 #
 # WHY THIS EXISTS: Godot's export puts resources in the .pck, but the native libraries are
 # loaded by the OS through P/Invoke, and the loader cannot see inside a .pck. So
-# refii_hostbridge, rexruntime, refii_xmadecode, refii_binkdecode and the rest have to be
+# refii_hostbridge, the rex* libraries, refii_xmadecode, refii_binkdecode and the rest have to be
 # real files BESIDE the exported .exe. export_presets.cfg therefore excludes build/* from
 # the pack, and this script puts the right architecture's closure next to the executable
 # afterwards.

@@ -25,7 +25,7 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "vfs_hooks_private.h"
 #include "core/guest_state.h"

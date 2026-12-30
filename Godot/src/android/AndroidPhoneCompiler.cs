@@ -233,12 +233,16 @@ public static class AndroidPhoneCompiler
     }, (module, handle) =>
     {
         LoadEvent(module, "accessor_lookup_begin");
-        IntPtr entry = PlatformExport(handle, "refii_payload_v1_image_config");
+        IntPtr entry = PlatformExport(handle, PayloadEntry);
         LoadEvent(module, "accessor_lookup_returned");
         IntPtr descriptor = Marshal.GetDelegateForFunctionPointer<ImageConfig>(entry)();
         LoadEvent(module, descriptor != IntPtr.Zero ? "accessor_nonnull" : "accessor_null");
         return descriptor != IntPtr.Zero;
     });
+
+    /// <summary>The module's one export the host resolves by name: REFII_PAYLOAD_ENTRY_SYMBOL in
+    /// src/payload/include/refii_payload/payload.h.</summary>
+    internal const string PayloadEntry = "refii_payload_v2_image_config";
 
     /// <summary>Public bundle identities and source recipe; game-derived files are absent.</summary>
     public sealed class BundleManifest
@@ -256,6 +260,9 @@ public static class AndroidPhoneCompiler
         public string SdkPin { get; set; } = "";
         /// <summary>Ordered public include directories, with bridge headers first.</summary>
         public string[] Includes { get; set; } = Array.Empty<string>();
+        /// <summary>Preprocessor definitions the SDK's libraries were built with and its headers insist on
+        /// (pack-phone-bundle.py takes them from the hooks' own compile).</summary>
+        public string[] Definitions { get; set; } = Array.Empty<string>();
         /// <summary>Public hook source paths, relative to the bundle.</summary>
         public string[] Hooks { get; set; } = Array.Empty<string>();
         /// <summary>Fable 3's include directories (refiii_hooks'), in its build's order.</summary>
@@ -288,15 +295,16 @@ public static class AndroidPhoneCompiler
             File.ReadAllText(Path.Combine(request.BundleDirectory, "bundle.json")), AndroidJsonContext.Default.BundleManifest)
             ?? throw new InvalidDataException("Missing compiler bundle manifest");
         if (manifest.Schema != 1 || manifest.Abi != "arm64-v8a" || manifest.Api != 31 ||
-            manifest.Ndk != "28.2.13676358" || !Regex.IsMatch(manifest.SdkPin, "^[0-9a-f]{40}$"))
+            manifest.Ndk != "29.0.14206865" || !Regex.IsMatch(manifest.SdkPin, "^[0-9a-f]{40}$"))
             throw new InvalidDataException("Compiler bundle does not match the pinned ARM64/API31 runtime");
-        if (manifest.Files.Count == 0 || manifest.Hooks.Length == 0 || manifest.Includes.Length == 0)
+        if (manifest.Files.Count == 0 || manifest.Hooks.Length == 0 || manifest.Includes.Length == 0 || manifest.Definitions.Length == 0)
             throw new InvalidDataException("Incomplete compiler bundle recipe");
         foreach (var pair in manifest.Files) Verify(request.BundleDirectory, pair.Key, pair.Value);
         foreach (var pair in manifest.NativeFiles) Verify(request.NativeDirectory, pair.Key, pair.Value);
         foreach (string name in new[] { "librefii_clang.so", "librefii_lld.so", "librefii_codegen.so",
-                     "librefii_core.so", "librefii_runtime.so", "librefii_hostbridge.so", "librexruntime.so",
-                     "librefii_lua.so", "librefii_vfs.so", "libc++_shared.so" })
+                     "librefii_runtime.so", "librefii_hostbridge.so",
+                     "librefii_lua.so", "librefii_vfs.so", "libc++_shared.so" }
+                     .Concat(Refii.Recompile.PayloadLibraries.Sdk.Select(name => "lib" + name + ".so")))
             if (!manifest.NativeFiles.ContainsKey(name)) throw new InvalidDataException("Unverified tool/runtime: " + name);
         foreach (string path in manifest.Includes)
             if (!System.IO.Directory.Exists(Below(request.BundleDirectory, path)))
@@ -375,15 +383,18 @@ public static class AndroidPhoneCompiler
             request.ObjectCache, generated, () => Run("librefii_codegen.so", new[] { "--force", "codegen", manifestPath })).ConfigureAwait(false);
         string[] units = ReadSources(Path.Combine(generated, "sources.cmake"), generated);
         string header = Path.Combine(generated, "refii_pch.h");
-        string generatedHeader = File.ReadAllText(header);
-        string lockDepth = ThreadLocalLockDepth(generatedHeader);
-        if (lockDepth != generatedHeader)
-        {
-            File.Copy(header, header + ".process-lock", false);
-            File.WriteAllText(header, lockDepth);
-        }
         string initUnitPath = Path.Combine(generated, "refii_init.cpp");
         string? initUnitSource = File.Exists(initUnitPath) ? File.ReadAllText(initUnitPath) : null;
+        if (initUnitSource != null)
+        {
+            string withoutModule = Refii.Recompile.CodegenTransforms.WithoutModuleObject(initUnitSource);
+            if (withoutModule != initUnitSource)
+            {
+                File.Copy(initUnitPath, initUnitPath + ".unsplit", false);
+                File.WriteAllText(initUnitPath, withoutModule);
+                initUnitSource = withoutModule;
+            }
+        }
         foreach (string unit in units.Where(path => Path.GetFileName(path) == "refii_register.cpp"))
         {
             string original = File.ReadAllText(unit);
@@ -484,7 +495,7 @@ public static class AndroidPhoneCompiler
         if (nativeLoad)
             File.WriteAllText(Path.Combine(attempt, "module-load-proof.json"), Refii.Core.Engine_Json.Serialize(new {
                 phone_executed = true, native_load_verified = true,
-                entry_symbol = "refii_payload_v1_image_config", descriptor_nonnull = true,
+                entry_symbol = PayloadEntry, descriptor_nonnull = true,
                 module_retained_for_engine_lifetime = true,
                 loader = "android_dlopen_rtld_now_global_runtime_first",
                 scope = "Loaded the complete module and called its metadata accessor; no guest boot or gameplay" }));
@@ -512,13 +523,16 @@ public static class AndroidPhoneCompiler
     /// <summary>The native libraries a module links, after its objects.</summary>
     /// <remarks>Lua and the VFS are Fable 2's instance; Fable 3's module links the shared natives alone, as on desktop.</remarks>
     private static string[] LinkLibraries(Request request) => request.IsFable3
-        ? new[] { "-lrefii_core", "-lrefii_runtime", "-lrefiii_vfs", "-lrexruntime" }
-        : new[] { "-lrefii_core", "-lrefii_runtime", "-lrefii_lua", "-lrefii_vfs", "-lrexruntime" };
+        ? OwnThenSdk("-lrefii_runtime", "-lrefiii_vfs")
+        : OwnThenSdk("-lrefii_runtime", "-lrefii_lua", "-lrefii_vfs");
+
+    private static string[] OwnThenSdk(params string[] own) =>
+        own.Concat(Refii.Recompile.PayloadLibraries.Sdk.Select(name => "-l" + name)).ToArray();
 
     /// <summary>Bump when this file changes what a build makes in a way the flags and sources do not show.</summary>
     /// <remarks>The rewrites of generated files are covered at unit level by hashing their results, but
     /// <see cref="StillCurrent"/> decides without generating anything.</remarks>
-    internal const int RecipeRevision = 2;
+    internal const int RecipeRevision = 3;
 
     /// <summary>Native files in a bundle that are tools, not libraries a module can bind.</summary>
     private static readonly string[] BuildTools = { "librefii_clang.so", "librefii_lld.so", "librefii_codegen.so", "librefii_phone_bridge.so" };
@@ -558,7 +572,6 @@ public static class AndroidPhoneCompiler
             text.Append(tool).Append(' ').Append(bundle.NativeFiles.GetValueOrDefault(tool, "")).Append('\n');
         foreach (string option in LinkOptions(roots).Concat(LinkLibraries(roots))) text.Append(option).Append('\n');
         foreach (string hook in roots.IsFable3 ? bundle.Fable3Hooks : bundle.Hooks) text.Append(hook).Append('\n');
-        text.Append(ProcessWideGuestLock).Append(ThreadLocalGuestLock);
         return Refii.Recompile.CompileCache.HashText(text.ToString());
     }
 
@@ -598,7 +611,7 @@ public static class AndroidPhoneCompiler
     /// file the compiler read, nothing new an include could find first, and every native symbol the module
     /// binds still exported. Any doubt is false, and the launcher offers a build as before.</returns>
     /// <remarks>A bundle's identity changes far more often than this: bundle.json lists every native
-    /// library's hash, sdk-generated/include/rex/version.h names the SDK's version, and the bundle
+    /// library's hash, sdk/include/rex/version.h names the SDK's version, and the bundle
     /// carries thousands of headers no unit reads. None of the 23 bundles compared had a tool change.</remarks>
     public static bool StillCurrent(Result built, BundleManifest apk, string nativeDirectory, Refii.Core.Engine_Title? title)
     {
@@ -691,7 +704,7 @@ public static class AndroidPhoneCompiler
         cancellation.ThrowIfCancellationRequested();
         if (native) File.WriteAllText(Path.Combine(attempt, "module-load-proof.json"), Refii.Core.Engine_Json.Serialize(new {
             phone_executed = true, native_load_verified = true, descriptor_nonnull = true,
-            entry_symbol = "refii_payload_v1_image_config", module_retained_for_engine_lifetime = true,
+            entry_symbol = PayloadEntry, module_retained_for_engine_lifetime = true,
             loader = "android_dlopen_rtld_now_global_runtime_first",
             scope = "Loaded a copy of the previously phone-compiled module and called its metadata accessor; no guest boot or gameplay" }));
         var result = new Result(attempt, module, expectedHash, version) { Bundle = RecordedBundle(request.BundleDirectory) };
@@ -765,10 +778,11 @@ public static class AndroidPhoneCompiler
             "-resource-dir=" + Below(request.BundleDirectory, "resource"),
             "--ld-path=" + Below(request.NativeDirectory, "librefii_lld.so"),
             "-fintegrated-cc1", "-std=gnu++23", "-O2", "-fPIC", "-DNDEBUG", "-DANDROID",
-            "-DREX_PLATFORM_ANDROID=1", "-DREX_HAS_VULKAN=1", "-DSPDLOG_COMPILED_LIB", "-DSPDLOG_FMT_EXTERNAL",
             "-DREFII_PAYLOAD_LOG_BRIDGE=1", "-fno-strict-aliasing", "-fno-char8_t",
-            "-include", Below(request.BundleDirectory, "src/payload/src/libcxx_chrono_shim.h"),
+            // A guest thread is stopped by an exception thrown through recompiled code.
+            "-fasynchronous-unwind-tables",
             "-include", Below(request.BundleDirectory, "tools/android/payload_abi_guard.h"), "-I" + generated };
+        flags.AddRange(bundle.Definitions.Select(definition => "-D" + definition));
         flags.AddRange(GuestFloatingPoint);
         foreach (string macro in new[] { "TRACY_ENABLE", "TRACY_MANUAL_LIFETIME", "TRACY_DELAYED_INIT",
                      "TRACY_ON_DEMAND", "TRACY_FIBERS", "TRACY_IMPORTS", "REXGLUE_ENABLE_PROFILING" })
@@ -841,22 +855,6 @@ public static class AndroidPhoneCompiler
             }
         }
     }
-
-    /// <summary>The interrupt-lock block generators before the thread-local depth emitted into refii_pch.h.</summary>
-    internal const string ProcessWideGuestLock = Refii.Recompile.CodegenTransforms.ProcessWideGuestLock;
-
-    /// <summary>The same block as the SDK shadow's pch_h.inja now emits it.</summary>
-    internal const string ThreadLocalGuestLock = Refii.Recompile.CodegenTransforms.ThreadLocalGuestLock;
-
-    /// <summary>Gives an older generator's header the thread-local interrupt-lock depth.</summary>
-    /// <param name="header">Fresh generator output for refii_pch.h.</param>
-    /// <returns>The header with the process-wide block replaced, or unchanged when it is absent.</returns>
-    /// <remarks>The phone's generator predates the template change. Its mfmsr took the global
-    /// critical region (two runtime calls and a recursive mutex) for every guest interlocked
-    /// operation, about 5% of guest CPU at the 30 fps cap. A header without the exact old block
-    /// (a newer generator, or one already rewritten) keeps the generator's own correct code.</remarks>
-    public static string ThreadLocalLockDepth(string header) =>
-        Refii.Recompile.CodegenTransforms.ThreadLocalLockDepth(header);
 
     /// <summary>Runs one tool with bounded lifetime, real exit status and cancellation cleanup.</summary>
     /// <param name="command">APK-native executable and private working/log paths.</param>

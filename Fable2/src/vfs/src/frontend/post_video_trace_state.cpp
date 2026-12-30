@@ -171,7 +171,7 @@ std::string FormatRefiiPostVideoStageTimingForLog() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(now - timestamp)
         .count();
   };
-  return fmt::format(
+  return std::format(
       "last={} lr=0x{:08X} result=0x{:08X} elapsed_ms={} age_ms={} "
       "frame_slowest={} frame_slowest_lr=0x{:08X} "
       "frame_slowest_result=0x{:08X} frame_slowest_elapsed_ms={} "
@@ -208,7 +208,7 @@ std::string FormatRefiiStartupVideoSlotTrace(
     return std::chrono::duration_cast<std::chrono::milliseconds>(now - timestamp)
         .count();
   };
-  return fmt::format("{} object=0x{:08X} source=0x{:08X} wrapped=0x{:08X} "
+  return std::format("{} object=0x{:08X} source=0x{:08X} wrapped=0x{:08X} "
                      "size={} read={}/{} queued={} complete={} cursor={} "
                      "ages_ms=read:{} first_cursor:{} cursor:{}",
                      slot.provider,

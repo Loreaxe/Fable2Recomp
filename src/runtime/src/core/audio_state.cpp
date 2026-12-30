@@ -16,7 +16,7 @@
 #include "core/traced_mutex.h"
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 namespace refii::vfs {
 

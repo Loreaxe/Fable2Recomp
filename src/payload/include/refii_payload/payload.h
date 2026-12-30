@@ -7,7 +7,7 @@
 // Two kinds of symbol cross the boundary:
 //
 //   * the image descriptor, reached through the one exported entry point below. The
-//     generated `PPCImageConfig` is a DATA symbol, and an imported data symbol needs
+//     generated `kPPCImageConfig` is a DATA symbol, and an imported data symbol needs
 //     __declspec(dllimport) on Windows to address correctly; an accessor function does
 //     not, so the accessor is the ABI on both platforms.
 //
@@ -18,17 +18,17 @@
 
 #pragma once
 
-#include <rex/image_info.h>
 #include <rex/ppc/context.h>
+#include <rex/ppc/image.h>
 
 #include <string>
 
 // Versioned by NAME. A payload built by an older installer exports an older entry point
 // and fails to resolve, rather than binding to a descriptor whose layout has moved.
-#define REFII_PAYLOAD_ENTRY_SYMBOL "refii_payload_v1_image_config"
+#define REFII_PAYLOAD_ENTRY_SYMBOL "refii_payload_v2_image_config"
 
 extern "C" {
-using RefiiPayloadImageConfigFn = const rex::PPCImageInfo* (*)();
+using RefiiPayloadImageConfigFn = const rex::ppc::PPCImage* (*)();
 }
 
 namespace refii::payload {
@@ -50,9 +50,9 @@ const std::string& LoadError() noexcept;
 const std::string& ModulePath() noexcept;
 
 /// Image descriptor from the payload. Load() must have succeeded.
-const rex::PPCImageInfo& ImageConfig();
+const rex::ppc::PPCImage& ImageConfig();
 
-/// The payload's guest address -> host function table, NULL-terminated as the generator
+/// The payload's guest address -> host function table, ended by an entry with address 0 as the generator
 /// emits it. Load() must have succeeded.
 const PPCFuncMapping* FuncMappings();
 

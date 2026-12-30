@@ -22,7 +22,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/precise_sleep.h"
 #include "../../vfs/include/fable3_guest_build.h"
@@ -38,7 +39,7 @@ const refii::guest::Addr kRefreshHz{0x8334FB78u};
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 

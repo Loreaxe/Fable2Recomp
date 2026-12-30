@@ -69,7 +69,8 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/coop_picker_rule.h"
 #include "core/guest_build.h"
@@ -149,7 +150,7 @@ std::string LhText(uint8_t* base, uint32_t at) {
   if (!Plausible(text) || length == 0u || length > 64u) {
     return {};
   }
-  return std::string(reinterpret_cast<const char*>(base + text), length);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, text)), length);
 }
 
 /// The SaveWritten event for a write that returned, `ok` the writer's own result

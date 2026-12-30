@@ -57,25 +57,13 @@ public sealed class RecompileEngineUnitTests
         });
     }
 
-    /// <summary>Verifies <see cref="CodegenTransforms.ThreadLocalLockDepth"/> upgrades the legacy lock block once and is idempotent.</summary>
-    [TestCase]
-    public void ThreadLocalLockDepthUpgradesOnceAndIsIdempotent()
-    {
-        string legacyHeader = "#pragma once\n" + CodegenTransforms.ProcessWideGuestLock.ReplaceLineEndings("\n") + "// footer\n";
-        string upgraded = CodegenTransforms.ThreadLocalLockDepth(legacyHeader);
-
-        AssertThat(upgraded.Contains("ppc_global_lock_depth_()", StringComparison.Ordinal)).IsTrue();
-        AssertThat(upgraded.Contains("ppc_global_lock_count_()", StringComparison.Ordinal)).IsFalse();
-        AssertThat(CodegenTransforms.ThreadLocalLockDepth(upgraded)).IsEqual(upgraded);
-    }
-
     /// <summary>Verifies <see cref="CodegenTransforms.BoundRegistration"/> chunks >512 SetFunction calls while preserving call order.</summary>
     [TestCase]
     public void BoundRegistrationSplitsLargeFunctionAndPreservesSmallFunction()
     {
         string small =
             "#include \"refii_init.h\"\n" +
-            "void refii_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n" +
+            "void refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
             "  registrar->SetFunction(0x82000000, sub_82000000);\n" +
             "}\n";
         AssertThat(CodegenTransforms.BoundRegistration(small)).IsEqual(small);
@@ -84,7 +72,7 @@ public sealed class RecompileEngineUnitTests
             .Select(i => $"  registrar->SetFunction(0x{0x82000000u + (uint)(i * 4):X8}, sub_{0x82000000u + (uint)(i * 4):X8});");
         string large =
             "#include \"refii_init.h\"\n" +
-            "void refii_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n" +
+            "void refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
             string.Join("\n", lines) + "\n}\n";
 
         string chunked = CodegenTransforms.BoundRegistration(large);
@@ -110,11 +98,11 @@ public sealed class RecompileEngineUnitTests
             string fnName = prefix + "_RegisterFunctions";
             string legacyRegister =
                 $"#include \"{prefix}_funcs.h\"\n" +
-                $"void {fnName}(rex::runtime::IModuleRegistrar* registrar) {{\n" +
+                $"void {fnName}(rex::kernel::IFunctionRegistrar* registrar) {{\n" +
                 string.Join("\n", setCalls) + "\n}\n";
             string matchingInit =
                 $"#include \"{prefix}_pch.h\"\n" +
-                "PPCFuncMapping PPCFuncMappings[] = {\n" +
+                "const PPCFuncMapping kPPCFuncMappings[] = {\n" +
                 string.Join("\n", mappingRows) + "\n" +
                 "    { 0, nullptr }\n" +
                 "};\n";
@@ -122,13 +110,13 @@ public sealed class RecompileEngineUnitTests
             string upgraded = CodegenTransforms.OptimizeRegistration(legacyRegister, matchingInit, fnName);
             AssertThat(upgraded.Contains($"#include \"{prefix}_pch.h\"", StringComparison.Ordinal)).IsTrue();
             AssertThat(upgraded.Contains($"{prefix}_funcs.h", StringComparison.Ordinal)).IsFalse();
-            AssertThat(upgraded.Contains("for (const PPCFuncMapping* m = PPCFuncMappings;", StringComparison.Ordinal)).IsTrue();
+            AssertThat(upgraded.Contains("for (const PPCFuncMapping* m = kPPCFuncMappings;", StringComparison.Ordinal)).IsTrue();
 
             // Already table-driven output passes through both OptimizeRegistration and BoundRegistration unchanged.
             AssertThat(CodegenTransforms.OptimizeRegistration(upgraded, null, fnName)).IsEqual(upgraded);
             AssertThat(CodegenTransforms.BoundRegistration(upgraded, fnName)).IsEqual(upgraded);
 
-            // Missing or mismatched PPCFuncMappings falls back to 512-call BoundRegistration chunks.
+            // Missing or mismatched kPPCFuncMappings falls back to 512-call BoundRegistration chunks.
             string fallbackNull = CodegenTransforms.OptimizeRegistration(legacyRegister, null, fnName);
             AssertThat(fallbackNull.Contains($"{fnName}_PhonePart_0(registrar);", StringComparison.Ordinal)).IsTrue();
 
@@ -137,10 +125,20 @@ public sealed class RecompileEngineUnitTests
             AssertThat(fallbackMismatch.Contains($"{fnName}_PhonePart_0(registrar);", StringComparison.Ordinal)).IsTrue();
         }
 
+        // A register file that also defines a function of its own keeps it: the compact form would lose it.
+        string withImport =
+            "#include \"refii_init.h\"\nDEFINE_REX_FUNC(sub_82000000) {\n  forward(ctx, base);\n}\n" +
+            "void refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
+            string.Join("\n", setCalls) + "\n}\n";
+        string oneToOne = "const PPCFuncMapping kPPCFuncMappings[] = {\n" + string.Join("\n", mappingRows) + "\n    { 0, nullptr }\n};\n";
+        string kept = CodegenTransforms.OptimizeRegistration(withImport, oneToOne);
+        AssertThat(kept.Contains("DEFINE_REX_FUNC(sub_82000000)", StringComparison.Ordinal)).IsTrue();
+        AssertThat(kept.Contains("refii_RegisterFunctions_PhonePart_0(registrar);", StringComparison.Ordinal)).IsTrue();
+
         // Unknown / unsafe statements inside registration body still throw InvalidDataException (fail-closed).
         string malformed =
             "#include \"refii_init.h\"\n" +
-            "void refii_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n" +
+            "void refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
             "  system(\"bad\");\n" +
             "}\n";
         bool threw = false;
@@ -154,6 +152,41 @@ public sealed class RecompileEngineUnitTests
         }
 
         AssertThat(threw).IsTrue();
+    }
+
+    /// <summary>Verifies <see cref="CodegenTransforms.WithoutModuleObject"/> takes the SDK's C++ module object out of the init unit and nothing else.</summary>
+    [TestCase]
+    public void TheInitUnitLosesItsModuleObjectOnly()
+    {
+        const string Accessor =
+            "rex::kernel::RecompiledModule& GetRecompiledModule() {\n" +
+            "  static rex::kernel::RecompiledModule module(\"refii\", kPPCImageConfig);\n" +
+            "  return module;\n}\n";
+        const string Before = "#include \"refii_init.h\"\nconst rex::ppc::PPCImage kPPCImageConfig = {\n};\n\n";
+        const string After = "\nconst PPCFuncMapping kPPCFuncMappings[] = {\n\t{ 0, nullptr }\n};\n";
+        foreach (string newline in new[] { "\n", "\r\n" })
+        {
+            string source = (Before + Accessor + After).ReplaceLineEndings(newline);
+            string rest = (Before + After).ReplaceLineEndings(newline);
+            AssertThat(CodegenTransforms.WithoutModuleObject(source)).IsEqual(rest);
+            AssertThat(CodegenTransforms.WithoutModuleObject(rest)).IsEqual(rest);
+        }
+
+        string twice = Before + Accessor + Accessor + After;
+        AssertThat(CodegenTransforms.WithoutModuleObject(twice)).IsEqual(twice);
+    }
+
+    /// <summary>The generator's own template writes the module object as the transform looks for it.</summary>
+    [TestCase]
+    public void TheTemplateWritesTheModuleObjectTheTransformTakesOut()
+    {
+        string template = RepoSourceHelper.ReadRepoFile("rexglue-net/rexglue-sdk/resources/templates/codegen/init_cpp.inja")
+            .Replace("{{ module_accessor }}", "GetRecompiledModule", StringComparison.Ordinal)
+            .Replace("{{ module_name }}", "refii", StringComparison.Ordinal)
+            .Replace("{{ image_name }}", "kPPCImageConfig", StringComparison.Ordinal);
+        string without = CodegenTransforms.WithoutModuleObject(template);
+        AssertThat(template.Contains("static rex::kernel::RecompiledModule module(", StringComparison.Ordinal)).IsTrue();
+        AssertThat(without.Contains("rex::kernel::RecompiledModule", StringComparison.Ordinal)).IsFalse();
     }
 
     /// <summary>Verifies <see cref="CodegenTransforms.ReadGeneratedSources"/> validates source paths and rejects escapes.</summary>
@@ -260,7 +293,7 @@ public sealed class RecompileEngineUnitTests
                 "AABBCC",
                 new[] { ("refii_manifest.toml", new byte[] { 1, 2, 3 }) },
                 "gen-v1",
-                "0.10.0");
+                "0.16.1");
 
             CodegenCache.Record(genDir, digest1, ignored);
 
@@ -276,7 +309,7 @@ public sealed class RecompileEngineUnitTests
                 "AABBCC",
                 new[] { ("refii_manifest.toml", new byte[] { 1, 2, 4 }) },
                 "gen-v1",
-                "0.10.0");
+                "0.16.1");
             AssertThat(CodegenCache.TryReuse(genDir, digest2, ignored)).IsFalse();
 
             // Same-length content tamper inside generated file must miss even within the same clock second.

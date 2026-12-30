@@ -2,20 +2,16 @@ include_guard(GLOBAL)
 
 set(REFII_ANDROID_GENERATED_DIR "" CACHE PATH
     "Private PC-generated sources from the matching SDK; never packaged with the runtime")
-option(REFII_ANDROID_BUILD_SELFTESTS "Build Android runtime semantic tests" OFF)
 option(REFII_ANDROID_PHONE_TOOLS
     "Build the phone compiler's generator and bridge (librefii_codegen.so, librefii_phone_bridge.so)" OFF)
 set(REFII_ANDROID_GAME_TITLE "Fable2" CACHE STRING
     "The title REFII_ANDROID_GENERATED_DIR was generated from: its hooks and link set build the module")
 set_property(CACHE REFII_ANDROID_GAME_TITLE PROPERTY STRINGS Fable2 Fable3)
 
-# The hook and generated callers must agree on this proxy type. A return type is
-# absent from the accessor's mangled name, so a wrong header can link successfully
-# and then call libc++ on a one-byte proxy as though it were a native mutex.
+# What every payload unit is compiled with, here and on the phone (AndroidPhoneCompiler.CompilerFlags).
 function(refii_android_payload_contract target)
     target_include_directories(${target} BEFORE PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/runtime/include"
-        "${REFII_REXGLUE_SHADOW_DIR}/include")
+        "${CMAKE_SOURCE_DIR}/src/runtime/include")
     target_compile_definitions(${target} PRIVATE REFII_PAYLOAD_LOG_BRIDGE=1)
     target_compile_options(${target} PRIVATE
         "SHELL:-include \"${CMAKE_SOURCE_DIR}/tools/android/payload_abi_guard.h\"")
@@ -103,7 +99,7 @@ if(REFII_ANDROID_GENERATED_DIR)
         "$<FILTER:$<TARGET_OBJECTS:${_refii_android_hooks}>,INCLUDE,\\.o$>"
         "$<FILTER:$<TARGET_OBJECTS:refii_payload_core>,INCLUDE,\\.o$>")
     target_link_libraries(refii_android_game_module PRIVATE
-        refii_core ${_refii_android_module_libraries})
+        refii_runtime ${_refii_android_module_libraries})
     # Guest-to-guest calls bind inside the module instead of through ~35k PLT stubs; matches
     # AndroidPhoneCompiler.ModuleLocalCalls.
     target_link_options(refii_android_game_module PRIVATE -Wl,--no-undefined -Wl,-Bsymbolic-functions)
@@ -114,55 +110,18 @@ if(REFII_ANDROID_GENERATED_DIR)
         CONTENT "$<JOIN:$<FILTER:$<TARGET_OBJECTS:refii_android_generated_objects>,INCLUDE,\\.o$>,\n>\n$<JOIN:$<FILTER:$<TARGET_OBJECTS:${_refii_android_hooks}>,INCLUDE,\\.o$>,\n>\n$<JOIN:$<FILTER:$<TARGET_OBJECTS:refii_payload_core>,INCLUDE,\\.o$>,\n>\n")
 endif()
 
-if(REFII_ANDROID_BUILD_SELFTESTS)
-    # A standalone process deliberately has no SDLActivity/JNI lifecycle setup.
-    # It catches an embedded dummy SDL_PollEvent spin without any game data.
-    add_executable(refii_android_sdl_probe
-        "${CMAKE_SOURCE_DIR}/tools/android/tests/sdl_embedded_probe.c")
-    target_link_libraries(refii_android_sdl_probe PRIVATE SDL3::SDL3)
-    target_link_options(refii_android_sdl_probe PRIVATE -Wl,--no-undefined)
-    set_target_properties(refii_android_sdl_probe PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
-
-    add_library(refii_android_platform_selftest SHARED
-        "${CMAKE_SOURCE_DIR}/tools/android/tests/platform_selftest.cpp")
-    target_include_directories(refii_android_platform_selftest BEFORE PRIVATE
-        "${REFII_REXGLUE_SHADOW_DIR}/include")
-    target_link_libraries(refii_android_platform_selftest PRIVATE rex::runtime)
-    target_link_options(refii_android_platform_selftest PRIVATE -Wl,--no-undefined)
-
-    enable_language(ASM)
-    add_library(refii_android_fiber_selftest SHARED
-        "${CMAKE_SOURCE_DIR}/tools/android/tests/fiber_selftest.cpp"
-        "${CMAKE_SOURCE_DIR}/tools/android/tests/register_test_arm64.S")
-    target_include_directories(refii_android_fiber_selftest BEFORE PRIVATE
-        "${REFII_REXGLUE_SHADOW_DIR}/include")
-    target_link_libraries(refii_android_fiber_selftest PRIVATE rex::runtime)
-    target_compile_options(refii_android_fiber_selftest PRIVATE
-        "$<$<COMPILE_LANGUAGE:CXX>:-O2;-fno-omit-frame-pointer;-ffp-model=strict>")
-    target_link_options(refii_android_fiber_selftest PRIVATE -Wl,--no-undefined)
-endif()
-
-# THE PHONE COMPILER'S OWN TOOLS. The generator is the SDK's command line around a main that sets up
-# the Android platform layer (a child of the app inherits none of it). Both are named like libraries
-# so the APK installs them into its native folder, where the app may run them; the generator is a
-# PIE executable all the same (tools/android/NATIVE.md).
+# THE PHONE COMPILER'S OWN TOOLS. The generator is src/recompiler, the library the desktop launcher
+# loads, with a main of its own: one command, no setup (0.16 needs none for a child of the app). Both
+# are named like libraries so the APK installs them into its native folder, where the app may run
+# them; the generator is a PIE executable all the same (tools/android/NATIVE.md).
 if(REFII_ANDROID_PHONE_TOOLS)
-    set(_refii_cli "${REFII_REXGLUE_SHADOW_BUILD_DIR}/src/rexglue")
     add_executable(refii_phone_codegen
         "${CMAKE_SOURCE_DIR}/tools/android/phone-tools/codegen_main.cpp"
-        "${_refii_cli}/main.cpp"
-        "${_refii_cli}/ui/ui.cpp"
-        "${_refii_cli}/ui/progress.cpp"
-        "${_refii_cli}/commands/codegen_command.cpp"
-        "${_refii_cli}/commands/init_command.cpp"
-        "${_refii_cli}/commands/test_recompiler.cpp"
-        "${_refii_cli}/commands/project_scan.cpp")
-    set_source_files_properties("${_refii_cli}/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=rexglue_cli_main")
+        "${CMAKE_SOURCE_DIR}/src/recompiler/src/recompiler.cpp")
     target_include_directories(refii_phone_codegen PRIVATE
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}/src"
-        "${REFII_REXGLUE_SHADOW_BUILD_DIR}/thirdparty/cli11/include")
-    target_link_libraries(refii_phone_codegen PRIVATE rexcodegen log)
+        "${CMAKE_SOURCE_DIR}/src/recompiler/include"
+        "${REFII_REXGLUE_SDK_SOURCE_DIR}/src")
+    target_link_libraries(refii_phone_codegen PRIVATE rex::codegen)
     target_link_options(refii_phone_codegen PRIVATE -Wl,--no-undefined -Wl,-z,now
         -Wl,-soname,librefii_codegen.so -Wl,-z,max-page-size=16384)
     set_target_properties(refii_phone_codegen PROPERTIES OUTPUT_NAME librefii_codegen.so SUFFIX ""

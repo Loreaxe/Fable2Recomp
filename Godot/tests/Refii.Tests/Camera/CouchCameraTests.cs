@@ -298,7 +298,7 @@ public class CouchCameraTests
 		{
 			"if (!refii::fable3::coopcam::SplitInEffect(base) || refii_bridge_camera_stated_block(2, block) == 0) {\n    __imp__rex_ParticleThread_Frame(ctx, base);",
 			"lookup.r3.u32 = ctx.r5.u32;",
-			"std::memcpy(base + view, base + first, kViewBytes);",
+			"std::memcpy(refii::GuestAt(base, view), refii::GuestAt(base, first), kViewBytes);",
 			"CallAt(set, base, kViewSetCamera)",
 			"t_second_view = view;\n  __imp__rex_ParticleThread_Frame(work, base);\n  t_second_view = 0u;",
 		};

@@ -17,7 +17,7 @@ public static class RuntimeConfig
         }
 
         string section = string.Empty;
-        foreach (string rawLine in File.ReadLines(configPath))
+        foreach (string rawLine in RexNetSpelling.Merge(File.ReadAllText(configPath)).Split('\n'))
         {
             string line = StripTomlComment(rawLine).Trim();
             if (line.Length == 0)
@@ -180,7 +180,7 @@ public static class RuntimeConfig
             }
 
             string before = File.ReadAllText(configPath);
-            string after = EditText(before, changing, removing, title);
+            string after = EditText(RexNetSpelling.Merge(before), changing, removing, title);
             if (after != before)
             {
                 File.WriteAllText(configPath, after, new UTF8Encoding(false));

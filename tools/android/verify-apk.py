@@ -129,25 +129,22 @@ def native_inputs(manifest_path: Path) -> tuple[dict, dict[str, Path]]:
         if actual["soname"] != name or sorted(actual["needed"]) != sorted(row["needed"]):
             raise ValueError(f"Native manifest differs from actual ELF: {path}")
         paths[name] = path.resolve()
-    for required in ("librefii_hostbridge.so", "librexruntime.so", "libSDL3.so", "libc++_shared.so"):
+    for required in ("librefii_hostbridge.so", "librefii_runtime.so", "librexbase.so", "librexppc.so",
+                     "librexkernel.so", "librexxam.so", "libc++_shared.so"):
         if required not in paths:
             raise ValueError(f"Required production library absent from manifest: {required}")
     return manifest, paths
 
 
 def header_identity(value: dict) -> dict[str, str]:
-    """Normalize separators and the external raw SDK root without losing identity.
-
-    The builder can read the same pinned SDK from a different absolute checkout.
-    Shadow overlay paths remain distinct from raw SDK headers.
+    """Normalize separators. build-native.py names the SDK's headers sdk/include/..., wherever the
+    package it read them from was.
     """
     if not isinstance(value, dict) or not value:
         raise ValueError("Nonempty recorded header identities are required")
     result = {}
     for name, digest in value.items():
         normalized = name.replace("\\", "/")
-        if "/rexglue-sdk/include/" in normalized and "/shadow/" not in normalized:
-            normalized = "sdk/include/" + normalized.split("/rexglue-sdk/include/", 1)[1]
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
             raise ValueError("Invalid header SHA256: " + name)
         digest = digest.lower()
@@ -180,11 +177,9 @@ def module_identity(native: dict, module: Path | None, private_manifest: Path | 
     for name, digest in expected.items():
         if actual.get(name) != digest:
             raise ValueError("Private module missing/mismatched runtime header identity: " + name)
-    if "payload_mutex_type" in private and private["payload_mutex_type"] != native.get("payload_mutex_type"):
-        raise ValueError("Private module recorded mutex bridge differs from native manifest")
     object_audit = private.get("object_audit")
-    if object_audit is not None and (object_audit.get("no_raw_recursive_mutex_imports") is not True or
-            object_audit.get("shared_critical_region_bridge_imported") is not True):
+    if object_audit is not None and (object_audit.get("no_sdk_logger_imports") is not True or
+            object_audit.get("guest_clock_bridge_imported") is not True):
         raise ValueError("Private module recorded object ABI audit did not pass")
     return dict(checked=True, manifest_sha256=sha256(private_manifest), module_sha256=private["sha256"],
         abi=private["abi"], api=api, matching_runtime_headers=len(expected),

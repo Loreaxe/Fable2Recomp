@@ -105,6 +105,7 @@ target_include_directories(refii_lua
 )
 target_link_libraries(refii_lua
     PUBLIC
+        refii_runtime
         rex::runtime
 )
 set_target_properties(refii_lua PROPERTIES

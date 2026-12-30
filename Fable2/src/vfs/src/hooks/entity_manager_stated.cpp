@@ -13,7 +13,7 @@
 //   gone      destructor body `sub_823634B8` (disc `sub_8235EB58`), only from the deleting destructor in
 //             the vtable's slot 0: `mr r31,r3` 0x823634C4 / 0x8235EB64 — RefiiEntityManagerGone, r3
 // The state is refii_vfs's (src/core/guest_tick_pump_state.cpp), so the host step finisher reads it too.
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge_fable2.h"
 

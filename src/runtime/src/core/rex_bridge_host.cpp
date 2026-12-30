@@ -7,10 +7,7 @@
 #include "core/rex_payload_bridge.h"
 #include "core/payload_bridge.h"
 
-// For the cvar bridge below: TakeString turns the caller-buffer getter back into a
-// std::string on THIS side's heap, which is where rex::cvar's getter has to return one.
 #include "core/guest_step_sampler.h"
-#include "core/payload_bridge_string.h"
 #include "core/traced_mutex.h"
 
 #include <algorithm>
@@ -23,20 +20,16 @@
 #include <string_view>
 #include <utility>
 
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/thread.h>
+#include "core/rex_log.h"
+#include "core/title_access.h"
 
-#include <rex/chrono/clock.h>
-#include <rex/perf/counter.h>
+#include <rex/chrono.h>
+#include <rex/kernel/object/kernel_thread.h>
+#include <rex/kernel/title_paths.h>
+#include <rex/platform/dynlib.h>
 #include <rex/ppc/context.h>
-#include <rex/runtime.h>
-#include <rex/system/kernel_state.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/system/xthread.h>
-#include <rex/kernel/xboxkrnl/video.h>
-#include <rex/kernel/xboxkrnl/threading.h>
+#include <rex/ppc/mmio.h>
+#include <rex/ppc/recompiled_code.h>
 
 namespace {
 
@@ -174,7 +167,7 @@ bool WatchdogDue(uint64_t effective_real, uint64_t raw_real, uint64_t seen_grant
 }
 
 uint64_t HfStepTicks() {
-  const uint64_t frequency = ::rex::chrono::Clock::guest_tick_frequency();
+  const uint64_t frequency = ::rex::Clock::GetGuestTickFrequency();
   return frequency / kGuestHfStepsPerSecond;
 }
 
@@ -259,7 +252,7 @@ void ReleaseQueuedStepLocked(uint64_t effective_real, uint64_t step,
 
 extern "C" void refii_bridge_rex_set_time_base_mode(int mode) {
   if (mode == -2) {
-    const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+    const uint64_t real = ::rex::Clock::QueryGuestTickCount();
     std::lock_guard lock(g_time_mutex);
     g_host_read_start_real.store(EffectiveReal(real), std::memory_order_relaxed);
     g_host_read_active.store(true, std::memory_order_relaxed);
@@ -267,7 +260,7 @@ extern "C" void refii_bridge_rex_set_time_base_mode(int mode) {
   }
 
   if (mode == -3) {
-    const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+    const uint64_t real = ::rex::Clock::QueryGuestTickCount();
     const uint64_t step = HfStepTicks();
     std::lock_guard lock(g_time_mutex);
     g_host_read_active.store(false, std::memory_order_relaxed);
@@ -335,7 +328,7 @@ extern "C" void refii_bridge_rex_time_base_stats(uint64_t* out_capped, uint64_t*
   if (out_watchdog != nullptr) {
     // Bits [31:0]: watchdog lapses; bits [62:32]: unconsumed HF step depth (`pending + in_flight`);
     // bit [63]: whether an HF step is currently in flight on the guest thread.
-    const uint64_t effective_real = EffectiveReal(::rex::chrono::Clock::QueryGuestTickCount());
+    const uint64_t effective_real = EffectiveReal(::rex::Clock::QueryGuestTickCount());
     const uint64_t step = HfStepTicks();
     const uint64_t in_flight = (step != 0u && StepInFlightAt(effective_real, step)) ? 1u : 0u;
     const uint64_t unconsumed =
@@ -357,7 +350,7 @@ extern "C" void refii_bridge_rex_advance_time_base(uint32_t steps) {
     return;
   }
 
-  const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t real = ::rex::Clock::QueryGuestTickCount();
 
   std::lock_guard lock(g_time_mutex);
   g_host_read_active.store(false, std::memory_order_relaxed);
@@ -393,7 +386,7 @@ extern "C" void refii_bridge_rex_advance_time_base(uint32_t steps) {
 }
 
 extern "C" void refii_bridge_rex_note_guest_step(void) {
-  const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t real = ::rex::Clock::QueryGuestTickCount();
   const uint64_t effective_real = EffectiveReal(real);
   g_last_hf_step_real.store(effective_real, std::memory_order_relaxed);
 
@@ -411,7 +404,7 @@ extern "C" void refii_bridge_rex_note_guest_step(void) {
 
   std::lock_guard lock(g_time_mutex);
   g_step_in_flight.store(false, std::memory_order_relaxed);
-  ReleaseQueuedStepLocked(EffectiveReal(::rex::chrono::Clock::QueryGuestTickCount()), step);
+  ReleaseQueuedStepLocked(EffectiveReal(::rex::Clock::QueryGuestTickCount()), step);
 }
 
 extern "C" void refii_bridge_rex_set_time_base_frozen(int frozen) {
@@ -420,7 +413,7 @@ extern "C" void refii_bridge_rex_set_time_base_frozen(int frozen) {
     return;
   }
 
-  const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t real = ::rex::Clock::QueryGuestTickCount();
   std::lock_guard lock(g_time_mutex);
   if (g_time_base_frozen.exchange(want, std::memory_order_relaxed) == want) {
     return;
@@ -448,7 +441,7 @@ extern "C" void refii_bridge_rex_set_time_base_frozen(int frozen) {
 
 extern "C" void refii_bridge_rex_time_base_real_slice(int on) {
   if (on != 0) {
-    t_real_slice_base = ::rex::chrono::Clock::QueryGuestTickCount();
+    t_real_slice_base = ::rex::Clock::QueryGuestTickCount();
     t_real_slice = true;
   } else {
     t_real_slice = false;
@@ -456,7 +449,7 @@ extern "C" void refii_bridge_rex_time_base_real_slice(int on) {
 }
 
 extern "C" uint64_t refii_bridge_rex_query_guest_tick_count(void) {
-  const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t real = ::rex::Clock::QueryGuestTickCount();
   const int mode = g_time_base_mode.load(std::memory_order_relaxed);
   if (mode == static_cast<int>(TimeBaseMode::Off)) {
     return real;
@@ -539,7 +532,7 @@ extern "C" uint64_t refii_bridge_rex_query_guest_tick_count(void) {
     g_locked_reads.fetch_add(1u, std::memory_order_relaxed);
   }
   std::lock_guard lock(g_time_mutex);
-  const uint64_t lock_raw = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t lock_raw = ::rex::Clock::QueryGuestTickCount();
   const uint64_t effective_real = EffectiveReal(lock_raw);
   uint64_t ticks = g_virtual_ticks.load(std::memory_order_relaxed);
   if (ticks == 0u) {
@@ -586,66 +579,64 @@ extern "C" uint64_t refii_bridge_rex_query_guest_tick_count(void) {
 }
 
 extern "C" void* refii_bridge_rex_resolve_indirect_function(uint32_t guest_address) {
-  return reinterpret_cast<void*>(::rex::runtime::ResolveIndirectFunction(guest_address));
+  return reinterpret_cast<void*>(::rex::ppc::ResolveFunction(guest_address));
+}
+
+extern "C" void refii_bridge_rex_ppc_trap(void* context, uint8_t* base, uint16_t trap_type) {
+  ::rex::ppc::Trap(*static_cast<PPCContext*>(context), base, trap_type);
+}
+
+extern "C" void* refii_bridge_rex_ppc_jump_buffer(uint32_t guest_address) {
+  return &::rex::ppc::GetJumpBuffer(guest_address);
+}
+
+extern "C" void refii_bridge_rex_ppc_unimplemented(const char* opcode) {
+  ::rex::ppc::UnimplementedInstruction(opcode);
+}
+
+extern "C" uint32_t refii_bridge_rex_mmio_load32(uint32_t address) {
+  return ::rex::ppc::MMIOLoad32(address);
+}
+
+extern "C" void refii_bridge_rex_mmio_store32(uint32_t address, uint32_t value) {
+  ::rex::ppc::MMIOStore32(address, value);
+}
+
+extern "C" void refii_bridge_rex_mmio_narrow_store(uint32_t address, uint32_t size) {
+  ::rex::ppc::MMIONarrowStore(address, size);
+}
+
+extern "C" const uint8_t* refii_bridge_rex_find_image_section(const void* image, const char* name,
+                                                              size_t* size) {
+#if defined(_WIN32)
+  const auto section = ::rex::platform::FindImageSection(image, name);
+  *size = section.size();
+  return section.data();
+#else
+  // Elsewhere the linker names the section's ends, and the payload reads them itself.
+  static_cast<void>(image);
+  static_cast<void>(name);
+  *size = 0;
+  return nullptr;
+#endif
 }
 
 extern "C" int32_t refii_bridge_rex_has_function(uint32_t guest_address) {
-  ::rex::Runtime* runtime = ::rex::Runtime::instance();
-  auto* dispatcher = runtime != nullptr ? runtime->function_dispatcher() : nullptr;
-  return dispatcher != nullptr && dispatcher->GetFunction(guest_address) != nullptr ? 1 : 0;
+  const ::rex::kernel::TitleRuntime* title = ::refii::LoadedTitle();
+  return title != nullptr && title->FindFunction(guest_address).has_value() ? 1 : 0;
 }
 
-extern "C" uint32_t refii_bridge_rex_allocate_thunk(void* host_function, uint32_t caller_address) {
-  ::rex::Runtime* runtime = ::rex::Runtime::instance();
-  if (runtime == nullptr || host_function == nullptr) {
+extern "C" uint32_t refii_bridge_rex_allocate_thunk(void* host_function) {
+  ::rex::kernel::TitleRuntime* title = ::refii::LoadedTitle();
+  if (title == nullptr || host_function == nullptr) {
     return 0;
   }
-  auto* dispatcher = runtime->function_dispatcher();
-  if (dispatcher == nullptr) {
+  const auto address = title->AllocateThunk(reinterpret_cast<PPCFunc*>(host_function));
+  if (!address) {
+    REXLOG_WARN("no guest address for a host function, {}", address.error().message);
     return 0;
   }
-  return dispatcher->AllocateThunk(reinterpret_cast<PPCFunc*>(host_function), caller_address);
-}
-
-extern "C" void refii_bridge_rex_increment_counter(uint32_t counter_id, int64_t delta) {
-  ::rex::perf::IncrementCounter(static_cast<::rex::perf::CounterId>(counter_id), delta);
-}
-
-extern "C" uint32_t refii_bridge_rex_system_heap_alloc(void* memory, uint32_t size,
-                                                       uint32_t alignment, uint32_t flags) {
-  return static_cast<::rex::memory::Memory*>(memory)->SystemHeapAlloc(size, alignment, flags);
-}
-
-extern "C" void refii_bridge_rex_system_heap_free(void* memory, uint32_t address,
-                                                  uint32_t* out_region_size) {
-  static_cast<::rex::memory::Memory*>(memory)->SystemHeapFree(address, out_region_size);
-}
-
-extern "C" const void* refii_bridge_rex_lookup_heap(const void* memory, uint32_t address) {
-  return static_cast<const ::rex::memory::Memory*>(memory)->LookupHeap(address);
-}
-
-extern "C" int32_t refii_bridge_rex_query_region_info(void* heap, uint32_t base_address,
-                                                      void* out_info) {
-  return static_cast<::rex::memory::BaseHeap*>(heap)->QueryRegionInfo(
-             base_address, static_cast<::rex::memory::HeapAllocationInfo*>(out_info))
-             ? 1
-             : 0;
-}
-
-extern "C" void* refii_bridge_rex_mmio_global_handler(void) {
-  return ::rex::runtime::MMIOHandler::global_handler();
-}
-
-extern "C" int32_t refii_bridge_rex_mmio_check_load(void* handler, uint32_t address,
-                                                    uint32_t* out_value) {
-  return static_cast<::rex::runtime::MMIOHandler*>(handler)->CheckLoad(address, out_value) ? 1
-                                                                                           : 0;
-}
-
-extern "C" int32_t refii_bridge_rex_mmio_check_store(void* handler, uint32_t address,
-                                                     uint32_t value) {
-  return static_cast<::rex::runtime::MMIOHandler*>(handler)->CheckStore(address, value) ? 1 : 0;
+  return *address;
 }
 
 namespace {
@@ -670,29 +661,26 @@ size_t CopyPathUtf8(const std::filesystem::path& path, char* out, size_t capacit
 
 }  // namespace
 
-extern "C" void* refii_bridge_rex_runtime_instance(void) { return ::rex::Runtime::instance(); }
-
 extern "C" size_t refii_bridge_rex_game_data_root(char* out, size_t capacity) {
-  const auto* runtime = ::rex::Runtime::instance();
-  return runtime != nullptr ? CopyPathUtf8(runtime->game_data_root(), out, capacity)
-                            : CopyPathUtf8(std::filesystem::path{}, out, capacity);
+  ::rex::kernel::TitleRuntime* title = ::refii::LoadedTitle();
+  return CopyPathUtf8(title != nullptr ? title->GetTitlePaths().game_root.Get() : std::filesystem::path{},
+                      out, capacity);
 }
 
 extern "C" size_t refii_bridge_rex_update_data_root(char* out, size_t capacity) {
-  const auto* runtime = ::rex::Runtime::instance();
-  return runtime != nullptr ? CopyPathUtf8(runtime->update_data_root(), out, capacity)
-                            : CopyPathUtf8(std::filesystem::path{}, out, capacity);
+  ::rex::kernel::TitleRuntime* title = ::refii::LoadedTitle();
+  return CopyPathUtf8(title != nullptr ? title->GetTitlePaths().update_root.Get() : std::filesystem::path{},
+                      out, capacity);
 }
 
 extern "C" int32_t refii_bridge_rex_is_heap_range_free(uint32_t address, uint32_t size,
                                                        uint32_t page_size) {
-  auto* kernel = ::rex::system::kernel_state();
-  auto* memory = kernel != nullptr ? kernel->memory() : nullptr;
+  auto* memory = ::refii::GuestSpace();
   if (memory == nullptr || size == 0u || page_size == 0u) {
     return 0;
   }
   auto* heap = memory->LookupHeap(address);
-  if (heap == nullptr || heap->page_size() != page_size) {
+  if (heap == nullptr || heap->GetPageSize() != page_size) {
     return 0;
   }
 
@@ -709,8 +697,8 @@ extern "C" int32_t refii_bridge_rex_is_heap_range_free(uint32_t address, uint32_
     return 0;
   }
 
-  const uint32_t heap_base = heap->heap_base();
-  const uint32_t heap_size = heap->heap_size();
+  const uint32_t heap_base = heap->GetHeapBase();
+  const uint32_t heap_size = heap->GetHeapSize();
   if (address < heap_base || heap_base > UINT32_MAX - heap_size ||
       address + rounded_size > heap_base + heap_size) {
     return 0;
@@ -719,7 +707,7 @@ extern "C" int32_t refii_bridge_rex_is_heap_range_free(uint32_t address, uint32_
   uint32_t cursor = address;
   const uint32_t end = address + rounded_size;
   while (cursor < end) {
-    ::rex::memory::HeapAllocationInfo info{};
+    ::rex::kernel::HeapAllocation info{};
     if (!heap->QueryRegionInfo(cursor, &info) || info.state != 0u || info.region_size == 0u) {
       return 0;
     }
@@ -735,8 +723,7 @@ extern "C" int32_t refii_bridge_rex_is_heap_range_free(uint32_t address, uint32_
 }
 
 extern "C" void refii_bridge_rex_heap_release(uint32_t address) {
-  auto* kernel = ::rex::system::kernel_state();
-  auto* memory = kernel != nullptr ? kernel->memory() : nullptr;
+  auto* memory = ::refii::GuestSpace();
   if (memory == nullptr) {
     return;
   }
@@ -745,116 +732,17 @@ extern "C" void refii_bridge_rex_heap_release(uint32_t address) {
   }
 }
 
-extern "C" void* refii_bridge_rex_kernel_state(void) { return ::rex::system::kernel_state(); }
-
 extern "C" uint8_t* refii_bridge_rex_virtual_membase(void) {
-  auto* state = ::rex::system::kernel_state();
-  auto* memory = state != nullptr ? state->memory() : nullptr;
-  return memory != nullptr ? memory->virtual_membase() : nullptr;
-}
-
-extern "C" void* refii_bridge_rex_xthread_current(void) {
-  return ::rex::system::XThread::GetCurrentThread();
+  const auto* memory = ::refii::GuestSpace();
+  return memory != nullptr ? memory->GetVirtualMembase() : nullptr;
 }
 
 extern "C" uint32_t refii_bridge_rex_xthread_guest_object(void) {
-  if (!::rex::system::XThread::IsInThread()) {
+  if (!::rex::kernel::KernelThread::IsInThread()) {
     return 0u;
   }
-  auto* thread = ::rex::system::XThread::GetCurrentThread();
-  return thread != nullptr ? thread->guest_object() : 0u;
-}
-
-extern "C" int32_t refii_bridge_rex_xthread_is_in_thread(void) {
-  return ::rex::system::XThread::IsInThread() ? 1 : 0;
-}
-
-extern "C" void refii_bridge_rex_xthread_set_last_error(uint32_t error_code) {
-  ::rex::system::XThread::SetLastError(error_code);
-}
-
-extern "C" void refii_bridge_rex_xthread_enqueue_apc(void* thread, uint32_t normal_routine,
-                                                     uint32_t normal_context, uint32_t arg1,
-                                                     uint32_t arg2) {
-  static_cast<::rex::system::XThread*>(thread)->EnqueueApc(normal_routine, normal_context, arg1,
-                                                           arg2);
-}
-
-extern "C" void refii_bridge_rex_vd_query_video_mode(void* video_mode) {
-  ::rex::kernel::xboxkrnl::VdQueryVideoMode(
-      static_cast<::rex::system::X_VIDEO_MODE*>(video_mode));
-}
-
-extern "C" uint32_t refii_bridge_rex_nt_set_event(uint32_t handle, void* previous_state) {
-  return ::rex::kernel::xboxkrnl::xeNtSetEvent(
-      handle, static_cast<::rex::be<uint32_t>*>(previous_state));
-}
-
-extern "C" void* refii_bridge_rex_default_logger(void) { return ::rex::GetLogger().get(); }
-
-extern "C" void refii_bridge_rex_logger_flush(void* logger) {
-  if (logger != nullptr) {
-    static_cast<spdlog::logger*>(logger)->flush();
-  }
-}
-
-extern "C" void refii_bridge_rex_global_critical_region_lock(void) {
-  ::rex::thread::global_critical_region::mutex().lock();
-}
-
-extern "C" int32_t refii_bridge_rex_global_critical_region_try_lock(void) {
-  return ::rex::thread::global_critical_region::mutex().try_lock() ? 1 : 0;
-}
-
-extern "C" void refii_bridge_rex_global_critical_region_unlock(void) {
-  ::rex::thread::global_critical_region::mutex().unlock();
-}
-
-// CVAR REGISTRATION FOR THE PAYLOAD. Its cvars have to reach the same registry the launcher
-// and the config file drive, and rex::cvar::RegisterFlag takes a FlagEntry holding
-// std::function and std::string -- neither of which survives a compiler boundary. The entry
-// is therefore rebuilt HERE, on this side, from scalars and text, and its setter and getter
-// close over the payload's own function pointers.
-//
-// The name is copied into the closures because the payload's `name` argument is only valid
-// for the duration of this call.
-extern "C" int32_t refii_bridge_rex_cvar_register(
-    const char* name, uint32_t type, const char* category, const char* description,
-    const char* default_value, uint32_t lifecycle, int32_t is_debug_only,
-    int32_t (*setter)(const char* name, const char* value),
-    size_t (*getter)(const char* name, char* out, size_t capacity)) {
-  if (name == nullptr || setter == nullptr || getter == nullptr) {
-    return 0;
-  }
-
-  std::string owned_name(name);
-
-  ::rex::cvar::FlagEntry entry{};
-  entry.name = owned_name;
-  entry.type = static_cast<::rex::cvar::FlagType>(type);
-  entry.category = category != nullptr ? category : "";
-  entry.description = description != nullptr ? description : "";
-  entry.setter = [setter, owned_name](std::string_view value) {
-    // std::string_view is not NUL-terminated; the C side takes a C string.
-    return setter(owned_name.c_str(), std::string(value).c_str()) != 0;
-  };
-  entry.getter = [getter, owned_name]() {
-    return ::refii::bridge::TakeString([&](char* out, size_t capacity) {
-      return getter(owned_name.c_str(), out, capacity);
-    });
-  };
-  entry.command_callback = [](auto&&...) {};
-  entry.lifecycle = static_cast<::rex::cvar::Lifecycle>(lifecycle);
-  entry.default_value = default_value != nullptr ? default_value : "";
-  entry.is_debug_only = is_debug_only != 0;
-
-  return ::rex::cvar::RegisterFlag(std::move(entry)).has_value() ? 1 : 0;
-}
-
-extern "C" void refii_bridge_rex_cvar_unregister(const char* name) {
-  if (name != nullptr) {
-    ::rex::cvar::UnregisterFlag(name);
-  }
+  const auto* thread = ::rex::kernel::KernelThread::GetCallingThread();
+  return thread != nullptr ? thread->GetGuestObject() : 0u;
 }
 
 namespace {

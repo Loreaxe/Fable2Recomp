@@ -16,7 +16,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"

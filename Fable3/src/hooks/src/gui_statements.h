@@ -14,7 +14,8 @@
 #include <cstring>
 #include <string>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/gui_native_calls.h"
 
@@ -22,13 +23,13 @@ namespace refii::fable3 {
 
 inline uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 inline uint16_t LoadGuestU16(const uint8_t* base, uint32_t address) {
   uint16_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, GuestAt(base, address), sizeof(value));
   return __builtin_bswap16(value);
 }
 
@@ -58,7 +59,7 @@ inline std::string ReadCharString(const uint8_t* base, uint32_t at, uint32_t max
     return text;
   }
   for (uint32_t i = 0; i < max_chars; ++i) {
-    const char ch = static_cast<char>(base[chars + i]);
+    const char ch = static_cast<char>(GuestByte(base, chars + i));
     if (ch == '\0') {
       break;
     }

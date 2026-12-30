@@ -76,7 +76,7 @@ extern "C" {
 
 REFII_HOST_ABI_EXPORT uint64_t RefiiHostGetEntityUid(uint32_t entity) {
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     if (base == nullptr || !Plausible(entity)) {
         return 0u;
@@ -91,7 +91,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetEntityClothDistance(uint32_t entity, float
         return 0;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     if (base == nullptr || !Plausible(entity) || cb.find_component == nullptr) {
         return 0;
@@ -114,7 +114,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityMeshParts(uint32_t entity, uint
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     uint32_t begin = 0u, end = 0u;
     if (base == nullptr || !ReadMeshRecordsVector(base, entity, cb, &begin, &end)) {
@@ -146,7 +146,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityInteriorMeshes(uint32_t entity,
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     uint32_t begin = 0u, end = 0u;
     if (base == nullptr || !ReadMeshRecordsVector(base, entity, cb, &begin, &end)) {
@@ -184,7 +184,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityInteriorMeshes(uint32_t entity,
 
 REFII_HOST_ABI_EXPORT uint64_t RefiiHostGetEntitySkeletonKey(uint32_t entity) {
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     if (base == nullptr || !Plausible(entity) || cb.read_skeleton_key == nullptr) {
         return 0u;
@@ -219,7 +219,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetFxMeshes(float* out, uint32_t capacit
     }
     out[0] = 0.0f;
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     if (base == nullptr || cb.fx_twin_table == nullptr) {
         return 0u;

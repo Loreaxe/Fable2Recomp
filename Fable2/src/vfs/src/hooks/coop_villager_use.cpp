@@ -54,7 +54,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/payload_bridge_fable2.h"
@@ -157,7 +158,7 @@ uint32_t IconManager(uint8_t* base) {
 /// The "Interact" key as the routine makes it (`lhCharString_CtorFromCStr(key, "Interact", -1)`).
 void MakeKey(const PPCContext& frame, uint8_t* base, uint32_t key, uint32_t chars) {
   static constexpr char kInteract[] = "Interact";
-  std::memcpy(base + chars, kInteract, sizeof(kInteract));
+  std::memcpy(refii::GuestAt(base, chars), kInteract, sizeof(kInteract));
   PPCContext make = frame;
   make.r3.u64 = key;
   make.r4.u64 = chars;
@@ -458,7 +459,7 @@ void CardForJoiner(PPCContext& ctx, uint8_t* base, uint64_t uid) {
   if (card && refii_mod_component(base, entity, kOpinion) != 0u) {
     PPCContext frame = Frame(ctx, 0x300u);
     const uint32_t fake = (frame.r1.u32 + 0x100u) & ~0xFu;  // a card's fields as the fill reads them
-    std::memset(base + fake, 0, 0x40u);
+    std::memset(GuestAt(base, fake), 0, 0x40u);
     refii::mods::StoreU32(base, fake + 0x1Cu, entity);
     const int32_t scoped = refii_mod_opinion_enter(&frame, base, entity, two);
     refii_bridge_gui_capture_begin();

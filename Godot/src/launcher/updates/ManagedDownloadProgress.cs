@@ -502,8 +502,8 @@ public static class ReleaseInstaller
 				MoveAside(root, backup, relative);
 			}
 
-			// Another build configuration of a library this package installs (librexruntimerd.so
-			// beside librexruntime.so) is a second copy of it for the game to load.
+			// Another build configuration of a library this package installs (librexkernelrd.so
+			// beside librexkernel.so) is a second copy of it for the game to load.
 			var kept = new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase);
 			foreach (string relative in installed)
 			{

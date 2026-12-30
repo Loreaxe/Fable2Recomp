@@ -2,7 +2,7 @@
 #
 # THE RULE THIS ENFORCES is the one stated at the top of src/runtime/include/core/payload_bridge.h:
 # the payload must import no C++ symbols. refii_generated is compiled on the player's machine
-# by Zig; refii_vfs, refii_core and rexruntime are compiled here by us. A C++ symbol crossing
+# by Zig; refii_vfs, refii_runtime and the SDK are compiled here by us. A C++ symbol crossing
 # that line binds both ends to one C++ ABI, and on Windows the two disagree in ways no flag
 # fixes -- MSVC mangling against Itanium, MSVC STL against libc++.
 #
@@ -29,8 +29,10 @@ if(NOT _objects)
 endif()
 
 set(_symbol_pattern "[^ \t\r\n]*(_Z[^ \t\r\n]*(5refii|3rex)|@(refii|rex)@@)[^ \t\r\n]*")
+# 0.16's names: the process's runtime (REX_RUNTIME, and our LoadedTitle over it) and every member of
+# the objects it hands out.
 set(_forbidden_rex_getters_pattern
-    "(_ZN3rex6system12kernel_stateEv|_ZN3rex6system7XThread16GetCurrentThreadEv|_ZN3rex7Runtime8instanceEv|\\?kernel_state@system@rex@@|\\?GetCurrentThread@XThread@system@rex@@|\\?instance@Runtime@rex@@)")
+    "(_ZN3rex6kernel17GetProcessRuntimeEv|_ZN5refii1(1LoadedTitle|0GuestSpace)Ev|_ZNK?3rex6kernel(12TitleRuntime|12KernelThread|17GuestAddressSpace|14ThreadRegistry|11ObjectTable)[0-9]|\\?GetProcessRuntime@kernel@rex@@|\\?(LoadedTitle|GuestSpace)@refii@@|@(TitleRuntime|KernelThread|GuestAddressSpace|ThreadRegistry|ObjectTable)@kernel@rex@@)")
 set(_undef_line_pattern "[^\r\n]+:[ \t]+U[ \t]+${_symbol_pattern}")
 set(_def_line_pattern "[^\r\n]+: [0-9a-fA-F ]*[^ \t\r\n][ \t]+${_symbol_pattern}")
 
@@ -208,7 +210,7 @@ if(_forbidden_rex_hits)
     endforeach()
     message(FATAL_ERROR
         "Hook or payload TU(s) call forbidden host-object getters directly:${_forbidden_report}\n\n"
-        "Dereferencing host-owned rex:: C++ objects (KernelState*, Memory*, XThread*, Runtime*) "
+        "Dereferencing host-owned rex:: C++ objects (TitleRuntime*, GuestAddressSpace*, KernelThread*) "
         "from Zig-compiled payload TUs causes silent MSVC-vs-libc++ STL/member-offset corruption "
         "on Windows even when rex_bridge_payload.cpp satisfies the link symbol.\n"
         "Use or add an opaque C ABI entry point in src/runtime/include/core/rex_payload_bridge.h "
@@ -252,7 +254,7 @@ list(LENGTH _undefined _count)
 message(FATAL_ERROR
     "The payload imports ${_count} C++ symbol(s) from a host library:\n"
     "${_report}\n\n"
-    "Each is defined in refii_runtime/refii_vfs/refii_core/rexruntime and called from a hook that compiles "
+    "Each is defined in refii_runtime/refii_vfs/the SDK and called from a hook that compiles "
     "into the payload. That link holds on Linux and CANNOT hold on Windows, where the host is "
     "MSVC-built and the payload is not: it fails at the end of the player's install-time build "
     "as an undefined symbol.\n\n"

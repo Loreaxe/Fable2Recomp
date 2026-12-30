@@ -24,7 +24,7 @@
 #include <mutex>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/guest_state.h"
 #include "core/gui_native_calls.h"

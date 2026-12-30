@@ -56,7 +56,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "../../vfs/include/fable3_vfs.h"
 #include "../../vfs/include/fable3_guest_build.h"
@@ -88,19 +89,19 @@ constexpr uint32_t kMemoryFileBuffer = 12u;
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 uint16_t LoadGuestU16(const uint8_t* base, uint32_t address) {
   uint16_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap16(value);
 }
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 /// Whether the composite resolves `name` through its own table rather than handing it to the
@@ -168,7 +169,7 @@ uint32_t CreateOverrideFile(const PPCContext& from, uint8_t* base, uint32_t out,
 
   const uint32_t file = LoadGuestU32(base, out);
   const uint32_t buffer = file != 0u ? LoadGuestU32(base, file + kMemoryFileBuffer) : 0u;
-  if (buffer != 0u && refiii_vfs_read_override(path, base + buffer, size) != 0) {
+  if (buffer != 0u && refiii_vfs_read_override(path, refii::GuestAt(base, buffer), size) != 0) {
     StoreGuestU32(base, out, previous);
     ResetGuestSlot(from, base, out);
     StoreGuestU32(base, out, file);

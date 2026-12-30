@@ -1849,7 +1849,7 @@ jump_address_on_false = 0x825F471C
 [[midasm_hook]]
 name = "RefiiF3QuestRowTexts"
 address = 0x829BCB70
-registers = ["r29", "r30", "r28", "r1"]
+registers = ["r29", "r30", "r28", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3QuestSummaryOwner"
@@ -1876,7 +1876,7 @@ registers = ["r11", "r4"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x8287B9D8
-registers = ["r11", "r1"]
+registers = ["r11", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -1916,12 +1916,12 @@ registers = ["r31", "r4"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x8297FB90
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x8297FCA0
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -1941,17 +1941,17 @@ registers = ["r28", "r4"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt5C"
 address = 0x8297FED4
-registers = ["r27", "r1"]
+registers = ["r27", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt58"
 address = 0x8297FEFC
-registers = ["r26", "r1"]
+registers = ["r26", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt64"
 address = 0x8297FF5C
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -1961,23 +1961,23 @@ registers = ["r30", "r4"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt54"
 address = 0x829800F4
-registers = ["r29", "r1"]
+registers = ["r29", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt54"
 address = 0x82980130
-registers = ["r27", "r1"]
+registers = ["r27", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt54"
 address = 0x82980214
 # TU3 holds the element in r25 (0x8298020C `cmplwi cr6,r25,0`; the disc's is r26).
-registers = ["r25", "r1"]
+registers = ["r25", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt58"
 address = 0x82980260
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -1992,7 +1992,7 @@ registers = ["r31", "r3"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x82B8C860
-registers = ["r29", "r1"]
+registers = ["r29", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -2193,7 +2193,7 @@ registers = ["r3", "r4", "f1"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x82452600
-registers = ["r31", "r1"]
+registers = ["r31", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -2211,24 +2211,24 @@ registers = ["r11", "r29"]
 [[midasm_hook]]
 name = "RefiiF3InteractionRowEmptied"
 address = 0x82972C34
-registers = ["r27", "r1", "r28", "r29"]
+registers = ["r27", "ctx", "r28", "r29"]
 
 [[midasm_hook]]
 name = "RefiiF3InteractionRowEmptied"
 address = 0x82972D28
-registers = ["r30", "r1", "r26", "r29"]
+registers = ["r30", "ctx", "r26", "r29"]
 
 [[midasm_hook]]
 name = "RefiiF3InteractionRowEmptied"
 address = 0x82972E84
-registers = ["r30", "r1", "r24", "r29"]
+registers = ["r30", "ctx", "r24", "r29"]
 
 # The epilogue's screenshot texture hash, after sub_826EFBD8 wrote it to r1+0x58, and its path (r26)
 # (Fable3/src/hooks/src/end_screen_hooks.cpp).
 [[midasm_hook]]
 name = "RefiiF3EpilogueScreenshot"
 address = 0x827A27FC
-registers = ["r1", "r26"]
+registers = ["ctx", "r26"]
 
 # The world map mode's enter: the receiver it is about to register, r4 at the instruction after the
 # choice of player one's or player two's (Fable3/src/hooks/src/map_input.cpp).
@@ -2380,27 +2380,27 @@ registers = ["r31", "r29"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt68"
 address = 0x82967A00
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt6C"
 address = 0x82967AE4
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt54"
 address = 0x82967BA8
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt58"
 address = 0x82967C04
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt58"
 address = 0x82967C94
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommit"
@@ -2410,12 +2410,12 @@ registers = ["r3", "r31"]
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt50"
 address = 0x82968098
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3StateCommitAt58"
 address = 0x829680E0
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 # THE TOPBOX'S ANSWER (Fable3/src/hooks/src/topbox_hooks.cpp). The disc's rex_TopBox_Answer has no TU3
 # counterpart: TU3's press answer (sub_824D1B08) posts the answer through the generic sub_824D1BC0
@@ -2776,7 +2776,7 @@ jump_address_on_true = 0x82459BC0
 [[midasm_hook]]
 name = "RefiiF3EmotionIconAnchor"
 address = 0x829C1470
-registers = ["r30", "r28", "r1"]
+registers = ["r30", "r28", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiF3EmotionIconPlaced"

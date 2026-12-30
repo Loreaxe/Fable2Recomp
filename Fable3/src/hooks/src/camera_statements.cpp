@@ -35,7 +35,8 @@
 #include <cstring>
 #include <mutex>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "coop_camera.h"
 #include "core/camera_statements.h"
@@ -87,7 +88,7 @@ bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
 uint32_t LoadU32(const uint8_t* base, uint32_t at) {
   uint32_t value = 0;
-  std::memcpy(&value, base + at, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, at), sizeof(value));
   return __builtin_bswap32(value);
 }
 
@@ -348,7 +349,7 @@ REX_EXTERN(rex_Camera_Ease) {
   begin.Value(0, LoadF32(base, comp + 0xD8u))
       .Value(1, LoadF32(base, comp + 0xC0u))
       .Value(2, LoadF32(base, comp + 0x110u))
-      .Value(3, static_cast<float>(base[comp + 0x64u]));
+      .Value(3, static_cast<float>(refii::GuestByte(base, comp + 0x64u)));
   State(begin);
   __imp__rex_Camera_Ease(ctx, base);
   cam::Statement end(cam::kEaseEnd, depth.at);
@@ -390,12 +391,12 @@ REX_EXTERN(rex_CameraManager_Block) {
     return;
   }
   uint8_t bytes[kBlockBytes];
-  std::memcpy(bytes, base + block, kBlockBytes);
+  std::memcpy(bytes, refii::GuestAt(base, block), kBlockBytes);
   if (!BlockChanged(manager, bytes)) {
     return;
   }
   cam::Statement statement(cam::kGuestBlock, depth.at);
-  statement.Manager(manager).Entity(source).Word(base[block + 0x34u]);
+  statement.Manager(manager).Entity(source).Word(refii::GuestByte(base, block + 0x34u));
   for (uint32_t i = 0; i < 3u; ++i) {
     statement.Value(i, LoadF32(base, block + i * 4u))
         .Value(3u + i, LoadF32(base, block + 0x10u + i * 4u))

@@ -106,7 +106,8 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/entity_component.h"
 #include "core/entity_save_takeout_rule.h"
@@ -704,7 +705,7 @@ void Reequip(PPCContext& ctx, uint8_t* base, uint64_t key, uint32_t entity, cons
     if (now != entry.slot) {
       const uint32_t name = frame + 0x80u;
       const uint32_t text = frame + 0xC0u;
-      std::memcpy(base + text, entry.slot.c_str(), entry.slot.size() + 1u);
+      std::memcpy(GuestAt(base, text), entry.slot.c_str(), entry.slot.size() + 1u);
       call(rex_lhCharString_CtorFromCStr, name, text, 0xFFFFFFFFu);
       PPCContext release = saved;
       release.r1.u32 = frame;

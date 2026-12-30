@@ -51,28 +51,30 @@
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/running_title.h"
+#include "core/setting_registration.h"
+#include "core/title_access.h"
+#include "core/trial_switches.h"
+
+#include <optional>
+#include <string_view>
+
+#include <rex/filesystem/file_system.h>
+#include <rex/gpu/graphics_system.h>
+#include <rex/kernel/export.h>
+#include <rex/kernel/object/kernel_thread.h>
+#include <rex/kernel/object/object_table.h>
+#include <rex/kernel/thread_registry.h>
+#include <rex/kernel/thread_state.h>
+#include <rex/platform/perf.h>
+#include <rex/xam/sockets.h>
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -98,27 +100,104 @@
 using namespace refii::hostcore;
 
 namespace perf_totals {
-constexpr size_t kCount = static_cast<size_t>(rex::perf::CounterId::kCount);
+/// Every slot: the counters are registered by the modules that write them, by name, so which of
+/// the slots are in use is only known by asking each for its name.
+constexpr size_t kCount = rex::platform::kMaxCounters;
 
-/// Run totals of the accumulators Profiler::Flip (RefiiHostFrameMark, every host frame) zeroes:
+rex::platform::CounterID IdOf(size_t slot) { return static_cast<rex::platform::CounterID>(slot); }
+
+/// The counter's name, or empty when the slot has none.
+std::string_view NameOf(size_t slot) {
+    const char* const name = rex::platform::GetCounterName(IdOf(slot));
+    return name != nullptr ? std::string_view(name) : std::string_view();
+}
+
+/// Run totals of the accumulators Profiler::EndFrame (RefiiHostFrameMark, every host frame) zeroes:
 /// between flips the live value holds only what gathered since the last one.
 std::array<std::atomic<int64_t>, kCount> g_totals{};
 
-/// A level, not a count: the gauges (counter.cpp kIsGauge) and the values set each frame.
-bool IsLevel(rex::perf::CounterId id) {
-    switch (id) {
-        case rex::perf::CounterId::kActiveThreads:
-        case rex::perf::CounterId::kCriticalRegionContentions:
-        case rex::perf::CounterId::kFrameTimeUs:
-        case rex::perf::CounterId::kFps:
-        case rex::perf::CounterId::kBufferQueueDepth:
-        case rex::perf::CounterId::kAudioFrameLatencyUs:
-            return true;
-        default:
-            return false;
-    }
+/// A level, not a count: the gauges the runtime's modules register and the values set each frame.
+/// By name, since the runtime does not tell a counter's kind.
+bool IsLevel(std::string_view name) {
+    return name == "active_threads" || name == "critical_region_contentions" ||
+           name == "frame_time_us" || name == "fps" || name == "buffer_queue_depth" ||
+           name == "audio_frame_latency_us";
 }
+
+/// 0.10's cvar `perf_log_csv`, by the same name: 0.16 has the file as a setting it reads once, at
+/// start (perf.counters_csv), and this one is changed while the game runs.
+class PerfLogSettings final : public rex::SettingOwner {
+public:
+    PerfLogSettings() : rex::SettingOwner("perf_log") {}
+    REX_SETTING(std::string, csv, "", "Write one line of counters a frame to this file, empty for none");
+};
+
+PerfLogSettings& PerfLog() { return refii::settings::Registered<PerfLogSettings>(); }
+[[maybe_unused]] const PerfLogSettings& g_registered = PerfLog();
 }  // namespace perf_totals
+
+#if REFII_CLASSIC_GPU
+/// The picture the guest's own GPU finished last, for a session where one draws (gpu.driver).
+namespace guest_frame {
+class GuestFrameSettings final : public rex::SettingOwner {
+public:
+    GuestFrameSettings() : rex::SettingOwner("guest_frame") {}
+    REX_SETTING(std::string, file, "",
+                "Write the guest GPU's latest finished frame to this file once, as a PPM picture. A "
+                "new name writes a new picture");
+};
+
+GuestFrameSettings& Settings() { return refii::settings::Registered<GuestFrameSettings>(); }
+[[maybe_unused]] const GuestFrameSettings& g_registered = Settings();
+
+/// Writes the frame beside `path` first and then renames it: a reader that sees the file sees all
+/// of it.
+bool Write(const std::filesystem::path& path) {
+    rex::gpu::IGraphicsSystem* const graphics = REX_GRAPHICS();
+    rex::gpu::FrameImage image;
+    if (graphics == nullptr || !graphics->CaptureFrame(image)) {
+        REXLOG_ERROR("Refii host bridge: guest_frame.file, no guest frame to write to {}",
+                     path.string());
+        return false;
+    }
+    std::string rows;
+    rows.reserve(image.pixels.size() / 4 * 3);
+    for (size_t at = 0; at + 4 <= image.pixels.size(); at += 4) {
+        rows.append(reinterpret_cast<const char*>(image.pixels.data() + at), 3);
+    }
+    std::filesystem::path part = path;
+    part += ".part";
+    std::ofstream out(part, std::ios::binary | std::ios::trunc);
+    out << "P6\n" << image.width << ' ' << image.height << "\n255\n";
+    out.write(rows.data(), static_cast<std::streamsize>(rows.size()));
+    out.close();
+    std::error_code error;
+    if (out) {
+        std::filesystem::rename(part, path, error);
+    }
+    if (!out || error) {
+        REXLOG_ERROR("Refii host bridge: guest_frame.file, {} could not be written", path.string());
+        return false;
+    }
+    REXLOG_INFO("Refii host bridge: guest frame {} ({}x{}) written to {}",
+                graphics->GetFrameStats().frame_count, image.width, image.height, path.string());
+    return true;
+}
+
+/// Once a host frame, on the host's thread.
+void Serve() {
+    static std::string served;
+    std::string wanted = Settings().file.Get();
+    if (wanted == served) {
+        return;
+    }
+    if (!wanted.empty()) {
+        Write(wanted);
+    }
+    served = std::move(wanted);
+}
+}  // namespace guest_frame
+#endif
 
 extern "C" {
 /// Raw guest words for the debug channel — the microscope of last resort.
@@ -132,7 +211,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostPeek(uint32_t addr, uint32_t* out_words,
                                              uint32_t count) {
     auto* memory = SafeKernelMemory();
     if (memory == nullptr || out_words == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
 
     if (count > 64u) count = 64u;
@@ -149,9 +228,9 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostPeek(uint32_t addr, uint32_t* out_words,
 //
 // The runtime the guest runs IN, exposed the same way RefiiHostPeek exposes its memory: read-only
 // answers for the debug channel, so a frozen run can name its own stuck thread instead of needing
-// gdb as a parent. Everything here reaches public rex:: API through Runtime::instance() — no
-// shadow edits, no kernel edits. RefiiHostSetCvar is the one write, and the cvar registry's own
-// lifecycle validation decides whether it lands.
+// gdb as a parent. Everything here reaches public rex:: API through refii::LoadedTitle() — no
+// kernel edits. RefiiHostSetCvar is the one write, and the settings registry's own validation
+// decides whether it lands.
 
 /// Fixed-stride string table: slot `index` of `out`, truncating. Stride includes the NUL.
 static void WriteSlot(char* out, uint32_t stride, uint32_t index, const std::string& text) {
@@ -169,31 +248,29 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGuestThreads(
     uint32_t* out_tids, uint32_t* out_flags, int32_t* out_priority, uint32_t* out_cpu,
     uint32_t* out_r1, uint32_t* out_lr, char* out_names, uint32_t name_stride,
     uint32_t capacity) {
-    rex::system::KernelState* state = rex::system::kernel_state();
-    if (state == nullptr) return 0;
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    if (title == nullptr) return 0;
 
-    auto threads =
-        state->object_table()->GetObjectsByType<rex::system::XThread>();
+    auto threads = title->GetThreadRegistry().All();
     uint32_t written = 0;
     for (const auto& thread : threads) {
         if (written >= capacity) break;
-        if (out_tids != nullptr) out_tids[written] = thread->thread_id();
+        if (out_tids != nullptr) out_tids[written] = thread->GetThreadID();
         if (out_flags != nullptr) {
-            out_flags[written] = (thread->is_guest_thread() ? 1u : 0u) |
-                                 (thread->main_thread() ? 2u : 0u) |
-                                 (thread->is_running() ? 4u : 0u);
+            out_flags[written] = (thread->IsGuestThread() ? 1u : 0u) |
+                                 (thread->IsMainThread() ? 2u : 0u) |
+                                 (thread->IsRunning() ? 4u : 0u);
         }
-        if (out_priority != nullptr) out_priority[written] = thread->priority();
-        if (out_cpu != nullptr) out_cpu[written] = thread->active_cpu();
+        if (out_priority != nullptr) out_priority[written] = thread->GetPriority();
+        if (out_cpu != nullptr) out_cpu[written] = thread->GetActiveCPU();
 
         PPCContext* context =
-            thread->thread_state() != nullptr ? thread->thread_state()->context() : nullptr;
+            thread->GetThreadState() != nullptr ? thread->GetThreadState()->GetContext() : nullptr;
         if (out_r1 != nullptr) out_r1[written] = context != nullptr ? context->r1.u32 : 0u;
         if (out_lr != nullptr)
             out_lr[written] = context != nullptr ? static_cast<uint32_t>(context->lr) : 0u;
 
-        WriteSlot(out_names, name_stride, written,
-                  thread->thread() != nullptr ? thread->thread()->name() : std::string());
+        WriteSlot(out_names, name_stride, written, thread->GetName());
         ++written;
     }
 
@@ -213,15 +290,15 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGuestThreads(
 /// terminating on 0, a non-ascending chain, or an unreadable word.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGuestBacktrace(uint32_t tid, uint32_t* out_frames,
                                                        uint32_t capacity) {
-    rex::system::KernelState* state = rex::system::kernel_state();
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
     auto* memory = SafeKernelMemory();
-    if (state == nullptr || memory == nullptr || out_frames == nullptr || capacity == 0u) return 0;
-    uint8_t* base = memory->virtual_membase();
+    if (title == nullptr || memory == nullptr || out_frames == nullptr || capacity == 0u) return 0;
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
 
-    auto thread = state->GetThreadByID(tid);
-    if (!thread || thread->thread_state() == nullptr) return 0;
-    PPCContext* context = thread->thread_state()->context();
+    auto thread = title->GetThreadRegistry().Find(tid);
+    if (!thread || thread->GetThreadState() == nullptr) return 0;
+    PPCContext* context = thread->GetThreadState()->GetContext();
     if (context == nullptr) return 0;
 
     uint32_t written = 0;
@@ -258,10 +335,10 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGuestBacktrace(uint32_t tid, uint32_t* o
 /// address, so it names the function that made the last call.
 namespace guest_sampler {
 
-using ThreadRefs = decltype(rex::system::kernel_state()->object_table()->GetObjectsByType<rex::system::XThread>());
+using ThreadRefs = std::vector<rex::kernel::ThreadPin>;
 
 struct Track {
-    rex::system::XThread* thread = nullptr;
+    rex::kernel::KernelThread* thread = nullptr;
     const char* fiber = nullptr;
     std::vector<uint32_t> stack;       // open frames, outermost first
     std::vector<TracyCZoneCtx> zones;  // their zones, same order
@@ -281,13 +358,13 @@ const char* InternFiber(const std::string& name) {
 }
 
 /// The recompiled function containing `address`: the nearest entry at or below it.
-uint32_t FunctionOf(rex::runtime::FunctionDispatcher* dispatcher, uint32_t address,
+uint32_t FunctionOf(rex::kernel::TitleRuntime& title, uint32_t address,
                     std::unordered_map<uint32_t, uint32_t>& cache) {
     if (auto it = cache.find(address); it != cache.end()) return it->second;
     constexpr uint32_t kSearch = 64u * 1024u;  // no Fable 2 function is longer
     uint32_t entry = 0;
     for (uint32_t at = address & ~3u, steps = 0; at != 0 && steps < kSearch / 4u; at -= 4u, ++steps) {
-        if (dispatcher->GetFunction(at) != nullptr) {
+        if (title.FindFunction(at)) {
             entry = at;
             break;
         }
@@ -305,11 +382,10 @@ void Close(Track& track, size_t keep) {
 }
 
 void Run(uint32_t interval_us, uint32_t depth) {
-    rex::runtime::FunctionDispatcher* dispatcher =
-        rex::Runtime::instance() != nullptr ? rex::Runtime::instance()->function_dispatcher() : nullptr;
+    rex::kernel::TitleRuntime* const title = refii::LoadedTitle();
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
-    if (dispatcher == nullptr || base == nullptr) return;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
+    if (title == nullptr || base == nullptr) return;
 
     ThreadRefs refs;
     std::unordered_map<uint32_t, Track> tracks;
@@ -322,18 +398,18 @@ void Run(uint32_t interval_us, uint32_t depth) {
         const auto tick = std::chrono::steady_clock::now();
         if (tick - refreshed > std::chrono::seconds(1)) {
             refreshed = tick;
-            if (rex::system::KernelState* state = rex::system::kernel_state()) {
-                refs = state->object_table()->GetObjectsByType<rex::system::XThread>();
+            if (refii::LoadedTitle() == title) {
+                refs = title->GetThreadRegistry().All();
                 for (auto& [tid, track] : tracks) track.seen = false;
                 for (const auto& thread : refs) {
-                    if (!thread->is_guest_thread() || thread->thread_state() == nullptr) continue;
-                    Track& track = tracks[thread->thread_id()];
+                    if (!thread->IsGuestThread() || thread->GetThreadState() == nullptr) continue;
+                    Track& track = tracks[thread->GetThreadID()];
                     track.seen = true;
-                    track.thread = thread.get();
+                    track.thread = thread.GetThread();
                     if (track.fiber == nullptr) {
-                        const std::string name = thread->thread() != nullptr ? thread->thread()->name() : std::string();
+                        const std::string& name = thread->GetName();
                         track.fiber = InternFiber("guest: " + (name.empty() ? std::string("thread") : name) + " (" +
-                                                  std::to_string(thread->thread_id()) + ")");
+                                                  std::to_string(thread->GetThreadID()) + ")");
                     }
                 }
                 for (auto it = tracks.begin(); it != tracks.end();) {
@@ -350,7 +426,7 @@ void Run(uint32_t interval_us, uint32_t depth) {
         }
 
         for (auto& [tid, track] : tracks) {
-            PPCContext* context = track.thread->thread_state() != nullptr ? track.thread->thread_state()->context() : nullptr;
+            PPCContext* context = track.thread->GetThreadState() != nullptr ? track.thread->GetThreadState()->GetContext() : nullptr;
             if (context == nullptr) continue;
 
             walk.clear();
@@ -367,7 +443,7 @@ void Run(uint32_t interval_us, uint32_t depth) {
 
             now.clear();
             for (auto it = walk.rbegin(); it != walk.rend(); ++it) {
-                if (const uint32_t entry = FunctionOf(dispatcher, *it, functions)) now.push_back(entry);
+                if (const uint32_t entry = FunctionOf(*title, *it, functions)) now.push_back(entry);
             }
 
             size_t common = 0;
@@ -422,47 +498,67 @@ REFII_HOST_ABI_EXPORT int RefiiHostGuestSamplerStart(uint32_t, uint32_t) { retur
 REFII_HOST_ABI_EXPORT void RefiiHostGuestSamplerStop(void) {}
 #endif
 
-/// Every object in the kernel handle table: handle, type (rex::system::XObject::Type), name.
+/// The numbers the host knows the object types by, those of 0.10's XObject::Type. What XAM keeps
+/// in the table (enumerators, sessions, sockets) is one type now and has no number there: 0.
+static uint32_t ObjectTypeNumber(rex::kernel::ObjectType type) {
+    using enum rex::kernel::ObjectType;
+    switch (type) {
+        case kEvent: return 2u;
+        case kFile: return 3u;
+        case kIOCompletion: return 4u;
+        case kModule: return 5u;
+        case kMutant: return 6u;
+        case kNotifyListener: return 7u;
+        case kSemaphore: return 8u;
+        case kSymbolicLink: return 11u;
+        case kThread: return 12u;
+        case kTimer: return 13u;
+        case kXAM: return 0u;
+    }
+    return 0u;
+}
+
+/// Every object in the kernel handle table: handle, type (ObjectTypeNumber), name.
 /// `out_total` is the table's full population so a clamped read says it was clamped.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetKernelObjects(uint32_t* out_handles,
                                                          uint32_t* out_types, char* out_names,
                                                          uint32_t name_stride, uint32_t capacity,
                                                          uint32_t* out_total) {
     if (out_total != nullptr) *out_total = 0;
-    rex::system::KernelState* state = rex::system::kernel_state();
-    if (state == nullptr) return 0;
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    if (title == nullptr) return 0;
 
-    auto objects = state->object_table()->GetAllObjects();
+    const std::vector<rex::kernel::ObjectPin> objects = title->GetObjectTable().GetAll();
     if (out_total != nullptr) *out_total = static_cast<uint32_t>(objects.size());
 
     uint32_t written = 0;
-    for (const auto& object : objects) {
+    for (const rex::kernel::ObjectPin& object : objects) {
         if (written >= capacity) break;
-        if (out_handles != nullptr) out_handles[written] = object->handle();
-        if (out_types != nullptr) out_types[written] = static_cast<uint32_t>(object->type());
-        WriteSlot(out_names, name_stride, written, object->name());
+        if (out_handles != nullptr) out_handles[written] = object.GetHandle();
+        if (out_types != nullptr) out_types[written] = ObjectTypeNumber(object.GetType());
+        WriteSlot(out_names, name_stride, written, object.GetKernelObject().name);
         ++written;
     }
 
     return written;
 }
 
-/// Every rex::perf counter: an accumulator as its RUN TOTAL (perf_totals::g_totals plus what
+/// Every counter of the runtime: an accumulator as its RUN TOTAL (perf_totals::g_totals plus what
 /// gathered since the last flip), a level (perf_totals::IsLevel) as its live value. Rates come
 /// from deltas between two reads, taken by the caller.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfCounters(int64_t* out_values, char* out_names,
                                                         uint32_t name_stride, uint32_t capacity) {
-    const uint32_t count = static_cast<uint32_t>(rex::perf::CounterId::kCount);
     uint32_t written = 0;
-    for (uint32_t i = 0; i < count && written < capacity; ++i) {
-        const auto id = static_cast<rex::perf::CounterId>(i);
-        const int64_t live = rex::perf::GetCounter(id);
+    for (size_t i = 0; i < perf_totals::kCount && written < capacity; ++i) {
+        const std::string_view name = perf_totals::NameOf(i);
+        if (name.empty()) continue;
+        const int64_t live = rex::platform::GetCounter(perf_totals::IdOf(i));
         if (out_values != nullptr) {
-            out_values[written] = perf_totals::IsLevel(id)
+            out_values[written] = perf_totals::IsLevel(name)
                                       ? live
                                       : perf_totals::g_totals[i].load(std::memory_order_relaxed) + live;
         }
-        WriteSlot(out_names, name_stride, written, rex::perf::CounterName(id));
+        WriteSlot(out_names, name_stride, written, std::string(name));
         ++written;
     }
 
@@ -471,9 +567,10 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfCounters(int64_t* out_values, cha
 
 /// A page of the kernel export tables, as "module!Name" plus ordinal and flags (bit0
 /// implemented, bit1 variable). `only_unimplemented` filters to the stubs the title could hit.
-/// `out_total` is the filtered population. Per-call counts are NOT available: Export carries a
-/// call_count field but nothing increments it in recompiled builds — do not report these as
-/// call frequencies.
+/// `out_total` is the filtered population.
+///
+/// 0.16 binds a stub like any other function and marks it nowhere the host can read, so bit0 is
+/// always set here and the filter finds nothing: a stub that is called says so in the log.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetKernelExports(uint32_t first,
                                                          uint32_t only_unimplemented,
                                                          uint32_t* out_ordinals,
@@ -481,24 +578,27 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetKernelExports(uint32_t first,
                                                          uint32_t name_stride, uint32_t capacity,
                                                          uint32_t* out_total) {
     if (out_total != nullptr) *out_total = 0;
-    rex::Runtime* runtime = rex::Runtime::instance();
-    if (runtime == nullptr || runtime->export_resolver() == nullptr) return 0;
+    if (refii::LoadedTitle() == nullptr) return 0;
 
+    static constexpr std::pair<rex::kernel::ExportModule, const char*> kModules[] = {
+        {rex::kernel::ExportModule::kXboxkrnl, "xboxkrnl.exe"},
+        {rex::kernel::ExportModule::kXAM, "xam.xex"},
+        {rex::kernel::ExportModule::kXBDM, "xbdm.xex"},
+    };
     uint32_t matched = 0;
     uint32_t written = 0;
-    for (const auto& table : runtime->export_resolver()->tables()) {
-        for (const rex::runtime::Export* entry : table.exports_by_name()) {
-            if (entry == nullptr) continue;
-            if (only_unimplemented != 0u && entry->is_implemented()) continue;
+    for (const auto& [module, module_name] : kModules) {
+        if (only_unimplemented != 0u) break;
+        for (const rex::kernel::ExportEntry& entry : rex::kernel::GetExports(module)) {
             const uint32_t index = matched++;
             if (index < first || written >= capacity) continue;
-            if (out_ordinals != nullptr) out_ordinals[written] = entry->ordinal;
+            if (out_ordinals != nullptr) out_ordinals[written] = entry.ordinal;
             if (out_flags != nullptr) {
                 out_flags[written] =
-                    (entry->is_implemented() ? 1u : 0u) |
-                    (entry->type == rex::runtime::Export::Type::kVariable ? 2u : 0u);
+                    1u | (entry.type == rex::kernel::ExportType::kVariable ? 2u : 0u);
             }
-            WriteSlot(out_names, name_stride, written, table.module_name() + "!" + entry->name);
+            WriteSlot(out_names, name_stride, written,
+                      std::string(module_name) + "!" + std::string(entry.name));
             ++written;
         }
     }
@@ -507,9 +607,35 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetKernelExports(uint32_t first,
     return written;
 }
 
-/// One cvar by registry index: name, live value, default, category, type
-/// (rex::cvar::FlagType), lifecycle, flags (bit0 modified from default, bit1 debug-only).
-/// Returns 0 past the end. Commands have no value; their slots come back empty.
+/// 0.10's numbers for a setting's type and for when it may change, which the host prints.
+static uint32_t SettingTypeNumber(rex::SettingType type) {
+    using enum rex::SettingType;
+    switch (type) {
+        case kBool: return 0u;
+        case kI32: return 1u;
+        case kI64: return 2u;
+        case kU32: return 3u;
+        case kU64: return 4u;
+        case kF64: return 5u;
+        case kString:
+        case kPath: return 6u;
+    }
+    return 6u;
+}
+
+static uint32_t SettingLifecycleNumber(rex::SettingMode mode) {
+    using enum rex::SettingMode;
+    switch (mode) {
+        case kNormal: return 1u;
+        case kInitOnly: return 0u;
+        case kRequiresRestart:
+        case kLockedInGame: return 2u;
+    }
+    return 1u;
+}
+
+/// One setting by registry index: name, live value, default, category (its owner's scope), type,
+/// lifecycle, flags (bit0 modified from default, bit1 debug-only). Returns 0 past the end.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCvarInfo(uint32_t index, char* out_name,
                                                     uint32_t name_capacity, char* out_value,
                                                     uint32_t value_capacity, char* out_default,
@@ -517,34 +643,44 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCvarInfo(uint32_t index, char* out_na
                                                     uint32_t category_capacity,
                                                     uint32_t* out_type, uint32_t* out_lifecycle,
                                                     uint32_t* out_flags) {
-    const auto& registry = rex::cvar::GetRegistry();
+    const std::vector<rex::SettingBase*> registry = REX_SETTINGS().Enumerate();
     if (index >= registry.size()) return 0;
-    const rex::cvar::FlagEntry& entry = registry[index];
+    const rex::SettingBase& entry = *registry[index];
 
-    WriteSlot(out_name, name_capacity, 0, entry.name);
-    WriteSlot(out_value, value_capacity, 0,
-              entry.getter ? entry.getter() : std::string());
-    WriteSlot(out_default, default_capacity, 0, entry.default_value);
-    WriteSlot(out_category, category_capacity, 0, entry.category);
-    if (out_type != nullptr) *out_type = static_cast<uint32_t>(entry.type);
-    if (out_lifecycle != nullptr) *out_lifecycle = static_cast<uint32_t>(entry.lifecycle);
+    const std::string value = entry.GetText();
+    const std::string fallback = entry.GetDefaultText();
+    WriteSlot(out_name, name_capacity, 0, entry.GetName());
+    WriteSlot(out_value, value_capacity, 0, value);
+    WriteSlot(out_default, default_capacity, 0, fallback);
+    WriteSlot(out_category, category_capacity, 0, entry.GetOwner().GetScope());
+    if (out_type != nullptr) *out_type = SettingTypeNumber(entry.GetType());
+    if (out_lifecycle != nullptr) {
+        *out_lifecycle = SettingLifecycleNumber(entry.GetConstraints().mode);
+    }
     if (out_flags != nullptr) {
-        *out_flags = (rex::cvar::HasNonDefaultValue(entry.name) ? 1u : 0u) |
-                     (entry.is_debug_only ? 2u : 0u);
+        *out_flags = (value != fallback ? 1u : 0u) | (entry.GetConstraints().debug_only ? 2u : 0u);
     }
 
     return 1;
 }
 
 REFII_HOST_ABI_EXPORT int32_t RefiiHostGetCvarCount(void) {
-    return static_cast<int32_t>(rex::cvar::GetRegistry().size());
+    return static_cast<int32_t>(REX_SETTINGS().Enumerate().size());
 }
 
-/// Sets one cvar through the registry's own validator — lifecycle, range and allowed-value
-/// checks are its, not ours. Returns 1 when the registry accepted the value.
+/// Sets one setting through the registry's own validator — mode, range and allowed-value checks
+/// are its, not ours, and it takes the old one-word names it knows. Returns 1 when the registry
+/// accepted the value.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostSetCvar(const char* name, const char* value) {
     if (name == nullptr || value == nullptr) return 0;
-    return rex::cvar::SetFlagByName(name, value) ? 1u : 0u;
+    if (const auto set = REX_SETTINGS().SetText(name, value); !set) {
+        // The dev menu and the debug server offer every name to both sides, and a setting such as
+        // idle_screen_minutes lives in Godot alone. Not having it is an answer, not a fault.
+        if (set.error().category == rex::ErrorCategory::kNotFound) return 0;
+        REXLOG_WARN("Refii host bridge: setting {} refused, {}", name, set.error().GetDescription());
+        return 0;
+    }
+    return 1;
 }
 
 /// Resolves one guest path against the live VFS. Returns bit0 = an entry resolved (absolute
@@ -558,26 +694,25 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostVfsResolve(const char* guest_path, char*
     if (out_size != nullptr) *out_size = 0;
     if (out_attributes != nullptr) *out_attributes = 0;
     if (guest_path == nullptr) return 0;
-    rex::Runtime* runtime = rex::Runtime::instance();
-    if (runtime == nullptr || runtime->file_system() == nullptr) return 0;
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    if (title == nullptr) return 0;
+    rex::filesystem::IFileSystem& files = title->GetFileSystem();
 
     uint32_t result = 0;
 
     std::string path(guest_path);
-    std::string link_target;
     const size_t separator = path.find_first_of("\\/");
     const std::string root = separator == std::string::npos ? path : path.substr(0, separator);
-    if (runtime->file_system()->FindSymbolicLink(root, link_target)) {
+    if (const std::optional<std::string> link_target = files.FindLink(root)) {
         result |= 2u;
-        WriteSlot(out_link, link_capacity, 0, link_target);
+        WriteSlot(out_link, link_capacity, 0, *link_target);
     }
 
-    rex::filesystem::Entry* entry = runtime->file_system()->ResolvePath(path);
-    if (entry != nullptr) {
+    if (const auto entry = files.Stat(path)) {
         result |= 1u;
-        WriteSlot(out_absolute, absolute_capacity, 0, entry->absolute_path());
-        if (out_size != nullptr) *out_size = entry->size();
-        if (out_attributes != nullptr) *out_attributes = entry->attributes();
+        WriteSlot(out_absolute, absolute_capacity, 0, entry->absolute_path);
+        if (out_size != nullptr) *out_size = entry->size;
+        if (out_attributes != nullptr) *out_attributes = static_cast<uint32_t>(entry->attributes);
     }
 
     return result;
@@ -585,7 +720,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostVfsResolve(const char* guest_path, char*
 
 /// The guest arena's identity, for OUT-OF-PROCESS memory readers — the gdb-equivalent path.
 ///
-/// The whole guest address space is one named shared-memory object (`Memory::Initialize`
+/// The whole guest address space is one named shared-memory object (`GuestAddressSpace::Initialize`
 /// backs 4GB+512MB with `xenia_memory_<tick>`), so any same-user process can read it without
 /// ptrace: on Linux it is a file in /dev/shm (and a crashed run's leak is a full post-mortem
 /// image); on Windows the mapping is named `Local\xenia_memory_<tick>` and
@@ -599,12 +734,12 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostVfsResolve(const char* guest_path, char*
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGuestArenaInfo(char* out_name, uint32_t name_capacity,
                                                           uint64_t* out_membase) {
     if (out_membase != nullptr) *out_membase = 0;
-    rex::memory::Memory* memory = SafeKernelMemory();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
 
-    WriteSlot(out_name, name_capacity, 0, memory->file_name().string());
+    WriteSlot(out_name, name_capacity, 0, memory->GetFileName().string());
     if (out_membase != nullptr) {
-        *out_membase = reinterpret_cast<uint64_t>(memory->virtual_membase());
+        *out_membase = reinterpret_cast<uint64_t>(memory->GetVirtualMembase());
     }
 
     return 1;
@@ -612,28 +747,32 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGuestArenaInfo(char* out_name, uint32
 
 // ============================ Debug instrumentation batch (ABI 113) ============================
 
-/// One FrameMark per presented host frame. Profiler::Flip() is otherwise called only by the
+/// One FrameMark per presented host frame. Profiler::EndFrame() is otherwise called only by the
 /// command processor, which this build compiles out — so without this the Tracy timeline has no
 /// frame boundaries and the perf snapshot counters never rotate. Calling it here makes
 /// GetSnapshotCounter mean "last frame" and arms the perf_log_csv cvar's per-frame writer.
 ///
-/// THE CVAR IS APPLIED HERE: nothing in the SDK calls rex::perf::SetCsvLogPath, so setting
-/// perf_log_csv (hot-reload) opened no file. Its value is compared each frame and the writer
+/// THE SETTING IS APPLIED HERE (perf_totals::PerfLog). Its value is compared each frame and the writer
 /// reopened on a change ("" closes it). Each accumulator's last-frame count joins its run total.
 REFII_HOST_ABI_EXPORT void RefiiHostFrameMark(void) {
     static std::string csv_applied;
-    std::string csv_wanted = rex::cvar::GetFlagByName("perf_log_csv");
+    std::string csv_wanted = perf_totals::PerfLog().csv.Get();
     if (csv_wanted != csv_applied) {
-        rex::perf::SetCsvLogPath(csv_wanted);
+        rex::platform::SetCSVLogPath(csv_wanted);
         REXLOG_INFO("Refii host bridge: perf_log_csv {}", csv_wanted.empty() ? std::string("closed") : csv_wanted);
         csv_applied = std::move(csv_wanted);
     }
 
-    rex::perf::Profiler::Flip();
+#if REFII_CLASSIC_GPU
+    guest_frame::Serve();
+#endif
+
+    rex::platform::Profiler::EndFrame();
     for (size_t i = 0; i < perf_totals::kCount; ++i) {
-        const auto id = static_cast<rex::perf::CounterId>(i);
-        if (!perf_totals::IsLevel(id)) {
-            perf_totals::g_totals[i].fetch_add(rex::perf::GetSnapshotCounter(id), std::memory_order_relaxed);
+        const std::string_view name = perf_totals::NameOf(i);
+        if (!name.empty() && !perf_totals::IsLevel(name)) {
+            perf_totals::g_totals[i].fetch_add(rex::platform::GetSnapshotCounter(perf_totals::IdOf(i)),
+                                               std::memory_order_relaxed);
         }
     }
 }
@@ -642,12 +781,14 @@ REFII_HOST_ABI_EXPORT void RefiiHostFrameMark(void) {
 /// Accumulators are the LAST FRAME's count; gauges are their value at the last flip.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfSnapshots(int64_t* out_values, char* out_names,
                                                          uint32_t name_stride, uint32_t capacity) {
-    const uint32_t count = static_cast<uint32_t>(rex::perf::CounterId::kCount);
     uint32_t written = 0;
-    for (uint32_t i = 0; i < count && written < capacity; ++i) {
-        const auto id = static_cast<rex::perf::CounterId>(i);
-        if (out_values != nullptr) out_values[written] = rex::perf::GetSnapshotCounter(id);
-        WriteSlot(out_names, name_stride, written, rex::perf::CounterName(id));
+    for (size_t i = 0; i < perf_totals::kCount && written < capacity; ++i) {
+        const std::string_view name = perf_totals::NameOf(i);
+        if (name.empty()) continue;
+        if (out_values != nullptr) {
+            out_values[written] = rex::platform::GetSnapshotCounter(perf_totals::IdOf(i));
+        }
+        WriteSlot(out_names, name_stride, written, std::string(name));
         ++written;
     }
 
@@ -659,7 +800,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfSnapshots(int64_t* out_values, ch
 /// id | (active << 32); plot names are interned because Tracy keeps the pointer.
 ///
 /// AND NO-OPS WHILE THE PROFILER IS NOT STARTED. The SDK builds Tracy with
-/// TRACY_MANUAL_LIFETIME: rex::perf::Profiler::Startup() starts it on demand, and until then
+/// TRACY_MANUAL_LIFETIME: rex::platform::Profiler::Startup() starts it on demand, and until then
 /// the C emit functions assert on the missing profiler data (b171: every payload zone came
 /// through here and the first one aborted the process). The host-side macros carry
 /// TracyIsStarted as their active flag; this is the same gate for the C path. An inactive
@@ -667,7 +808,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfSnapshots(int64_t* out_values, ch
 #ifdef REXGLUE_ENABLE_PROFILING
 /// Brings the profiler up, once. Answers 1 when it is running, 0 when it is not — on Windows that
 /// is a quarantined Tracy library: every module delay-loads it and a missing one starts nothing
-/// (src/tracy/tracy_absent_win.cpp).
+/// (cmake/tracy_absent.cpp of the SDK).
 ///
 /// THE ZONES ARE INERT WITHOUT THIS. The runtime is built with `TRACY_MANUAL_LIFETIME`, which
 /// means the client does nothing until it is started explicitly, and nothing in the tree ever
@@ -675,7 +816,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPerfSnapshots(int64_t* out_values, ch
 /// "the profiler is compiled out" and is not.
 ///
 /// Cheap to leave running: `TRACY_ON_DEMAND` is also set, so the client collects nothing until
-/// the game's own capture (refii_tracy_capture.h, in-process, no socket) connects to it.
+/// the game's own capture (rex_tracy_capture.h, in-process, no socket) connects to it.
 REFII_HOST_ABI_EXPORT int RefiiHostTraceStartup(void) {
     static bool started = false;
     if (!started) {
@@ -838,15 +979,15 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostHeapLookup(uint32_t addr, uint32_t* out_
     if (out_heap_size != nullptr) *out_heap_size = 0;
     if (out_page != nullptr) *out_page = 0;
     if (out_protect != nullptr) *out_protect = 0;
-    rex::memory::Memory* memory = SafeKernelMemory();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    const rex::memory::BaseHeap* heap = memory->LookupHeap(addr);
+    const rex::kernel::BaseHeap* heap = memory->LookupHeap(addr);
     if (heap == nullptr) return 0;
-    if (out_heap_base != nullptr) *out_heap_base = heap->heap_base();
-    if (out_heap_size != nullptr) *out_heap_size = heap->heap_size();
-    if (out_page != nullptr) *out_page = heap->page_size();
+    if (out_heap_base != nullptr) *out_heap_base = heap->GetHeapBase();
+    if (out_heap_size != nullptr) *out_heap_size = heap->GetHeapSize();
+    if (out_page != nullptr) *out_page = heap->GetPageSize();
     uint32_t protect = 0;
-    if (const_cast<rex::memory::BaseHeap*>(heap)->QueryProtect(addr, &protect) &&
+    if (const_cast<rex::kernel::BaseHeap*>(heap)->QueryProtect(addr, &protect) &&
         out_protect != nullptr) {
         *out_protect = protect;
     }
@@ -858,20 +999,19 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostHeapLookup(uint32_t addr, uint32_t* out_
 /// page is heap-tracked and WRITABLE (a write to protected text would fault on the spot), and
 /// only reachable through the loopback debug channel. Returns 1 on the write.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostPoke(uint32_t addr, uint32_t value) {
-    rex::memory::Memory* memory = SafeKernelMemory();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
     if (memory == nullptr || addr < 0x10000u || addr >= 0xC0000000u) return 0;
-    rex::memory::BaseHeap* heap =
-        const_cast<rex::memory::BaseHeap*>(memory->LookupHeap(addr));
+    rex::kernel::BaseHeap* heap = memory->LookupHeap(addr);
     uint32_t protect = 0;
     if (heap == nullptr || !heap->QueryProtect(addr, &protect) ||
-        (protect & rex::memory::kMemoryProtectWrite) == 0) {
+        (protect & rex::kernel::kMemoryProtectWrite) == 0) {
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
     const uint32_t swapped = __builtin_bswap32(value);
-    std::memcpy(base + addr, &swapped, sizeof(swapped));
+    std::memcpy(refii::GuestAt(base, addr), &swapped, sizeof(swapped));
     return 1;
 }
 
@@ -922,8 +1062,8 @@ void Thunk(PPCContext& ctx, uint8_t* base) {
         uint32_t ps = 0u;
         const auto shadows = refii::hostcore::Title().constant_shadows;
         if (shadows != nullptr && shadows(base, &vs, &ps)) {
-            std::memcpy(slot.snapshot, base + vs, kShadowBytes);
-            std::memcpy(slot.snapshot + kShadowBytes, base + ps, kShadowBytes);
+            std::memcpy(slot.snapshot, refii::GuestAt(base, vs), kShadowBytes);
+            std::memcpy(slot.snapshot + kShadowBytes, refii::GuestAt(base, ps), kShadowBytes);
             slot.snapshot_ready.store(1, std::memory_order_release);
         }
     }
@@ -943,20 +1083,21 @@ const std::array<PPCFunc*, kSlots> kThunks = MakeThunks(std::make_integer_sequen
 /// -2 when the address has no dispatch entry (not a recompiled function start), -3 with no
 /// runtime. Probing the same address twice returns its existing slot.
 REFII_HOST_ABI_EXPORT int32_t RefiiHostProbeSet(uint32_t addr) {
-    rex::Runtime* runtime = rex::Runtime::instance();
-    if (runtime == nullptr || runtime->function_dispatcher() == nullptr) return -3;
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    if (title == nullptr) return -3;
     for (int i = 0; i < probe::kSlots; ++i) {
         if (probe::g_slots[i].address.load(std::memory_order_relaxed) == addr) return i;
     }
 
-    PPCFunc* original = runtime->function_dispatcher()->GetFunction(addr);
+    const auto found = title->FindFunction(addr);
+    PPCFunc* const original = found ? *found : nullptr;
     if (original == nullptr) return -2;
     for (int i = 0; i < probe::kSlots; ++i) {
         uint32_t expected = 0;
         if (probe::g_slots[i].address.compare_exchange_strong(expected, addr)) {
             probe::g_slots[i].original = original;
             probe::g_slots[i].hits.store(0, std::memory_order_relaxed);
-            if (!runtime->function_dispatcher()->SetFunction(addr, probe::kThunks[i])) {
+            if (!refii::GuestSpace()->SetFunction(addr, probe::kThunks[i])) {
                 probe::g_slots[i].address.store(0, std::memory_order_relaxed);
                 return -2;
             }
@@ -973,9 +1114,8 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostProbeClear(int32_t slot) {
     if (slot < 0 || slot >= probe::kSlots) return 0;
     const uint32_t addr = probe::g_slots[slot].address.load(std::memory_order_relaxed);
     if (addr == 0) return 0;
-    rex::Runtime* runtime = rex::Runtime::instance();
-    if (runtime != nullptr && runtime->function_dispatcher() != nullptr) {
-        runtime->function_dispatcher()->SetFunction(addr, probe::g_slots[slot].original);
+    if (rex::kernel::GuestAddressSpace* memory = refii::GuestSpace()) {
+        (void)memory->SetFunction(addr, probe::g_slots[slot].original);
     }
 
     probe::g_slots[slot].address.store(0, std::memory_order_relaxed);
@@ -1022,23 +1162,21 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostProbeSnapshotRead(int32_t slot, float* o
 }
 
 /// Every socket in the kernel handle table: handle, bound guest port, host native handle.
+/// The port is 0 for a socket the title bound while RexNet was down.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGuestSockets(uint32_t* out_handles,
                                                         uint32_t* out_ports,
                                                         uint64_t* out_native,
                                                         uint32_t capacity) {
-    rex::system::KernelState* state = rex::system::kernel_state();
-    if (state == nullptr) return 0;
-
-    auto sockets = state->object_table()->GetObjectsByType<rex::system::XSocket>();
     uint32_t written = 0;
-    for (const auto& socket : sockets) {
-        if (written >= capacity) break;
-        if (out_handles != nullptr) out_handles[written] = socket->handle();
-        if (out_ports != nullptr) out_ports[written] = socket->bound_port();
-        if (out_native != nullptr) out_native[written] = socket->native_handle();
-        ++written;
-    }
-
+    refii::WithRunningTitle([&](rex::kernel::TitleRuntime& title) {
+        for (const rex::xam::SocketInfo& socket : rex::xam::ListSockets(title.GetObjectTable())) {
+            if (written >= capacity) break;
+            if (out_handles != nullptr) out_handles[written] = socket.handle;
+            if (out_ports != nullptr) out_ports[written] = socket.port;
+            if (out_native != nullptr) out_native[written] = socket.host_socket;
+            ++written;
+        }
+    });
     return written;
 }
 }  // extern "C"

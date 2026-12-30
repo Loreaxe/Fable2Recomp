@@ -23,7 +23,8 @@
 #include <string_view>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "vfs_hooks_private.h"
 #include "core/guest_state.h"
@@ -123,7 +124,7 @@ uint32_t ImplementationFor(uint8_t* base, uint32_t func) {
     }
 
     // A Lua closure has no implementation pointer to find.
-    if (base[closure + kClosureIsC] == 0 || base[closure + kClosureUpvalues] == 0) {
+    if (refii::GuestByte(base, closure + kClosureIsC) == 0 || refii::GuestByte(base, closure + kClosureUpvalues) == 0) {
         return 0;
     }
 

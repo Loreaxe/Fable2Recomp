@@ -1,7 +1,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_memory.h"

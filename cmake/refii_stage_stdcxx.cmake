@@ -9,7 +9,7 @@
 #        "error: explicit specialization of undeclared template struct
 #         'clock_time_conversion'"
 #
-#   2. The payload imports C++ symbols from librefii_vfs and librexruntime, which this
+#   2. The payload imports C++ symbols from librefii_vfs and the SDK's libraries, which this
 #      build compiles with GCC. libc++ mangles std:: types through an inline namespace
 #      (std::__1::), so those imports would not resolve even if they compiled — and a
 #      std::string constructed by one runtime and destroyed by the other corrupts.

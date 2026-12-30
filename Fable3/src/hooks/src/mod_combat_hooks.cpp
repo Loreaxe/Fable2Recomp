@@ -24,7 +24,8 @@
 #include <string>
 #include <string_view>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 #include "core/rex_payload_bridge.h"
 #include "mod_lua.h"
 #include "mod_seam.h"
@@ -113,10 +114,10 @@ std::string CharString(const uint8_t* base, uint32_t string) {
     return {};
   }
   size_t n = 0;
-  while (n < 96u && base[chars + n] != 0) {
+  while (n < 96u && refii::GuestByte(base, chars + n) != 0) {
     ++n;
   }
-  return modlua::Quoted(std::string_view(reinterpret_cast<const char*>(base + chars), n));
+  return modlua::Quoted(std::string_view(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), n));
 }
 
 int32_t SpellType(const uint8_t* base, uint32_t hit) {
@@ -199,7 +200,7 @@ SwingRecord* SwingOf(uint32_t action) {
 uint32_t CurrentActionOf(const uint8_t* base, uint32_t entity) {
   const uint32_t manager = Component(base, entity, kActionManagerComponent);
   const uint32_t action = Word(base, manager + kManagerCurrentAction);
-  return Plausible(action) && base[action + kActionStopped] == 0u ? action : 0u;
+  return Plausible(action) && refii::GuestByte(base, action + kActionStopped) == 0u ? action : 0u;
 }
 
 /// A delivered hit by `attacker`: counted for the strike that is its current action.
@@ -247,21 +248,21 @@ bool ActionElapsed(const PPCContext& ctx, uint8_t* base, uint32_t action, float&
 }
 
 bool ActionInterruptible(const uint8_t* base, uint32_t action) {
-  return Plausible(action) && base[action + kActionVeto] == 0u && base[action + kActionInterruptAllowed] != 0u;
+  return Plausible(action) && GuestByte(base, action + kActionVeto) == 0u && GuestByte(base, action + kActionInterruptAllowed) != 0u;
 }
 
 /// The anim handler's own grant: `if (!+0x48) +0x49 = 1` (ALLOW_ACTION_INTERRUPT, 0x828a6ad4).
 bool AllowActionInterrupt(uint8_t* base, uint32_t action) {
-  if (!Plausible(action) || base[action + kActionVeto] != 0u) {
+  if (!Plausible(action) || GuestByte(base, action + kActionVeto) != 0u) {
     return false;
   }
-  base[action + kActionInterruptAllowed] = 1u;
+  GuestByte(base, action + kActionInterruptAllowed) = 1u;
   return true;
 }
 
 bool AllowActionInterruptAt(const PPCContext& ctx, uint8_t* base, uint32_t action, float seconds) {
   float elapsed = 0.0f;
-  if (!Plausible(action) || base[action + kActionStopped] != 0u || base[action + kActionVeto] != 0u ||
+  if (!Plausible(action) || GuestByte(base, action + kActionStopped) != 0u || GuestByte(base, action + kActionVeto) != 0u ||
       !ActionElapsed(ctx, base, action, elapsed)) {
     return false;
   }
@@ -293,7 +294,7 @@ void PumpActionInterrupts(const PPCContext& ctx, uint8_t* base) {
     float elapsed = 0.0f;
     // Dropped when the action stops, its clock runs backwards (the address is another action's
     // now) or it never gets there.
-    if (base[pending.action + kActionStopped] != 0u || !ActionElapsed(ctx, base, pending.action, elapsed) ||
+    if (GuestByte(base, pending.action + kActionStopped) != 0u || !ActionElapsed(ctx, base, pending.action, elapsed) ||
         elapsed + 1e-4f < pending.last || ++pending.ticks > kPendingInterruptTicks) {
       pending.action = 0u;
       continue;
@@ -323,15 +324,15 @@ REX_EXTERN(rex_CECHitReceiver_OnHit) {
   const bool pre = modlua::Wants(kHit);
   const bool post = modlua::Wants(kHitLanded);
   const uint32_t victim = Word(base, component + 4u);
-  bool taken = Plausible(component) && Plausible(hit) && Live(base, victim) && base[component + 0x1Cu] != 0u &&
-               (base[component + 0x1Du] != 0u || Word(base, hit + kHitKind) == 10u);
+  bool taken = Plausible(component) && Plausible(hit) && Live(base, victim) && refii::GuestByte(base, component + 0x1Cu) != 0u &&
+               (refii::GuestByte(base, component + 0x1Du) != 0u || Word(base, hit + kHitKind) == 10u);
   if (taken) {
     const uint32_t world = Word(base, Word(base, Word(base, Word(base, Word(base, kGame) + 0xCu) + 0x1Cu) + 4u) + 0x20u);
-    taken = !(Plausible(world) && base[world + 0x11u] != 0u);
+    taken = !(Plausible(world) && refii::GuestByte(base, world + 0x11u) != 0u);
   }
   if (taken && (Word(base, victim + 0x28u) & 0x20u) != 0u) {
     const uint32_t exclusion = Component(base, victim, kHitExclusionComponent);
-    taken = !(exclusion != 0u && base[exclusion + 0x1Cu] != 0u);
+    taken = !(exclusion != 0u && refii::GuestByte(base, exclusion + 0x1Cu) != 0u);
   }
   const uint32_t attacker = taken ? Deref(base, hit + kHitAttacker) : 0u;
   if (taken) {
@@ -346,7 +347,7 @@ REX_EXTERN(rex_CECHitReceiver_OnHit) {
   }
 
   const float damage = Float(base, hit + kHitDamage);
-  const uint8_t knockdown = base[hit + kHitKnockdown];
+  const uint8_t knockdown = refii::GuestByte(base, hit + kHitKnockdown);
   const int32_t spell_type = SpellType(base, hit);
   const int32_t spell_level = static_cast<int32_t>(Word(base, hit + kHitLevel));
   const uint32_t spell_serial = Word(base, hit + kHitSerial);
@@ -374,14 +375,14 @@ REX_EXTERN(rex_CECHitReceiver_OnHit) {
     StoreFloat(base, hit + kHitDamage, carried);
   }
   if (knocked != (knockdown != 0u)) {
-    base[hit + kHitKnockdown] = knocked ? 1u : 0u;
+    refii::GuestByte(base, hit + kHitKnockdown) = knocked ? 1u : 0u;
   }
   __imp__rex_CECHitReceiver_OnHit(ctx, base);
   if (carried != damage && Float(base, hit + kHitDamage) == carried) {
     StoreFloat(base, hit + kHitDamage, damage);
   }
   if (knocked != (knockdown != 0u)) {
-    base[hit + kHitKnockdown] = knockdown;
+    refii::GuestByte(base, hit + kHitKnockdown) = knockdown;
   }
   NoteSwingHit(base, attacker);
   if (post) {
@@ -442,7 +443,7 @@ REX_EXTERN(rex_CECHitResponsePlayAction_OnHit) {
   const uint32_t health = Component(base, victim, kHealthComponent);
   const bool lethal = health != 0u && Lethal(ctx, base, health, hit);
   if (!Live(base, victim) || health == 0u || Word(base, ctx.r5.u32) > 1u || Word(base, hit + kHitKind) == 9u || lethal ||
-      base[hit + kHitReversal] != 0u) {
+      refii::GuestByte(base, hit + kHitReversal) != 0u) {
     __imp__rex_CECHitResponsePlayAction_OnHit(ctx, base);
     return;
   }
@@ -466,13 +467,13 @@ REX_EXTERN(rex_CECHitResponsePlayAction_OnHit) {
 REX_EXTERN(rex_CActionBlock_OnHit) {
   const uint32_t listener = ctx.r3.u32;
   const uint32_t hit = ctx.r4.u32;
-  if (!modlua::Wants(kBlock) || !Plausible(listener) || !Plausible(hit) || base[hit + kHitParried] != 0u) {
+  if (!modlua::Wants(kBlock) || !Plausible(listener) || !Plausible(hit) || refii::GuestByte(base, hit + kHitParried) != 0u) {
     __imp__rex_CActionBlock_OnHit(ctx, base);
     return;
   }
   const uint32_t action = listener - refii::guest::Pick(0x5Cu, 0x54u);
   const uint32_t blocker = OwnerOf(base, action);
-  const bool unblockable = base[hit + kHitUnblockable] != 0u;
+  const bool unblockable = refii::GuestByte(base, hit + kHitUnblockable) != 0u;
   const modlua::Verdict verdict = modlua::Decide(
       ctx, base, kBlock,
       Fields("blocker=%u,player=%d,damage=%.9g,unblockable=%s", Handle(base, blocker), modlua::PlayerOf(base, blocker),
@@ -507,12 +508,12 @@ bool AbilityIsFlourish(const PPCContext& ctx, uint8_t* base, uint32_t ability) {
   }
   PPCContext work = Frame(ctx);
   const uint32_t out = (work.r1.u32 + 0x80u) & ~0xFu;
-  base[out] = 0u;
+  refii::GuestByte(base, out) = 0u;
   work.r3.u64 = properties;
   work.r4.u64 = hash;
   work.r5.u64 = out;
   rex_CAbilityProperties_GetBool(work, base);
-  return work.r3.u32 != 0u && base[out] != 0u;
+  return work.r3.u32 != 0u && refii::GuestByte(base, out) != 0u;
 }
 
 }  // namespace
@@ -561,7 +562,7 @@ REX_EXTERN(rex_CAction_End) {
     __imp__rex_CAction_End(ctx, base);
     return;
   }
-  const bool live = base[action + kActionStarted] != 0u && base[action + kActionEnded] == 0u;
+  const bool live = refii::GuestByte(base, action + kActionStarted) != 0u && refii::GuestByte(base, action + kActionEnded) == 0u;
   const SwingRecord ended = *swing;
   *swing = SwingRecord{};
   --g_swings_live;
@@ -826,7 +827,7 @@ enum CutsceneBit : int32_t { kCutsceneFull = 1, kCutsceneInteractive = 2, kCutsc
 
 int32_t FilledSlots(const uint8_t* base, uint32_t manager) {
   int32_t n = 0;
-  while (n < 5 && base[manager + kSpellSlots + 2u * static_cast<uint32_t>(n)] != 0xFFu) {
+  while (n < 5 && refii::GuestByte(base, manager + kSpellSlots + 2u * static_cast<uint32_t>(n)) != 0xFFu) {
     ++n;
   }
   return n;
@@ -864,7 +865,7 @@ int32_t CutsceneKinds(const PPCContext& ctx, uint8_t* base, int32_t player, bool
   const uint32_t hero = modlua::Hero(base, player);
   const uint32_t component = Live(base, hero) ? Component(base, hero, kPlayerComponent) : 0u;
   int32_t kinds = full ? kCutsceneFull : 0;
-  if (component != 0u && base[component + kPlayerForeground] != 0u) {
+  if (component != 0u && refii::GuestByte(base, component + kPlayerForeground) != 0u) {
     kinds |= kCutsceneInteractive;
   }
   if (component != 0u && Word(base, component + kPlayerLookAtCamera) != 0u &&
@@ -926,7 +927,7 @@ int32_t InCutscene(const PPCContext& ctx, uint8_t* base, int32_t player) {
 
 uint32_t LockedTarget(const PPCContext& ctx, uint8_t* base, int32_t player) {
   const uint32_t targeting = TargetingOf(base, player);
-  if (targeting == 0u || (base[targeting + kTargetingForce] == 0u && !LockHeld(ctx, base, player))) {
+  if (targeting == 0u || (GuestByte(base, targeting + kTargetingForce) == 0u && !LockHeld(ctx, base, player))) {
     return 0u;
   }
   const uint32_t target = TargetOf(ctx, base, targeting);
@@ -966,7 +967,7 @@ int32_t CreatureTier(const uint8_t* base, uint32_t entity) {
   if (tier == 0u) {
     return 0;
   }
-  return (base[tier + 0x1Eu] != 0u ? 1 : 0) | (base[tier + 0x1Du] != 0u ? 2 : 0);
+  return (GuestByte(base, tier + 0x1Eu) != 0u ? 1 : 0) | (GuestByte(base, tier + 0x1Du) != 0u ? 2 : 0);
 }
 
 bool Living(const uint8_t* base, uint32_t entity) {
@@ -1065,7 +1066,7 @@ REX_EXTERN(rex_CECSpellManager_ChargeLevelFromTime) {
   const int32_t top = FilledSlots(base, manager) - 1;
   int32_t want = written <= 0.0 ? 0 : written >= 4.0 ? 4 : static_cast<int32_t>(written);
   want = want > top ? (top < 0 ? 0 : top) : want;
-  if (base[static_cast<uint32_t>(kSingleSlotCharge)] != 0u) {
+  if (refii::GuestByte(base, static_cast<uint32_t>(kSingleSlotCharge)) != 0u) {
     StoreU32(base, first, static_cast<uint32_t>(want));
     StoreU32(base, count, 1u);
   } else {
@@ -1087,7 +1088,7 @@ REX_EXTERN(rex_CECSpellManager_LaunchSlot) {
     return;
   }
   const uint32_t at = manager + kSpellSlots + 2u * static_cast<uint32_t>(slot);
-  const uint8_t held = base[at];
+  const uint8_t held = refii::GuestByte(base, at);
   const int32_t type = held == 0xFFu ? -1 : static_cast<int32_t>(static_cast<int8_t>(held));
   const modlua::Verdict verdict = modlua::Decide(
       ctx, base, kSpellLaunch,
@@ -1101,11 +1102,11 @@ REX_EXTERN(rex_CECSpellManager_LaunchSlot) {
   const bool swap = verdict.Read("type", written) && written == written && written >= 0.0 && written <= 127.0 &&
                     static_cast<int32_t>(written) != type;
   if (swap) {
-    base[at] = static_cast<uint8_t>(static_cast<int32_t>(written));
+    refii::GuestByte(base, at) = static_cast<uint8_t>(static_cast<int32_t>(written));
   }
   __imp__rex_CECSpellManager_LaunchSlot(ctx, base);
   if (swap) {
-    base[at] = held;
+    refii::GuestByte(base, at) = held;
   }
 }
 
@@ -1527,7 +1528,7 @@ REX_EXTERN(rex_lhEntity_RemoveComponent) {
   const uint32_t entity = ctx.r3.u32;
   const int32_t effect = StatusEffectOf(ctx.r4.u32);
   const uint32_t component = effect != 0 && Live(base, entity) ? Component(base, entity, ctx.r4.u32) : 0u;
-  const bool present = component != 0u && base[component + 8u] == 0u;
+  const bool present = component != 0u && refii::GuestByte(base, component + 8u) == 0u;
   __imp__rex_lhEntity_RemoveComponent(ctx, base);
   if (present && modlua::Wants(kStatusEffect)) {
     RaiseStatusEffect(base, entity, effect, false);
@@ -1852,7 +1853,7 @@ REX_EXTERN(rex_VortexComponent_Release) {
 REX_EXTERN(rex_SpellFireball_Impact) {
   const uint32_t spell = ctx.r3.u32;
   const uint32_t struck = ctx.r4.u32;
-  const bool fresh = Plausible(spell) && base[spell + 0xBCu] == 0u;
+  const bool fresh = Plausible(spell) && refii::GuestByte(base, spell + 0xBCu) == 0u;
   const bool wants = fresh && modlua::Wants(kFireballImpact);
   const float px = ctx.v1.f32[3], py = ctx.v1.f32[2], pz = ctx.v1.f32[1];
   const float nx = ctx.v2.f32[3], ny = ctx.v2.f32[2], nz = ctx.v2.f32[1];
@@ -1866,7 +1867,7 @@ REX_EXTERN(rex_SpellFireball_Impact) {
   g_impact_serial = outer_serial;
   g_impact_hits = outer_hits;
   if (fresh) {
-    RecordImpact(Word(base, spell + 0xB8u), px, py, pz, base[spell + 0xBCu] != 0u);
+    RecordImpact(Word(base, spell + 0xB8u), px, py, pz, refii::GuestByte(base, spell + 0xBCu) != 0u);
   }
   if (!wants) {
     return;
@@ -1877,7 +1878,7 @@ REX_EXTERN(rex_SpellFireball_Impact) {
                             "nz=%.9g,detonated=%s,hits=%d,tag=%d",
                             serial, static_cast<int32_t>(Word(base, spell + 0x28u)), Handle(base, caster), modlua::PlayerOf(base, caster),
                             Handle(base, struck), modlua::PlayerOf(base, struck), Fin(px), Fin(py), Fin(pz), Fin(nx), Fin(ny), Fin(nz),
-                            Bool(base[spell + 0xBCu] != 0u), hits, 0));
+                            Bool(refii::GuestByte(base, spell + 0xBCu) != 0u), hits, 0));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1921,7 +1922,7 @@ void NoteChargeStarted(const uint8_t* base, uint32_t entity) {
 
 /// CAction_End for a live charge action of a hero: stated for RaiseChargeEnd after the call.
 bool NoteChargeEnd(const uint8_t* base, uint32_t action) {
-  if (base[action + kActionStarted] == 0u || base[action + kActionEnded] != 0u) {
+  if (GuestByte(base, action + kActionStarted) == 0u || GuestByte(base, action + kActionEnded) != 0u) {
     return false;
   }
   const uint32_t vtable = refii::guest::ToTu3(Word(base, action));
@@ -2003,7 +2004,7 @@ REX_EXTERN(rex_CECSpellManager_SetSpellSlot) {
   const int32_t slot = static_cast<int32_t>(ctx.r4.u32);
   const uint32_t caster = Plausible(manager) ? Word(base, manager + 4u) : 0u;
   if (slot >= 0 && slot <= 4 && Live(base, caster) && modlua::Wants(kSpellPick)) {
-    const uint8_t held = base[manager + kSpellSlots + 2u * static_cast<uint32_t>(slot)];
+    const uint8_t held = refii::GuestByte(base, manager + kSpellSlots + 2u * static_cast<uint32_t>(slot));
     const modlua::Verdict verdict = modlua::Decide(
         ctx, base, kSpellPick,
         Fields("pick='%s',mod='%s',slot=%d,spell=%d,previous=%d,player=%d", "spell", "", slot,

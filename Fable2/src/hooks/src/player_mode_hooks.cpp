@@ -40,7 +40,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/guest_state.h"

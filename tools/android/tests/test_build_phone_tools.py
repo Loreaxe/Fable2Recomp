@@ -19,7 +19,7 @@ def touch(path: Path, text: str = 'x') -> None:
 
 
 class LayDataTests(unittest.TestCase):
-    def test_takes_the_arm64_api31_sysroot_resources_and_sdk_headers(self):
+    def test_takes_the_arm64_api31_sysroot_resources_and_sdk_licences(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             ndk = root / 'ndk'
@@ -32,18 +32,14 @@ class LayDataTests(unittest.TestCase):
             touch(host / 'sysroot/usr/lib/aarch64-linux-android/31/libc.so')
             touch(host / 'sysroot/usr/lib/aarch64-linux-android/30/libc.so')
             touch(host / 'sysroot/usr/lib/aarch64-linux-android/libc++_shared.so')
-            touch(host / 'lib/clang/19/include/arm_neon.h')
-            touch(host / 'lib/clang/19/lib/linux/libclang_rt.builtins-aarch64-android.a')
-            touch(host / 'lib/clang/19/lib/linux/libclang_rt.builtins-arm-android.a')
-            touch(host / 'lib/clang/19/lib/linux/aarch64/libunwind.a')
-            touch(host / 'lib/clang/19/lib/linux/aarch64/libomp.so')
+            touch(host / 'lib/clang/21/include/arm_neon.h')
+            touch(host / 'lib/clang/21/lib/linux/libclang_rt.builtins-aarch64-android.a')
+            touch(host / 'lib/clang/21/lib/linux/libclang_rt.builtins-arm-android.a')
+            touch(host / 'lib/clang/21/lib/linux/aarch64/libunwind.a')
+            touch(host / 'lib/clang/21/lib/linux/aarch64/libomp.so')
             sdk = root / 'sdk'
-            touch(sdk / 'LICENSE')
-            for name, (folder, includes) in phone_tools.THIRD_PARTY.items():
-                for include in includes:
-                    touch(sdk / 'thirdparty' / folder / include / 'header.h')
-            for relative in phone_tools.LICENSES.values():
-                touch(sdk / 'thirdparty' / relative)
+            touch(sdk / 'licenses/LICENSE')
+            touch(sdk / 'licenses/excrypt/LICENSE')
             data = root / 'data'
             data.mkdir()
 
@@ -59,7 +55,8 @@ class LayDataTests(unittest.TestCase):
             self.assertFalse((data / 'resource/lib/linux/libclang_rt.builtins-arm-android.a').exists())
             self.assertTrue((data / 'resource/lib/linux/aarch64/libunwind.a').is_file())
             self.assertFalse((data / 'resource/lib/linux/aarch64/libomp.so').exists())
-            self.assertTrue((data / 'sdk/thirdparty/tracy/public/header.h').is_file())
+            self.assertTrue((data / 'licenses/ReXGlue-LICENSE').is_file())
+            self.assertTrue((data / 'licenses/excrypt/LICENSE').is_file())
             self.assertTrue((data / 'licenses/NDK-toolchain-NOTICE').is_file())
 
 

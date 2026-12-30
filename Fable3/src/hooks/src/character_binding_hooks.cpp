@@ -17,7 +17,7 @@
 //   - The adoption, sub_822FCB20 / sub_822F91D0 (r3 the profile manager, r4 the save's CCharString*,
 //     r5 the user — the join `mr r5,r21` 0x8245A0C8 / `mr r5,r20` 0x8243A9A4).
 //
-// ONE SAVE SET: player two signs in to the shared profile (rexglue shadow xam_user.cpp), so the join
+// ONE SAVE SET: player two signs in to the shared profile (src/runtime sdk_seams.cpp), so the join
 // lists the same saves player one's do (sub_822F5388 / sub_822F1B40 -> `j_XamContentCreateEnumerator(r3 =
 // user, ..)` 0x822F540C; the content layer has one root for every user): `addi r5,r1,0x620+var_580` +
 // `bl sub_822F5388` 0x82459DA0..0x82459DA8 / `addi r5,r1,0x210+var_1B0` + `bl sub_822F1B40`
@@ -129,8 +129,9 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "mod_seam.h"
@@ -142,13 +143,13 @@ REX_EXTERN(__imp__rex_lhSaveManager_AdoptHeroSave);
 REX_EXTERN(rex_Network_IsClient);
 
 extern "C" uint64_t RefiiAchievementBindUser(uint32_t user_index, const char* save);
-// The user a sign-in ask on this thread is for (rexglue shadow xam_user.cpp): the join's own sign-in round
+// The user a sign-in ask on this thread is for (src/runtime sdk_seams.cpp): the join's own sign-in round
 // sub_8236B410 / disc `sub_82364B70` (`mr r4,r21` + `bl` 0x82459B30, disc `mr r4,r20` + `bl` 0x8243A234), asks for
 // the joining pad's user.
 extern "C" void RefiiXamSigninAskFor(int32_t user);
 extern "C" int32_t RefiiHeroSaveChoiceAsk(uint32_t user, const char* names, const char* summaries, uint32_t count,
                                           uint32_t listed, uint32_t present_ms);
-// The shadow content layer (rexglue-net/shadow content_manager.cpp): the couch partner's saves left out of the
+// The content listing (src/runtime sdk_seams.cpp): the couch partner's saves left out of the
 // listings this thread makes while on.
 extern "C" void RefiiContentListingOmitPartnerSaves(int32_t on);
 
@@ -222,10 +223,10 @@ std::string SaveName(const uint8_t* base, uint32_t string) {
     return {};
   }
   size_t n = 0;
-  while (n < 64u && base[chars + n] != 0) {
+  while (n < 64u && refii::GuestByte(base, chars + n) != 0) {
     ++n;
   }
-  return std::string(reinterpret_cast<const char*>(base + chars), n);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), n);
 }
 
 /// Network.IsClient (TU3 0x82209428 / disc 0x82209E50): the session in a game (+0x1C) as a client (+0x1E),
@@ -243,7 +244,7 @@ bool PlayerOnes(const uint8_t* base, uint32_t manager, const std::string& save) 
 
 /// The qualify answered "not valid" without running it.
 void NotValid(PPCContext& ctx, uint8_t* base, uint32_t result) {
-  base[result + kResultValid] = 0u;
+  refii::GuestByte(base, result + kResultValid) = 0u;
   ctx.r3.u64 = 0u;
 }
 
@@ -254,11 +255,11 @@ void Reset(PPCContext& ctx, uint8_t* base, uint32_t result) {
     work.r3.u64 = result + list;
     CallAt(work, base, kListClear);
   }
-  base[result + 0x4u] = 0u;
+  refii::GuestByte(base, result + 0x4u) = 0u;
   StoreU32(base, result + 0x2Cu, 0u);
-  base[result + kResultValid] = 0u;
+  refii::GuestByte(base, result + kResultValid) = 0u;
   StoreU32(base, result + 0x34u, 0u);
-  base[result + 0x38u] = 0u;
+  refii::GuestByte(base, result + 0x38u) = 0u;
 }
 
 /// A save's summary: the words of the statue record the save room builds for it (head note), "" when the
@@ -386,7 +387,7 @@ void Decide(PPCContext& ctx, uint8_t* base, uint32_t manager, uint32_t result, u
     PPCContext probe = ctx;
     probe.r5.u64 = slot;
     __imp__rex_lhSaveManager_QualifyHeroSave(probe, base);
-    const bool passed = base[result + kResultValid] != 0u;
+    const bool passed = refii::GuestByte(base, result + kResultValid) != 0u;
     REXLOG_INFO("Refii co-op: '{}' {} the guest's qualify for user {}'s hero", save, passed ? "passes" : "fails",
                 user);
     if (passed) {

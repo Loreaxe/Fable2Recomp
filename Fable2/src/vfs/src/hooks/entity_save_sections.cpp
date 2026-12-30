@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/entity_save_sections.h"
 #include "core/payload_bridge_fable2.h"

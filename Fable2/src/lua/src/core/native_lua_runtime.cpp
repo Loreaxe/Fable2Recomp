@@ -13,17 +13,11 @@
 #include <string_view>
 #include <vector>
 
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/ppc.h>
-#include <rex/runtime.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 namespace refii::lua {
 namespace {
-REXCVAR_DEFINE_BOOL(lua_trace_script_loads, false, "Lua",
-                    "Log script source paths at the Lua file-load choke point.")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
-
 bool StartsWith(std::string_view value, std::string_view prefix) {
   return value.size() >= prefix.size() && value.substr(0, prefix.size()) == prefix;
 }
@@ -356,7 +350,7 @@ std::string ReadNativeLuaScriptKeyImpl(uint8_t* base, const NativeScriptRequest&
   return ReadValidatedLuaScriptKey(base, request);
 }
 
-extern "C" int32_t refii_bridge_lua_native_script_load_tracing_enabled() { return REXCVAR_GET(lua_trace_script_loads); }
+extern "C" int32_t refii_bridge_lua_native_script_load_tracing_enabled() { return refii_bridge_setting_lua_trace_script_loads(); }
 
 // --- The payload/host C ABI ----------------------------------------------------------
 //

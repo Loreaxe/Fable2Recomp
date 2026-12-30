@@ -4,15 +4,33 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace rex::ui {
-class WindowedApp;
-class WindowedAppContext;
-}  // namespace rex::ui
+/// The title as the host drives it: started on the thread that becomes its UI thread, pumped from
+/// that thread, stopped from it. RefiiApp (refii_app.h) is the one implementation.
+class RefiiHostedApp {
+public:
+    virtual ~RefiiHostedApp() = default;
+
+    /// Loads and launches the title. False leaves the reason in `error`.
+    virtual bool Start(const std::vector<std::string>& arguments, std::string& error) = 0;
+
+    /// Runs the UI thread's waiting work, sleeping up to `wait_ms` for the first of it. False once
+    /// the title has ended or a shutdown was requested.
+    virtual bool Pump(uint32_t wait_ms) = 0;
+
+    /// Asks the guest to stop and pumps until every guest thread has, for at most `budget`. False
+    /// names the threads that have not in `still_running`; the app must then be left alone.
+    virtual bool StopGuest(std::chrono::milliseconds budget, std::string& still_running) = 0;
+
+    /// Unloads the title and shuts the runtime down. Returns the exit code.
+    virtual int Close() = 0;
+};
 
 /// The directory the HOST says owns this install: config, save data and cache.
 ///
@@ -70,7 +88,8 @@ void RefiiNoteEngineState(const char* text);
 const char* RefiiEngineState();
 void RefiiVisitEngineErrors(void (*visit)(void* context, const char* line), void* context);
 
-std::unique_ptr<rex::ui::WindowedApp> CreateRefiiApp(rex::ui::WindowedAppContext& app_context);
+/// The app of the loaded payload, named after the title's config file.
+std::unique_ptr<RefiiHostedApp> CreateRefiiApp();
 
 /// Walks the guest PPC stack back-chain up to `max_frames` saved link-register return addresses.
 template <typename ReadWordFn>

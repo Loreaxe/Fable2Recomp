@@ -20,7 +20,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "entity_step_publisher.h"
@@ -97,7 +98,7 @@ void PublishEntityStep(uint8_t* base, bool from_hf) {
 
   const refii::hostcore::GuestMemoryView memory{base, refii_bridge_guarded_copy_fn()};
   if (refii_bridge_is_classic_renderer() == 0) {
-    base[static_cast<uint32_t>(kRenderLoddingByte)] = 0u;
+    GuestByte(base, static_cast<uint32_t>(kRenderLoddingByte)) = 0u;
   }
   const uint32_t em = refii::fable3::walk::EntityManager(memory);
   const uint32_t dog_p1 = ResolveHeroDog(memory, em, 0x80u);

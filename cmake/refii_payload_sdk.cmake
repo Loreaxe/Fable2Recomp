@@ -13,6 +13,7 @@
 #   zig/            the bundled toolchain: zig + its lib/ (libc, libc++, MinGW CRT)
 #   include/NN/     the include directories, staged verbatim, one per number
 #   include_dirs.cmake  the list, in the order the compiler saw them
+#   compile_definitions.txt  what the SDK's libraries were built with and its headers insist on
 #   <Folder>/hooks/ a title's hook sources (<Folder>/hook_sources.cmake), compiled into the payload on
 #                   the player's machine
 #   payload_core/   the payload's shared sources (payload_core_sources.cmake), compiled into
@@ -22,7 +23,7 @@
 #                     Fable 3), one folder per supported executable
 #
 # NO BINARIES. The generator is refii_recompiler, a library in bin/ beside the runtime it
-# imports, and the libraries the payload links (rexruntime, refii_core, refii_runtime, and a
+# imports, and the libraries the payload links (the SDK's, refii_runtime, and a
 # title's refii_vfs) are the ones the host loads. This directory used to carry a second copy of
 # each and
 # a generator executable with its own CRT, and the generator's dependency on a PATH the
@@ -92,6 +93,15 @@ function(refii_stage_payload_sdk)
                                      "${CMAKE_SOURCE_DIR}/${_folder}")
         endif()
     endforeach()
+    # How the SDK maps the guest's 0xE0000000 view, fixed when it was built: the recompiled code has to
+    # agree with it, and the launcher has no target to take it from.
+    get_target_property(_sdk_definitions rex::base INTERFACE_COMPILE_DEFINITIONS)
+    if(NOT "${_sdk_definitions}" MATCHES "REX_PHYSICAL_OFFSET_IN_CODE=([01])")
+        message(FATAL_ERROR "rex::base states no REX_PHYSICAL_OFFSET_IN_CODE: ${_sdk_definitions}")
+    endif()
+    file(CONFIGURE OUTPUT "${_sdk_dir}/compile_definitions.txt"
+         CONTENT "REX_PHYSICAL_OFFSET_IN_CODE=${CMAKE_MATCH_1}\n")
+
     # The payload's shared sources, which every title's module compiles, hooks or not.
     refii_stage_payload_core_sources("${_sdk_dir}")
 
@@ -140,7 +150,6 @@ function(refii_stage_payload_sdk)
         DEPENDS
             "${_include_manifest}"
             "${CMAKE_SOURCE_DIR}/src/payload/src/payload_export.cpp"
-            "${CMAKE_SOURCE_DIR}/src/payload/src/libcxx_chrono_shim.h"
             "${CMAKE_SOURCE_DIR}/cmake/refii_stage_payload_includes.cmake"
             "${CMAKE_SOURCE_DIR}/cmake/refii_check_staged_includes.cmake"
         COMMENT "Staging the install-time payload build inputs into Godot/build"

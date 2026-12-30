@@ -45,7 +45,7 @@
 
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"

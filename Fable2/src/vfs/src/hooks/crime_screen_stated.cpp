@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_state.h"
 #include "core/gui_native_calls.h"
 #include "hooks/gui_screen_stubs.h"
@@ -159,9 +160,9 @@ extern "C" int32_t refii_crime_screen_open_here(PPCContext* ctx, uint8_t* base, 
         refii::mods::CallVirtual(owner, base, find.r3.u32, 8u);  // vf+32
     }
     const std::string key(service_key);
-    std::memcpy(base + chars, key.c_str(), std::min<size_t>(key.size(), 0x100u));
-    base[chars + std::min<size_t>(key.size(), 0x100u)] = 0;
-    base[chars + 0x110u] = 0;
+    std::memcpy(refii::GuestAt(base, chars), key.c_str(), std::min<size_t>(key.size(), 0x100u));
+    refii::GuestByte(base, chars + std::min<size_t>(key.size(), 0x100u)) = 0;
+    refii::GuestByte(base, chars + 0x110u) = 0;
     for (const auto& [at, text] : {std::pair<uint32_t, uint32_t>{key5, chars}, {key6, chars + 0x110u}}) {
         PPCContext make = frame;
         make.r3.u64 = at;

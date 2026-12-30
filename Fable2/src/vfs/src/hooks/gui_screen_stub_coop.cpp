@@ -23,7 +23,8 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/coop_picker_rule.h"
 #include "core/coop_played_save_rule.h"
@@ -85,7 +86,7 @@ std::string CharStringText(const uint8_t* base, uint32_t handle) {
   const uint32_t data = Plausible(rep) ? LoadU32(base, rep) : 0u;
   const uint32_t length = Plausible(data) ? LoadU32(base, rep + 4u) : 0u;
   for (uint32_t i = 0; i < length && i < 256u; ++i) {
-    const char c = static_cast<char>(base[data + i]);
+    const char c = static_cast<char>(refii::GuestByte(base, data + i));
     if (c == '\0') break;
     text.push_back(c);
   }
@@ -99,9 +100,9 @@ std::string WideText(const uint8_t* base, uint32_t handle) {
   const uint32_t data = Plausible(rep) ? LoadU32(base, rep) : 0u;
   const uint32_t length = Plausible(data) ? LoadU32(base, rep + 4u) : 0u;
   for (uint32_t i = 0; i < length && i < 1024u; ++i) {
-    uint32_t c = (static_cast<uint32_t>(base[data + i * 2u]) << 8) | base[data + i * 2u + 1u];
+    uint32_t c = (static_cast<uint32_t>(refii::GuestByte(base, data + i * 2u)) << 8) | refii::GuestByte(base, data + i * 2u + 1u);
     if (c >= 0xD800u && c < 0xDC00u && i + 1u < length) {
-      const uint32_t low = (static_cast<uint32_t>(base[data + i * 2u + 2u]) << 8) | base[data + i * 2u + 3u];
+      const uint32_t low = (static_cast<uint32_t>(refii::GuestByte(base, data + i * 2u + 2u)) << 8) | refii::GuestByte(base, data + i * 2u + 3u);
       if (low >= 0xDC00u && low < 0xE000u) {
         c = 0x10000u + ((c - 0xD800u) << 10) + (low - 0xDC00u);
         ++i;
@@ -189,7 +190,7 @@ std::string RepChars(const uint8_t* base, uint32_t rep) {
   std::string text;
   const uint32_t chars = Plausible(rep) ? LoadU32(base, rep) : 0u;
   for (uint32_t i = 0; Plausible(chars) && i < 256u; ++i) {
-    const char c = static_cast<char>(base[chars + i]);
+    const char c = static_cast<char>(refii::GuestByte(base, chars + i));
     if (c == '\0') break;
     text.push_back(c);
   }
@@ -303,7 +304,7 @@ void Release(PPCContext& ctx, uint8_t* base, const Scratch& s, const Row& row) {
 /// A slider's own left / right without its sound (`sub_82881D60`, the slider vtable's slot 2, TU1 0x82881D60): with
 /// +12, `SetValue(+40 ∓ 1 / (float)+44)` (30 left, 31 right), answering 1. Its two `sub_82371E80` sounds are dropped.
 bool StepSlider(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t slider, uint32_t code) {
-  if (base[slider + 12u] == 0u || (code != 30u && code != 31u)) {
+  if (refii::GuestByte(base, slider + 12u) == 0u || (code != 30u && code != 31u)) {
     return false;
   }
   const float step = 1.0f / static_cast<float>(static_cast<int32_t>(LoadU32(base, slider + 44u)));
@@ -320,13 +321,13 @@ bool StepSlider(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t slide
 /// and +25 (enabled); 30 steps down when `+36 > 0` or it wraps (+60), 31 up when `+36 < count - 1` or it wraps,
 /// through SetIndex `sub_828821D0` (which states `@PickBox.Set`), answering 1 for either code.
 bool StepPickBox(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t pickbox, uint32_t code) {
-  if (base[pickbox + 12u] == 0u || base[pickbox + 25u] == 0u || (code != 30u && code != 31u)) {
+  if (refii::GuestByte(base, pickbox + 12u) == 0u || refii::GuestByte(base, pickbox + 25u) == 0u || (code != 30u && code != 31u)) {
     return false;
   }
   const int32_t index = static_cast<int32_t>(LoadU32(base, pickbox + 36u));
   const uint32_t options = LoadU32(base, pickbox + 48u);
   const int32_t count = options != 0u ? static_cast<int32_t>((LoadU32(base, pickbox + 52u) - options) / 4u) : 0;
-  const bool wraps = base[pickbox + 60u] != 0u;
+  const bool wraps = refii::GuestByte(base, pickbox + 60u) != 0u;
   if (code == 30u && (index > 0 || wraps)) {
     Call(ctx, base, s.frame, 0x828821D0u, {pickbox, static_cast<uint32_t>(index - 1)});
   } else if (code == 31u && (index < count - 1 || wraps)) {
@@ -367,7 +368,7 @@ void Finish(PPCContext& ctx, uint8_t* base, uint32_t h);
 
 /// The peer arrived — see its stub below.
 void PeerArrived(PPCContext& ctx, uint8_t* base, uint32_t h) {
-  const bool present = base[h + 296u] != 0u;
+  const bool present = refii::GuestByte(base, h + 296u) != 0u;
   WriteButtons(ctx, base, h);
   SetConnecting(h, !present);
   if (present) {
@@ -381,7 +382,7 @@ void PeerArrived(PPCContext& ctx, uint8_t* base, uint32_t h) {
 
 /// SetAccepted's kept half (see its stub below): the page's accepted byte and the statement.
 void SetAccepted(uint8_t* base, uint32_t map, uint32_t prefix, bool accepted) {
-  base[map + 16u] = accepted ? 1u : 0u;
+  refii::GuestByte(base, map + 16u) = accepted ? 1u : 0u;
   const std::string page = CharStringText(base, prefix);
   Post("@Coop.Accepted", {Hex(map), page, Bit(accepted)});
   REXLOG_INFO("Refii co-op screen: '{}' {}accepted", page, accepted ? "" : "not ");
@@ -398,8 +399,8 @@ void SendReady(PPCContext& ctx, uint8_t* base, bool accepted, bool left) {
   const Scratch s = Claim(ctx);
   const uint32_t packet = s.data;
   StoreU32(base, packet, Address(0x820A62ACu));
-  base[packet + 4u] = accepted ? 1u : 0u;
-  base[packet + 5u] = left ? 1u : 0u;
+  refii::GuestByte(base, packet + 4u) = accepted ? 1u : 0u;
+  refii::GuestByte(base, packet + 5u) = left ? 1u : 0u;
   Call(ctx, base, s.frame, 0x823CD580u, {LoadU32(base, game + 0x8Cu), packet, 0u});
 }
 
@@ -427,13 +428,13 @@ Picker g_picker;
 /// `stb r27,0x130(r28)` (0x8243B4F0 / disc 0x8247C7A8). Dropped: the selector's slide 5, three show/hide and
 /// the UI sound. Stated as `@CoopPicker.Shown screen 0|1`.
 void SetPickerShown(PPCContext& ctx, uint8_t* base, uint32_t h, bool shown) {
-  if (shown == (base[h + 304u] != 0u)) {
+  if (shown == (refii::GuestByte(base, h + 304u) != 0u)) {
     return;
   }
   if (!shown) {
     WriteButtons(ctx, base, h);
   }
-  base[h + 304u] = shown ? 1u : 0u;
+  refii::GuestByte(base, h + 304u) = shown ? 1u : 0u;
   g_picker.screen = h;
   g_picker.shown = shown;
   Post("@CoopPicker.Shown", {Hex(h), Bit(shown)});
@@ -662,9 +663,9 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   const uint32_t pres = BookPresentation(base);
 
   StoreU32(base, h + 388u, 0u);
-  base[h + 272u] = 1u;
-  base[h + 273u] = 1u;
-  base[h + 296u] = 0u;
+  refii::GuestByte(base, h + 272u) = 1u;
+  refii::GuestByte(base, h + 273u) = 1u;
+  refii::GuestByte(base, h + 296u) = 0u;
 
   const auto two = [&]() {
     const uint32_t players = LoadU32(base, game + 0x58u);
@@ -672,35 +673,35 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
     return Plausible(slot) ? LoadU32(base, slot) : 0u;
   };
   const uint32_t render = Call(ctx, base, s.frame, 0x828E5A78u, {two()});
-  base[h + 297u] = Plausible(render) && (base[render + 0x90u] & 0x40u) != 0u ? 1u : 0u;
+  refii::GuestByte(base, h + 297u) = Plausible(render) && (refii::GuestByte(base, render + 0x90u) & 0x40u) != 0u ? 1u : 0u;
 
   const uint32_t meter_owner = LoadU32(base, gui + 0x20u);
   const uint32_t meter = Plausible(meter_owner) ? LoadU32(base, meter_owner + 0x2Cu) : 0u;
   if (Plausible(meter)) {
-    base[meter + 2u] = 1u;
-    base[meter + 0x24u] = 0u;
-    base[meter + 0x25u] = 0u;
+    refii::GuestByte(base, meter + 2u) = 1u;
+    refii::GuestByte(base, meter + 0x24u) = 0u;
+    refii::GuestByte(base, meter + 0x25u) = 0u;
     Call(ctx, base, s.frame, 0x823D1458u, {meter});
   }
 
   const uint32_t model = Call(ctx, base, s.frame, 0x8222C1B8u, {two()});
-  const bool shaped = Plausible(model) && (base[model + 0x90u] & 0x40u) != 0u;
-  base[h + 270u] = shaped && (Call(ctx, base, s.frame, 0x824352A0u, {h, model}) & 0xFFu) != 0u ? 1u : 0u;
+  const bool shaped = Plausible(model) && (refii::GuestByte(base, model + 0x90u) & 0x40u) != 0u;
+  refii::GuestByte(base, h + 270u) = shaped && (Call(ctx, base, s.frame, 0x824352A0u, {h, model}) & 0xFFu) != 0u ? 1u : 0u;
 
   const std::string level = LevelName(ctx, base, s.frame, game);
   const bool child_level =
-      base[h + 270u] != 0u && !SameIgnoringCase(level, RepChars(base, LoadU32(base, Address(0x8349816Cu))));
-  base[h + 298u] = 0u;
-  base[h + 271u] = child_level ? 1u : 0u;
-  if (base[h + 297u] != 0u) {
+      refii::GuestByte(base, h + 270u) != 0u && !SameIgnoringCase(level, RepChars(base, LoadU32(base, Address(0x8349816Cu))));
+  refii::GuestByte(base, h + 298u) = 0u;
+  refii::GuestByte(base, h + 271u) = child_level ? 1u : 0u;
+  if (refii::GuestByte(base, h + 297u) != 0u) {
     const uint32_t age = ComponentOf(base, render, 122u);
-    if (age != 0u && Call(ctx, base, s.frame, 0x821C2A18u, {age}) == 1u && base[h + 270u] == 0u &&
+    if (age != 0u && Call(ctx, base, s.frame, 0x821C2A18u, {age}) == 1u && refii::GuestByte(base, h + 270u) == 0u &&
         SameIgnoringCase(level, RepChars(base, LoadU32(base, Address(0x834981D0u))))) {
-      base[h + 298u] = 1u;
+      refii::GuestByte(base, h + 298u) = 1u;
     }
   }
 
-  if (base[h + 297u] == 0u) {
+  if (refii::GuestByte(base, h + 297u) == 0u) {
     refii::mods::StoreF32(base, Address(0x833193D8u), 0.5f);
     refii::mods::StoreF32(base, Address(0x833193D4u), 0.5f);
   }
@@ -710,11 +711,11 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   Call(ctx, base, s.frame, 0x829C0438u, {h + 32u, 0u});
 
   const uint32_t appearance = Call(ctx, base, s.frame, 0x824380D0u, {h});
-  base[h + 299u] = 0u;
+  refii::GuestByte(base, h + 299u) = 0u;
   StoreU32(base, Address(0x83496BB4u), appearance);
-  if (base[h + 297u] != 0u) {
+  if (refii::GuestByte(base, h + 297u) != 0u) {
     const bool changed = (Call(ctx, base, s.frame, 0x824352A0u, {h, render}) & 0xFFu) != 0u;
-    base[h + 299u] = changed != (base[h + 270u] != 0u) ? 1u : 0u;
+    refii::GuestByte(base, h + 299u) = changed != (refii::GuestByte(base, h + 270u) != 0u) ? 1u : 0u;
   }
 
   const uint32_t pickbox_builders[3][2] = {{0x82435FC0u, 0x834980B4u}, {0x82436178u, 0x834980B8u},
@@ -732,15 +733,15 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
                 h);
   }
 
-  base[h + 268u] = 0u;
-  base[h + 269u] = 1u;
-  base[h + 48u] = 0u;
-  base[h + 160u] = 0u;
+  refii::GuestByte(base, h + 268u) = 0u;
+  refii::GuestByte(base, h + 269u) = 1u;
+  refii::GuestByte(base, h + 48u) = 0u;
+  refii::GuestByte(base, h + 160u) = 0u;
 
   const uint32_t user = LoadU32(base, Address(0x83496AF8u));
   const uint32_t net = LoadU32(base, game + 0x8Cu);
   const bool local = LoadU32(base, game + 0x11Cu) == 2u;
-  const bool joiner = !local && Plausible(net) && base[net + 0x34u] != 0u && base[net + 0x36u] != 0u;
+  const bool joiner = !local && Plausible(net) && refii::GuestByte(base, net + 0x34u) != 0u && refii::GuestByte(base, net + 0x36u) != 0u;
   if (local) {
     StoreU32(base, h + 288u, user);
     const uint32_t record = Call(ctx, base, s.frame, 0x82264230u, {LoadU32(base, game + 156u), 2u});
@@ -752,15 +753,15 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
     StoreU32(base, h + 288u, user);
   }
 
-  Post("@Coop.Enter", {Hex(h), local ? "0" : joiner ? "2" : "1", Bit(base[h + 297u] != 0u), Bit(base[h + 298u] != 0u),
-                       Bit(base[h + 270u] != 0u), Bit(base[h + 271u] != 0u), Bit(base[h + 299u] != 0u),
+  Post("@Coop.Enter", {Hex(h), local ? "0" : joiner ? "2" : "1", Bit(refii::GuestByte(base, h + 297u) != 0u), Bit(refii::GuestByte(base, h + 298u) != 0u),
+                       Bit(refii::GuestByte(base, h + 270u) != 0u), Bit(refii::GuestByte(base, h + 271u) != 0u), Bit(refii::GuestByte(base, h + 299u) != 0u),
                        std::to_string(static_cast<int32_t>(LoadU32(base, h + 288u))),
                        std::to_string(static_cast<int32_t>(LoadU32(base, h + 300u)))});
   if (!local && !joiner) {
     PeerArrived(ctx, base, h);
   }
 
-  base[h + 492u] = 1u;
+  refii::GuestByte(base, h + 492u) = 1u;
   g_figures_screen = h;
   g_figures_clock = 0.0f;
   // OURS: a visit starts with no listing on record. The listing below runs only when player two may bring a
@@ -772,10 +773,10 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   // player two's hero would be written into that save. A sign-in change that shows this screen again loses no
   // pick by this: the game clears the name itself before it does (`sub_82311C40` 0x82311E78, `sub_82439F28`
   // 0x82439F98), on this same condition.
-  if (base[h + 297u] == 0u) {
+  if (refii::GuestByte(base, h + 297u) == 0u) {
     ClearChosenSave(ctx, base, s);
   }
-  if (base[h + 297u] == 0u || (base[h + 298u] != 0u && local)) {
+  if (refii::GuestByte(base, h + 297u) == 0u || (refii::GuestByte(base, h + 298u) != 0u && local)) {
     PPCContext list = ctx;
     list.r1.u32 = s.frame;
     list.r3.u32 = h;
@@ -788,8 +789,8 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnEnter) {
   }
   WriteButtons(ctx, base, h);
   REXLOG_INFO("Refii co-op screen: 0x{:08X} entered ({}, player two {}{}{})", h,
-              local ? "local" : joiner ? "joiner" : "host", base[h + 297u] != 0u ? "present" : "absent",
-              base[h + 298u] != 0u ? ", a hero" : "", base[h + 270u] != 0u ? ", a child" : "");
+              local ? "local" : joiner ? "joiner" : "host", refii::GuestByte(base, h + 297u) != 0u ? "present" : "absent",
+              refii::GuestByte(base, h + 298u) != 0u ? ", a hero" : "", refii::GuestByte(base, h + 270u) != 0u ? ", a child" : "");
 }
 
 // ---- Update (vtable +16), Finish, OnExit (vtable +36) ------------------------------------------------------
@@ -833,16 +834,16 @@ REX_EXTERN(rex_lhGuiCoopScreen_Update) {
   const Scratch s = Claim(ctx);
   const float dt = GuiDelta(base);
 
-  if (base[h + 268u] == 0u && base[h + 48u] != 0u && base[h + 160u] != 0u) {
+  if (refii::GuestByte(base, h + 268u) == 0u && refii::GuestByte(base, h + 48u) != 0u && refii::GuestByte(base, h + 160u) != 0u) {
     Call(ctx, base, s.frame, 0x82437168u, {h});
     Finish(ctx, base, h);
   }
 
   const uint32_t net = LoadU32(base, game + 0x8Cu);
-  const bool session = Plausible(net) && base[net + 52u] != 0u;
-  const bool host = session && base[net + 53u] != 0u;
-  const bool joiner = session && base[net + 54u] != 0u;
-  if ((host && base[h + 272u] != 0u) || (joiner && base[h + 273u] != 0u)) {
+  const bool session = Plausible(net) && refii::GuestByte(base, net + 52u) != 0u;
+  const bool host = session && refii::GuestByte(base, net + 53u) != 0u;
+  const bool joiner = session && refii::GuestByte(base, net + 54u) != 0u;
+  if ((host && refii::GuestByte(base, h + 272u) != 0u) || (joiner && refii::GuestByte(base, h + 273u) != 0u)) {
     const uint32_t packet = s.data;
     StoreU32(base, packet, Address(0x820A62A0u));
     refii::mods::StoreF32(base, packet + 4u, SliderValue(ctx, base, s, h, 0u));
@@ -854,26 +855,26 @@ REX_EXTERN(rex_lhGuiCoopScreen_Update) {
     StoreU32(base, packet + 28u, LoadU32(base, h + 44u));
     StoreU32(base, packet + 32u, LoadU32(base, h + 156u));
     Call(ctx, base, s.frame, 0x8234AC00u, {net, packet, 0u});
-    base[h + 272u] = 0u;
-    base[h + 273u] = 0u;
+    refii::GuestByte(base, h + 272u) = 0u;
+    refii::GuestByte(base, h + 273u) = 0u;
   }
 
-  if (base[h + 268u] == 0u) {
-    if (base[h + 296u] == 0u) {
+  if (refii::GuestByte(base, h + 268u) == 0u) {
+    if (refii::GuestByte(base, h + 296u) == 0u) {
       if (LoadU32(base, game + 0x11Cu) == 1u && host) {
-        const bool ready = base[net + 221u] != 0u ? base[net + 241u] != 0u : true;
+        const bool ready = refii::GuestByte(base, net + 221u) != 0u ? refii::GuestByte(base, net + 241u) != 0u : true;
         if (ready) {
-          base[h + 296u] = 1u;
+          refii::GuestByte(base, h + 296u) = 1u;
           Post("@Coop.Peer", {Hex(h), "1"});
           PeerArrived(ctx, base, h);
         }
       } else {
-        base[h + 296u] = 1u;
+        refii::GuestByte(base, h + 296u) = 1u;
         Post("@Coop.Peer", {Hex(h), "1"});
       }
     }
 
-    if (base[h + 492u] != 0u) {
+    if (refii::GuestByte(base, h + 492u) != 0u) {
       if (g_figures_screen != h) {
         g_figures_screen = h;
         g_figures_clock = 0.0f;
@@ -905,19 +906,19 @@ REX_EXTERN(rex_lhGuiCoopScreen_Update) {
           work.r3.u32 = h;
           rex_lhCoopScreen_SpawnPreviewMannequin(work, base);
         }
-        base[h + 492u] = 0u;
+        refii::GuestByte(base, h + 492u) = 0u;
         REXLOG_INFO("Refii co-op screen: 0x{:08X} built its figures after {:.2f} s (hero one's model {:08X})", h,
                     g_figures_clock, model);
       }
     }
     // Not the original's: the joiner's played save, once the figures stand and while the right page is neither
     // accepted nor under its picker (the picker's cursor is the commit's).
-    if (base[h + 492u] == 0u && base[h + 160u] == 0u && base[h + 304u] == 0u) {
+    if (refii::GuestByte(base, h + 492u) == 0u && refii::GuestByte(base, h + 160u) == 0u && refii::GuestByte(base, h + 304u) == 0u) {
       CommitPlayedSave(ctx, base, s, h);
     }
   }
 
-  if (base[h + 268u] != 0u) {
+  if (refii::GuestByte(base, h + 268u) != 0u) {
     const uint32_t qm = LoadU32(base, gui + 0x1Cu);
     const float left = refii::mods::LoadF32(base, h + 256u) - dt;
     refii::mods::StoreF32(base, h + 256u, left);
@@ -957,7 +958,7 @@ REX_EXTERN(rex_lhGuiCoopScreen_Update) {
 namespace {
 
 void Finish(PPCContext& ctx, uint8_t* base, uint32_t h) {
-  if (base[h + 268u] != 0u) {
+  if (refii::GuestByte(base, h + 268u) != 0u) {
     return;
   }
   const uint32_t game = Game(base);
@@ -967,9 +968,9 @@ void Finish(PPCContext& ctx, uint8_t* base, uint32_t h) {
   }
   const Scratch s = Claim(ctx);
   const uint32_t net = LoadU32(base, game + 0x8Cu);
-  if (base[h + 297u] == 0u && Plausible(net) && base[net + 52u] != 0u && base[net + 54u] != 0u) {
+  if (refii::GuestByte(base, h + 297u) == 0u && Plausible(net) && refii::GuestByte(base, net + 52u) != 0u && refii::GuestByte(base, net + 54u) != 0u) {
     const uint32_t fader = LoadU32(base, gui + 0x40u);
-    base[fader + 0x2Cu] = 1u;
+    refii::GuestByte(base, fader + 0x2Cu) = 1u;
     PPCContext fade = ctx;
     fade.r1.u32 = s.frame;
     fade.r3.u32 = fader;
@@ -977,22 +978,22 @@ void Finish(PPCContext& ctx, uint8_t* base, uint32_t h) {
     fade.f1.f64 = 6.0;
     refii::mods::CallGuest(fade, base, Address(0x823CE950u));
   }
-  if (base[h + 304u] != 0u) {
+  if (refii::GuestByte(base, h + 304u) != 0u) {
     SetPickerShown(ctx, base, h, false);
   }
-  base[h + 268u] = 1u;
+  refii::GuestByte(base, h + 268u) = 1u;
   refii::mods::StoreF32(base, h + 256u, 1.0f);
-  base[h + 269u] = 0u;
+  refii::GuestByte(base, h + 269u) = 0u;
   Post("@Coop.Closing", {Hex(h)});
 
-  if (LoadU32(base, game + 0x11Cu) != 2u || (base[h + 297u] != 0u && base[h + 298u] == 0u)) {
+  if (LoadU32(base, game + 0x11Cu) != 2u || (refii::GuestByte(base, h + 297u) != 0u && refii::GuestByte(base, h + 298u) == 0u)) {
     return;
   }
   const uint32_t record = Call(ctx, base, s.frame, 0x82264230u, {LoadU32(base, game + 0x9Cu), 2u});
   if (Plausible(record)) {
     const uint32_t user = LoadU32(base, record + 0x28u);
     const bool signed_in = user < 32u && ((1u << user) & LoadU32(base, Address(0x83496A70u))) != 0u;
-    base[record + 0x40u] = signed_in ? 1u : 0u;
+    refii::GuestByte(base, record + 0x40u) = signed_in ? 1u : 0u;
     if (!signed_in) {
       StoreU32(base, record + 0x38u, 0u);
       StoreU32(base, record + 0x3Cu, 0u);
@@ -1005,9 +1006,9 @@ void Finish(PPCContext& ctx, uint8_t* base, uint32_t h) {
         StoreU32(base, record + 0x38u, LoadU32(base, info));
         StoreU32(base, record + 0x3Cu, LoadU32(base, info + 4u));
       }
-      if (base[h + 298u] != 0u) {
+      if (refii::GuestByte(base, h + 298u) != 0u) {
         const uint32_t hero = Call(ctx, base, s.frame, 0x8229EE78u, {record});
-        if (Plausible(hero) && (base[hero + 0x90u] & 0x40u) != 0u) {
+        if (Plausible(hero) && (refii::GuestByte(base, hero + 0x90u) & 0x40u) != 0u) {
           const uint32_t saved = ComponentOf(base, hero, 57u);
           if (saved != 0u) {
             Call(ctx, base, s.frame, 0x824DF018u, {saved});
@@ -1091,7 +1092,7 @@ void Leave(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, bool le
 /// the filter's timings the row's +16 / +20 feed it, the step sounds, the accept opacities; 38's gamer card
 /// `sub_82CC2E98` (only when +496 != -1, which nothing sets).
 void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint32_t code) {
-  if (base[h + 48u] != 0u) {
+  if (refii::GuestByte(base, h + 48u) != 0u) {
     if (code == 37u) {
       UnreadyLeft(ctx, base, h);
     }
@@ -1105,7 +1106,7 @@ void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       if ((code == 28u && row > 0) || (code == 29u && row < 1)) {
         Call(ctx, base, s.frame, 0x829C0438u, {h + 32u, static_cast<uint32_t>(to)});
       }
-      base[h + 272u] = 1u;
+      refii::GuestByte(base, h + 272u) = 1u;
       break;
     }
     case 36u:
@@ -1113,7 +1114,7 @@ void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       SendReady(ctx, base, true, true);
       break;
     case 37u:
-      if (base[h + 298u] == 0u) {
+      if (refii::GuestByte(base, h + 298u) == 0u) {
         Leave(ctx, base, s, h, true);
       }
       break;
@@ -1124,7 +1125,7 @@ void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       const bool stepped = StepSlider(ctx, base, s, slider.widget, code);
       Release(ctx, base, s, slider);
       if (stepped) {
-        base[h + 272u] = 1u;
+        refii::GuestByte(base, h + 272u) = 1u;
       }
       break;
     }
@@ -1158,13 +1159,13 @@ void PageOne(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
 ///    the henchman's figure `lhCoopScreen_SpawnPreviewMannequin` (0x8243949C | 0x8247A694).
 /// Dropped: the repeat filter `sub_828818E8` (0x82438D14 | `sub_82841730`) and its timings, every UI sound.
 void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint32_t code) {
-  if (base[h + 160u] != 0u) {
+  if (refii::GuestByte(base, h + 160u) != 0u) {
     if (code == 37u) {
       UnreadyRight(ctx, base, h);
     }
     return;
   }
-  if (base[h + 304u] != 0u) {
+  if (refii::GuestByte(base, h + 304u) != 0u) {
     const int32_t cursor = static_cast<int32_t>(LoadU32(base, h + 392u));
     if (code == 30u || code == 31u) {
       const int32_t own = static_cast<int32_t>(OwnSaveIndex(ctx, base, s.frame, h));
@@ -1175,7 +1176,7 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       SetPickerCursor(base, h, to);
     } else if (code == 36u) {
       const uint32_t header = LoadU32(base, h + 452u) + refii::guest::SaveRecordStride() * static_cast<uint32_t>(cursor);
-      if (refii::guest::Current() != refii::guest::Build::kTu1 || base[header + 24u] != 0u) {
+      if (refii::guest::Current() != refii::guest::Build::kTu1 || refii::GuestByte(base, header + 24u) != 0u) {
         PPCContext commit = ctx;
         commit.r1.u32 = s.frame;
         commit.r3.u32 = h;
@@ -1194,9 +1195,9 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
   switch (code) {
     case 28u:
     case 29u:
-      if (base[h + 271u] == 0u && ((code == 28u && row > 0) || (code == 29u && row < 2))) {
+      if (refii::GuestByte(base, h + 271u) == 0u && ((code == 28u && row > 0) || (code == 29u && row < 2))) {
         Call(ctx, base, s.frame, 0x829C0438u, {h + 144u, static_cast<uint32_t>(code == 28u ? row - 1 : row + 1)});
-        base[h + 273u] = 1u;
+        refii::GuestByte(base, h + 273u) = 1u;
       }
       break;
     case 36u: {
@@ -1204,7 +1205,7 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       // the test below asks whether a save is chosen.
       CommitPlayedSave(ctx, base, s, h);
       Call(ctx, base, s.frame, 0x8243C0A0u, {h + 480u});
-      const bool saves = base[h + 297u] == 0u || (base[h + 298u] != 0u && local);
+      const bool saves = refii::GuestByte(base, h + 297u) == 0u || (refii::GuestByte(base, h + 298u) != 0u && local);
       if (saves && (Call(ctx, base, s.frame, 0x8243AE90u, {h}) & 0xFFu) == 0u) {
         QueueWarning(ctx, base, s, h, 39u, "GUI_COOP_PROGRESS_WONT_BE_SAVED");
       }
@@ -1227,8 +1228,8 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       break;
     }
     case 37u:
-      if (base[h + 298u] == 0u) {
-        if (base[h + 297u] == 0u) {
+      if (refii::GuestByte(base, h + 298u) == 0u) {
+        if (refii::GuestByte(base, h + 297u) == 0u) {
           ClearChosenSave(ctx, base, s);
         }
         Leave(ctx, base, s, h, false);
@@ -1289,7 +1290,7 @@ void PageTwo(PPCContext& ctx, uint8_t* base, const Scratch& s, uint32_t h, uint3
       const bool stepped = StepPickBox(ctx, base, s, box.widget, code);
       Release(ctx, base, s, box);
       if (stepped) {
-        base[h + 273u] = 1u;
+        refii::GuestByte(base, h + 273u) = 1u;
         if (row == 0) {
           PPCContext work = ctx;
           work.r1.u32 = s.frame;
@@ -1314,12 +1315,12 @@ REX_EXTERN(rex_lhGuiCoopScreen_OnScreenAction) {
   const uint32_t h = ctx.r3.u32;
   const uint32_t code = ctx.r4.u32;
   const uint32_t player = ctx.r5.u32;
-  if (base[h + 268u] != 0u || !Plausible(Game(base))) {
+  if (refii::GuestByte(base, h + 268u) != 0u || !Plausible(Game(base))) {
     return;
   }
   const Scratch s = Claim(ctx);
   if (player == 1u) {
-    if (base[h + 304u] == 0u) {
+    if (refii::GuestByte(base, h + 304u) == 0u) {
       PageOne(ctx, base, s, h, code);
     }
   } else if (player == 2u) {
@@ -1384,7 +1385,7 @@ bool DispatchCoopValue(PPCContext& ctx, uint8_t* base, const std::string& name) 
   }
   const Scratch s = Claim(ctx);
   const uint32_t h = ScreenHandler(ctx, base, s.frame, 24u, 0x820B3C8Cu);
-  if (h == 0u || base[h + 268u] != 0u || base[h + (split ? 48u : 160u)] != 0u) {
+  if (h == 0u || GuestByte(base, h + 268u) != 0u || GuestByte(base, h + (split ? 48u : 160u)) != 0u) {
     REXLOG_INFO("Refii co-op screen: '{}' dropped — no open co-op page takes it", name);
     return true;
   }
@@ -1395,14 +1396,14 @@ bool DispatchCoopValue(PPCContext& ctx, uint8_t* base, const std::string& name) 
     set.f1.f64 = value;
     refii::mods::CallGuest(set, base, Address(row == 0 ? 0x824370F8u : 0x82437088u));
   } else if (row == 0) {
-    const uint32_t index = static_cast<uint32_t>(static_cast<int32_t>(value)) + (base[h + 270u] != 0u ? 6u : 0u);
+    const uint32_t index = static_cast<uint32_t>(static_cast<int32_t>(value)) + (GuestByte(base, h + 270u) != 0u ? 6u : 0u);
     Call(ctx, base, s.frame, 0x82436F38u, {h, index});
   } else {
     const Row box = RowWidget(ctx, base, s, h + 144u, static_cast<uint32_t>(row));
-    if (base[box.widget + 12u] != 0u && base[box.widget + 25u] != 0u &&
+    if (GuestByte(base, box.widget + 12u) != 0u && GuestByte(base, box.widget + 25u) != 0u &&
         (Call(ctx, base, s.frame, 0x828821D0u, {box.widget, static_cast<uint32_t>(static_cast<int32_t>(value))}) &
          0xFFu) != 0u) {
-      base[h + 273u] = 1u;
+      GuestByte(base, h + 273u) = 1u;
     }
     Release(ctx, base, s, box);
   }
@@ -1453,7 +1454,7 @@ REX_EXTERN(rex_lhGuiCoopScreen_OpenSavePicker) {
   uint32_t valid_bits = 0u;
   for (uint32_t i = 0; i < count && Plausible(headers); ++i) {
     const uint32_t record = headers + (stride * i);
-    if (base[record + 24u] == 0u) {
+    if (refii::GuestByte(base, record + 24u) == 0u) {
       continue;
     }
     g_picker.valid[i] = true;
@@ -1539,7 +1540,7 @@ bool DispatchCoopPick(PPCContext& ctx, uint8_t* base, const std::string& rest, b
     return true;
   }
   const uint32_t h = g_picker.screen;
-  if (h == 0u || !g_picker.shown || base[h + 160u] != 0u) {
+  if (h == 0u || !g_picker.shown || GuestByte(base, h + 160u) != 0u) {
     REXLOG_INFO("Refii co-op picker: {}:{} dropped — player two's save picker is not up", verb, save);
     return true;
   }

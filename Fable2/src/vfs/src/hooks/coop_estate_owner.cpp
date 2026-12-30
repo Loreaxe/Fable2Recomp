@@ -56,11 +56,13 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/estate_owner_rule.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/refii_mod.h"
 #include "hooks/ppc_externs.h"
@@ -191,7 +193,7 @@ int32_t EstateOwnerPlayer(const PPCContext& ctx, uint8_t* base, uint32_t buildin
 //   GetTitle  `bl Lua_Stats_GetTitle` 0x829995DC, 0x82999690, 0x829996A8 (disc 0x828EDEEC, 0x828EDFA0, 0x828EDFB8)
 // RefiiEstatePageOneCall sits on each `bl` with page 1's r1; the callee's hook sees the same r1 at its entry
 // (TakeEstatePageOneCall), a call made deeper (Owner's own Occupant call) a lower one.
-void RefiiEstatePageOneCall(PPCRegister& r1) { t_page_one_call = r1.u32; }
+void RefiiEstatePageOneCall(PPCContext& ctx) { t_page_one_call = refii::HookedFrame(ctx); }
 
 // THE BOUND HERO'S PROPERTIES, as the screen looks them up: comp 69 found inline (the presence bit `extrwi
 // r10,r11,1,26` of +0x2C, then the table `lbz r10,0x45(r11)` or the pairs' lower bound), at these four sites,
@@ -319,8 +321,8 @@ bool WideFromText(const PPCContext& ctx, uint8_t* base, uint32_t out, const std:
   PPCContext frame = refii::mods::Frame(ctx, 0x300u);
   const uint32_t chars = (frame.r1.u32 + 0x100u) & ~0xFu;
   const uint32_t holder = chars + 0x180u;
-  std::memset(base + chars, 'x', units.size());
-  base[chars + units.size()] = 0;
+  std::memset(GuestAt(base, chars), 'x', units.size());
+  GuestByte(base, chars + units.size()) = 0;
   PPCContext make = frame;
   make.r3.u64 = holder;
   make.r4.u64 = chars;
@@ -358,19 +360,19 @@ bool EstateCaptionFromText(const PPCContext& entry, uint8_t* base, const std::st
 // 0x828EDFC8): when the owner hook made the host's stated text into this frame's caption string, true
 // jumps to the caption's assignment (TU1 0x82999714 / disc 0x828EE024: `mr r4,r3` → AssignIfDifferent →
 // the wide dtor of r1+0x64) with r3 that string.
-bool RefiiEstateOwnerStatedText(PPCRegister& r1, PPCRegister& r3) {
-  if (t_owner_text_frame == 0u || t_owner_text_frame != r1.u32) {
+bool RefiiEstateOwnerStatedText(PPCContext& ctx, PPCRegister& r3) {
+  if (t_owner_text_frame == 0u || t_owner_text_frame != refii::HookedFrame(ctx)) {
     return false;
   }
   t_owner_text_frame = 0u;
-  r3.u64 = r1.u32 + kCaptionOffset;
+  r3.u64 = refii::HookedFrame(ctx) + kCaptionOffset;
   return true;
 }
 
 // Page 1's renter caption, before `mr r4,r3` after `bl sub_8282D5D8` (TU1 0x8299973C / disc 0x828EE04C): the
 // host's stated tenant text (coop_estate_statements.cpp rex_CECBuilding_Occupant); true jumps to the caption's
 // assignment (TU1 0x82999798 / disc 0x828EE0A8) with r3 that string.
-bool RefiiEstateTenantStatedText(PPCRegister& r1, PPCRegister& r3) { return RefiiEstateOwnerStatedText(r1, r3); }
+bool RefiiEstateTenantStatedText(PPCContext& ctx, PPCRegister& r3) { return RefiiEstateOwnerStatedText(ctx, r3); }
 
 // TU1 0x821E66F0 / disc 0x821E62B0 (r3 the comp77, the target entity in r3): inside a partner's
 // property screen, the owner's use target is the sale sign the viewer used; on the online host, hero
@@ -421,8 +423,8 @@ std::string TitleTag(const PPCContext& ctx, uint8_t* base, uint32_t hero) {
   std::string tag;
   const uint32_t rep = refii::vfs::LoadGuestU32(base, out);
   const uint32_t chars = Heap(rep) ? refii::vfs::LoadGuestU32(base, rep) : 0u;
-  for (uint32_t i = 0; Heap(chars) && i < 200u && base[chars + i] != 0; ++i) {
-    tag.push_back(static_cast<char>(base[chars + i]));
+  for (uint32_t i = 0; Heap(chars) && i < 200u && refii::GuestByte(base, chars + i) != 0; ++i) {
+    tag.push_back(static_cast<char>(refii::GuestByte(base, chars + i)));
   }
   PPCContext dtor = refii::mods::Frame(ctx, 0x200u);
   dtor.r3.u64 = out;
@@ -501,7 +503,7 @@ REX_EXTERN(rex_lhEntity_DisplayName) {
     PPCContext frame = refii::mods::Frame(ctx, 0x300u);
     const uint32_t chars = (frame.r1.u32 + 0x100u) & ~0xFu;
     const uint32_t holder = chars + 0x100u;
-    std::memcpy(base + chars, tag.c_str(), tag.size() + 1u);
+    std::memcpy(refii::GuestAt(base, chars), tag.c_str(), tag.size() + 1u);
     PPCContext make = frame;
     make.r3.u64 = holder;
     make.r4.u64 = chars;
@@ -548,7 +550,7 @@ REX_EXTERN(rex_lhStats_GetTitle) {
   }
   PPCContext frame = refii::mods::Frame(ctx, 0x300u);
   const uint32_t chars = (frame.r1.u32 + 0x100u) & ~0xFu;
-  std::memcpy(base + chars, tag.c_str(), tag.size() + 1u);
+  std::memcpy(refii::GuestAt(base, chars), tag.c_str(), tag.size() + 1u);
   PPCContext make = frame;
   make.r3.u64 = out;
   make.r4.u64 = chars;

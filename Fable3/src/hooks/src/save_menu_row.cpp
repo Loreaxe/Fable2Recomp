@@ -41,8 +41,9 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -63,7 +64,7 @@ constexpr uint32_t kActionSelect = 72u;
 
 void StoreU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 PPCContext Frame(const PPCContext& ctx) {

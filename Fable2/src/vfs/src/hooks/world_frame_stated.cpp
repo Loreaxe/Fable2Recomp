@@ -13,7 +13,7 @@
 
 // The state is refii_vfs's (src/core/sim_clock_state.cpp), so the host bridge's RefiiHostGetSimTick reads
 // the same word.
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "vfs_hooks_private.h"
 #include "core/guest_build.h"

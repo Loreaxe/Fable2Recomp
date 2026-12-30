@@ -27,6 +27,7 @@
 // that cannot run yet stays queued. Actions are named strings, matched in `RunPendingActions`;
 // an unknown action is dropped and logged.
 
+#include "core/guest_address.h"
 #include "core/hero_derived.h"
 #include "vfs_hooks_private.h"
 #include "core/payload_bridge.h"
@@ -55,7 +56,6 @@
 #include <string_view>
 #include <vector>
 
-#include <rex/kernel/xboxkrnl/threading.h>
 
 #include "core/entity_component.h"
 #include "core/guest_state.h"
@@ -850,9 +850,9 @@ bool DispatchByName(PPCContext& ctx, uint8_t* base, const std::string& name) {
   }
 
   for (size_t i = 0; i < name.size(); ++i) {
-    base[text + i] = static_cast<uint8_t>(name[i]);
+    GuestByte(base, text + i) = static_cast<uint8_t>(name[i]);
   }
-  base[text + name.size()] = 0;
+  GuestByte(base, text + name.size()) = 0;
 
   StoreGuestU32(base, body, text);
   StoreGuestU32(base, record + 0u, body);
@@ -1273,9 +1273,9 @@ bool RunGameLua(PPCContext& ctx, uint8_t* base, const std::string& chunk) {
     text = heap;
   }
 
-  std::memcpy(base + text, chunk.data(), chunk.size());
-  base[text + chunk.size()] = 0;
-  std::memcpy(base + name, "refii", 6);
+  std::memcpy(GuestAt(base, text), chunk.data(), chunk.size());
+  GuestByte(base, text + chunk.size()) = 0;
+  std::memcpy(GuestAt(base, name), "refii", 6);
   StoreGuestU32(base, nameHandle, 0u);
 
   PPCContext work = ctx;
@@ -1481,7 +1481,7 @@ void TryOnMannequin(PPCContext& ctx, uint8_t* base, const PPCContext& saved, uin
   }
 
   CallGuestAt(ctx, base, saved, frame, refii::guest::Address(0x824C5FC8u), dummy + 12u, worn + 12u);
-  base[dummy + 61u] = base[worn + 61u];
+  GuestByte(base, dummy + 61u) = GuestByte(base, worn + 61u);
   for (const uint32_t rebuild : {refii::guest::Address(0x824C1FC8u), refii::guest::Address(0x824C09C0u), refii::guest::Address(0x824C1730u), refii::guest::Address(0x824C4780u)}) {
     CallGuestAt(ctx, base, saved, frame, rebuild, dummy);
   }
@@ -2228,7 +2228,7 @@ uint32_t FirstPlayer(uint8_t* base) {
 /// hero, so the spells menu opened for player one there and the joiner's own never drew.
 uint32_t LocalPlayer(uint8_t* base) {
   const uint32_t net = CoopNetworkManager(base);
-  const bool both = net != 0u && base[net + 52u] != 0u && base[net + 53u] != 0u;
+  const bool both = net != 0u && GuestByte(base, net + 52u) != 0u && GuestByte(base, net + 53u) != 0u;
   const uint32_t player = PlayerWithId(base, both || net == 0u ? 1u : 2u);
   return player != 0u ? player : FirstPlayer(base);
 }
@@ -2366,11 +2366,11 @@ struct ReceivedCopyScope {
   ReceivedCopyScope(uint8_t* b, uint32_t entity)
       : base(b), network(entity != 0u ? EntityComponent(b, entity, 91u) : 0u),
         was(network != 0u ? LoadGuestU8(b, network + 0x6Bu) : 0u) {
-    if (network != 0u) base[network + 0x6Bu] = 1u;
+    if (network != 0u) GuestByte(base, network + 0x6Bu) = 1u;
     ++g_received_copy_depth;
   }
   ~ReceivedCopyScope() {
-    if (network != 0u) base[network + 0x6Bu] = was;
+    if (network != 0u) GuestByte(base, network + 0x6Bu) = was;
     --g_received_copy_depth;
   }
   ReceivedCopyScope(const ReceivedCopyScope&) = delete;
@@ -3684,7 +3684,7 @@ bool ApplyStats(PPCContext& ctx, uint8_t* base, uint32_t entity, const std::stri
   StoreGuestU32(base, block + 112u, 0u);                // SecondsPlayedAsHenchman
   // A BYTE, not a word: `sub_82A1CE48` fills a bool, and on this big-endian guest a word of 1
   // would leave 0x00 at +116 and the 0x01 at +119.
-  base[block + 116u] = 1u;                              // CanUnlockAchievements
+  GuestByte(base, block + 116u) = 1u;                              // CanUnlockAchievements
 
   // THE JOINER KEEPS THE FOUR THE HOST REPLICATES. Money, morality, purity and renown are SET by
   // slot 40 (CECMoney 0x8242E3AC `stw r11,0xC(r31)`; CECStats 0x824DEBE0 +0x10, 0x824DEC6C +0x24,
@@ -3872,7 +3872,7 @@ bool EquipRecord(PPCContext& ctx, uint8_t* base, uint32_t entity, uint32_t id, s
   const uint32_t name = frame + 0x80u;       // LHString "Weapon", the item entity's name
   const uint32_t text = frame + 0xC0u;
   static const char kWeapon[] = "Weapon";
-  std::memcpy(base + text, kWeapon, sizeof(kWeapon));
+  std::memcpy(GuestAt(base, text), kWeapon, sizeof(kWeapon));
 
   const auto call = [&](PPCFunc* fn, uint32_t r3, uint32_t r4 = 0u, uint32_t r5 = 0u) -> uint32_t {
     PPCContext work = ctx;
@@ -3935,7 +3935,7 @@ bool EquipRecord(PPCContext& ctx, uint8_t* base, uint32_t entity, uint32_t id, s
   // `Carrying.SetAsLevelSavingCarriedObjects` does and no shipped script calls — so this states
   // the contract rather than curing a seen defect: a host save never writes them, on any path.
   if (entity == CoopPlayerTwoEntity(base)) {
-    base[item + 0x91u] = static_cast<uint8_t>(LoadGuestU8(base, item + 0x91u) | 0x40u);
+    GuestByte(base, item + 0x91u) = static_cast<uint8_t>(LoadGuestU8(base, item + 0x91u) | 0x40u);
   }
 
   // 3b. Every OTHER held item of the new one's class leaves too. The slot of a
@@ -5118,10 +5118,10 @@ bool DispatchCoopHeroBody(PPCContext& ctx, uint8_t* base, const std::string& whi
 
   const std::size_t length = std::strlen(creature);
   for (std::size_t i = 0; i < length; ++i) {
-    base[text + i] = static_cast<uint8_t>(creature[i]);
+    GuestByte(base, text + i) = static_cast<uint8_t>(creature[i]);
   }
 
-  base[text + length] = 0;
+  GuestByte(base, text + length) = 0;
   StoreGuestU32(base, handle, 0u);
 
   // The name is an LHString, not a char* — `sub_8233C508` builds the guest's own the same way.
@@ -5772,10 +5772,10 @@ bool DispatchMenuEventDirect(PPCContext& ctx, uint8_t* base, const std::string& 
   }
 
   for (std::size_t i = 0; i < name.size(); ++i) {
-    base[text + i] = static_cast<uint8_t>(name[i]);
+    GuestByte(base, text + i) = static_cast<uint8_t>(name[i]);
   }
 
-  base[text + name.size()] = 0;
+  GuestByte(base, text + name.size()) = 0;
   StoreGuestU32(base, event + 0u, 0u);
 
   PPCContext work = ctx;
@@ -6274,7 +6274,7 @@ void SamplePauseTabs(PPCContext& ctx, uint8_t* base) {
     if (!plausible(net)) {
       return;
     }
-    const bool both = base[net + 52u] != 0u && base[net + 53u] != 0u;
+    const bool both = GuestByte(base, net + 52u) != 0u && GuestByte(base, net + 53u) != 0u;
     const uint32_t player = PlayerWithId(base, both && !MenusActForPlayerTwo(base) ? 1u : 2u);
     const uint32_t block = plausible(player) ? LoadGuestU32(base, player + 12u + 4u) : 0u;
     const uint32_t entity = plausible(block) ? LoadGuestU32(base, block) : 0u;
@@ -8599,7 +8599,7 @@ REX_EXTERN(rex_lhEngine_FrameUpdate) {
             continue;
           }
           const uint32_t entity = refii::vfs::LoadGuestU32(base, holder);
-          if (!refii::vfs::LooksLikeGuestPointer(entity) || (base[entity + 144u] & 0x40u) == 0u) {
+          if (!refii::vfs::LooksLikeGuestPointer(entity) || (refii::GuestByte(base, entity + 144u) & 0x40u) == 0u) {
             continue;
           }
           const uint32_t comp3 = refii::vfs::HeroComponent(base, entity, 3u);
@@ -8608,7 +8608,7 @@ REX_EXTERN(rex_lhEngine_FrameUpdate) {
             continue;
           }
           const uint32_t bits = refii::vfs::LoadGuestU32(base, comp3 + 144u) & 0xC0u;
-          if (bits != 0u && base[comp17 + 176u] != 0u) {
+          if (bits != 0u && refii::GuestByte(base, comp17 + 176u) != 0u) {
             preserved.push_back({entity, comp3, bits});
           }
         }
@@ -8624,7 +8624,7 @@ REX_EXTERN(rex_lhEngine_FrameUpdate) {
     bool called_add = false;
     for (const PendingAppearanceDirty& entry : preserved) {
       if (!refii::vfs::LooksLikeGuestPointer(entry.entity) ||
-          (base[entry.entity + 144u] & 0x40u) == 0u ||
+          (refii::GuestByte(base, entry.entity + 144u) & 0x40u) == 0u ||
           refii::vfs::HeroComponent(base, entry.entity, 3u) != entry.comp3) {
         continue;
       }

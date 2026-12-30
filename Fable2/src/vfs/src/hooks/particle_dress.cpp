@@ -13,7 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/host_asset_reader.h"
@@ -303,8 +304,8 @@ uint32_t Tinted(const PPCContext& ctx, uint8_t* base, uint32_t material, uint32_
     Free(ctx, base, copy);
     return 0u;
   }
-  std::memcpy(base + copy, base + material, bytes);
-  std::memcpy(base + frames, base + first, length);
+  std::memcpy(refii::GuestAt(base, copy), refii::GuestAt(base, material), bytes);
+  std::memcpy(refii::GuestAt(base, frames), refii::GuestAt(base, first), length);
   for (uint32_t at = frames; at < frames + length; at += stride) {
     for (uint32_t c = 0; c < 3u; ++c) {
       StoreF32(base, at + 4u * c, LoadF32(base, at + 4u * c) * rgb[c]);
@@ -355,7 +356,7 @@ void RetainNode(uint8_t* base, uint32_t node, uint32_t head, bool system, int de
   const uint32_t object = LoadU32(base, node + 16u);
   const uint32_t block = LoadU32(base, node + 20u);
   if (Plausible(object) && Plausible(block)) {
-    auto* word = reinterpret_cast<std::atomic<uint32_t>*>(base + block);
+    auto* word = reinterpret_cast<std::atomic<uint32_t>*>(refii::GuestAt(base, block));
     uint32_t seen = word->load(std::memory_order_relaxed);
     while (!word->compare_exchange_weak(seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u),
                                         std::memory_order_acq_rel)) {
@@ -430,7 +431,7 @@ bool ReloadParticleBank(PPCContext& ctx, uint8_t* base) {
   const uint32_t path = (frame.r1.u32 + 0x100u) & ~0xFu;
   const uint32_t file = path + 0x20u;
   const uint32_t stream = path + 0x40u;
-  std::memset(base + path, 0, 0x100u);
+  std::memset(GuestAt(base, path), 0, 0x100u);
 
   PPCContext work = frame;
   work.r3.u32 = path;

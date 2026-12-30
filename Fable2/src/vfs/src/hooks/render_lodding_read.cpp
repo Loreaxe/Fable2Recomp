@@ -8,7 +8,7 @@
 // selection stays off (Godot owns LOD) without a store into the guest's global.
 #include <cstdint>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 

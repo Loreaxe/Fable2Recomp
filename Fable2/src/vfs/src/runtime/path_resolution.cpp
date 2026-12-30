@@ -12,7 +12,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/runtime.h>
+#include "core/title_access.h"
+#include <rex/kernel/title_paths.h>
 
 namespace refii::vfs {
 namespace {
@@ -458,12 +459,12 @@ bool TryResolveCachedLooseAsset(const std::filesystem::path& root,
 }
 
 std::filesystem::path GetDefaultGameRoot() {
-  const auto* runtime = rex::Runtime::instance();
-  if (runtime == nullptr) {
+  auto* title = refii::LoadedTitle();
+  if (title == nullptr) {
     return {};
   }
 
-  std::filesystem::path root = runtime->game_data_root();
+  std::filesystem::path root = title->GetTitlePaths().game_root.Get();
   std::string filename = root.filename().generic_string();
   std::ranges::transform(filename, filename.begin(), [](unsigned char ch) {
     return static_cast<char>(std::tolower(ch));

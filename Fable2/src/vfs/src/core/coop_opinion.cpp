@@ -15,6 +15,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "core/guest_address.h"
 #include "core/payload_bridge_fable2.h"
 
 namespace {
@@ -77,7 +78,7 @@ extern "C" uint32_t refii_bridge_hero_slot_lent_here(void) {
 extern "C" uint32_t refii_bridge_hero_one_holder(const uint8_t* base, uint32_t players) {
   const uint32_t before = g_lend_sequence.load(std::memory_order_seq_cst);
   uint32_t raw = 0u;
-  std::memcpy(&raw, base + players + 108u, sizeof(raw));
+  std::memcpy(&raw, refii::GuestAt(base, players + 108u), sizeof(raw));
   std::atomic_thread_fence(std::memory_order_seq_cst);
   const uint32_t after = g_lend_sequence.load(std::memory_order_seq_cst);
   if ((before & 1u) != 0u || before != after) {

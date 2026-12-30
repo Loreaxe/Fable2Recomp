@@ -997,7 +997,7 @@ static uint32_t RefiiHostReadEntityRig(uint32_t entity, float* out_transforms,
         return 0u;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -1237,7 +1237,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetAnimPostOps(uint32_t entity, uint32_t
     if (memory == nullptr) {
         return 0u;
     }
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -1435,7 +1435,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetBoneMorph(uint32_t entity, uint32_t* 
     if (memory == nullptr) {
         return 0u;
     }
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -1494,7 +1494,7 @@ REFII_HOST_ABI_EXPORT uint64_t RefiiHostGetEntityMorphState(uint32_t entity, uin
         *out_height_bits = 0u;
     }
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     const uint32_t gen = refii_bridge_morph_generation(entity);
     if (base == nullptr || entity < 0x10000u || entity >= 0xE0000000u) {
         return gen == 0u ? 0ULL : refii::hostcore::Fnv1aMixU32(refii::hostcore::kRefiiFnv1aOffsetBasis, gen);
@@ -1552,7 +1552,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetAnimMask(uint32_t node, uint8_t* out_
     if (memory == nullptr) {
         return 0u;
     }
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -1580,7 +1580,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetAnimMask(uint32_t node, uint8_t* out_
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityAnimState(uint32_t entity, uint32_t* out_words, uint32_t word_capacity,
                                                             uint32_t* out_flags) {
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     return EntityAnimStateWalk(base, entity, out_words, word_capacity, out_flags,
                                nullptr, 0u, nullptr, nullptr, nullptr);
 }
@@ -1603,7 +1603,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetDirtyAnimStates(
     }
 
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     auto& cache = refii::hostcore::AnimBatchCache();
 
     static constexpr uint32_t kMaxEntityLeaves = 128u;
@@ -1796,7 +1796,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityBoneNames(uint32_t entity, char
         return 0u;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -1880,7 +1880,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityBoneParents(uint32_t entity, in
     }
 
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0u;
     }
@@ -1943,7 +1943,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPoseDeltas(
     }
 
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     auto& cache = refii::hostcore::AnimBatchCache();
 
     constexpr uint32_t kMaxDeltaBones = 256u;

@@ -97,8 +97,9 @@
 #include <string>
 #include <utility>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -246,7 +247,7 @@ struct ActionRecord {
 ActionRecord MakeRecord(const PPCContext& ctx, uint8_t* base, uint32_t action) {
   ActionRecord record{seam::Frame(ctx, 0x600u), 0u};
   record.at = record.work.r1.u32 + 0x200u;
-  std::memset(base + record.at, 0, 32u);
+  std::memset(refii::GuestAt(base, record.at), 0, 32u);
   seam::StoreU32(base, record.at, action);
   return record;
 }
@@ -347,9 +348,9 @@ bool MoveCursor(PPCContext& ctx, uint8_t* base, uint32_t mode, uint32_t player, 
     return false;
   }
   const uint32_t rows = seam::Word(base, mode + Rows());
-  if (base[mode + ListActive()] == 0u || row >= rows) {
+  if (refii::GuestByte(base, mode + ListActive()) == 0u || row >= rows) {
     REXLOG_WARN("[fable3-guiworld] '{}': the list is {} with {} row(s); dropped", action,
-                base[mode + ListActive()] != 0u ? "up" : "not active", rows);
+                refii::GuestByte(base, mode + ListActive()) != 0u ? "up" : "not active", rows);
     return false;
   }
   ActionRecord record = MakeRecord(ctx, base, kActionMovement);
@@ -377,7 +378,7 @@ bool SetDyeValue(uint8_t* base, uint32_t mode, const char* field, const char* ac
     REXLOG_WARN("[fable3-guiworld] '{}' names no value; dropped", action);
     return false;
   }
-  if (base[mode + DyeShown()] == 0u) {
+  if (refii::GuestByte(base, mode + DyeShown()) == 0u) {
     REXLOG_WARN("[fable3-guiworld] '{}' with no dye bar up; dropped", action);
     return false;
   }
@@ -406,7 +407,7 @@ bool GuiWorldListInput(PPCContext& ctx, uint8_t* base) {
   if (t_lever) {
     // The base input sub_82970900 without its hold step: the active byte, the owner gate, vf7.
     ctx.r3.u64 = 0u;
-    if (base[mode + kModeActive] != 0u && Gate(ctx, base, mode, record, player)) {
+    if (GuestByte(base, mode + kModeActive) != 0u && Gate(ctx, base, mode, record, player)) {
       PPCContext work = seam::Frame(ctx, 0x400u);
       work.r4.u64 = record;
       work.r5.u64 = player;
@@ -420,7 +421,7 @@ bool GuiWorldListInput(PPCContext& ctx, uint8_t* base) {
   LogOnce(said, "the guest's pad reached the Sanctuary's list input: no stamps and no list step (Godot's levers)");
   const uint32_t im = seam::Word(base, mode + kModeIm);
   if (seam::Word(base, record) == kActionMovement && seam::Word(base, im + kImPresentation) != 0u &&
-      base[mode + ListActive()] != 0u && Owner(ctx, base, mode, record, player)) {
+      GuestByte(base, mode + ListActive()) != 0u && Owner(ctx, base, mode, record, player)) {
     ctx.r3.u64 = 1u;
     return true;
   }
@@ -549,7 +550,7 @@ void PumpGuiWorld(PPCContext& ctx, uint8_t* base) {
     seam::StoreU32(base, mode + StampRsDown(), frame);
   } else if (g_right == Direction::kLeft || g_right == Direction::kRight) {
     ActionRecord record = MakeRecord(ctx, base, kActionMovement + 1u);
-    if (base[mode + kModeActive] != 0u && Gate(record.work, base, mode, record.at, g_held_player)) {
+    if (GuestByte(base, mode + kModeActive) != 0u && Gate(record.work, base, mode, record.at, g_held_player)) {
       PostGesture(ctx, base, mode, g_right == Direction::kLeft ? kStickHeldLeft : kStickHeldRight);
     }
   }

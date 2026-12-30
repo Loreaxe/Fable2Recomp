@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/camera_views.h"

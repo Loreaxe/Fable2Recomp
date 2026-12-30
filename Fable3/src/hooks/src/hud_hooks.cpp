@@ -120,8 +120,9 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "gui_statements.h"
@@ -417,7 +418,7 @@ REX_EXTERN(rex_HudMeter_Apply) {
 // 0x82600784, `li r3,0` 0x82600788), the disc leaves it when already complete (disc 0x825D5834).
 // Either way the fader then holds the target, complete, and that is stated too.
 static bool FaderHolds(const uint8_t* base, uint32_t fader, const uint8_t* to) {
-  return std::memcmp(base + fader + kFaderTo, to, 4u) == 0 && std::memcmp(base + fader + kFaderFrom, to, 4u) == 0 &&
+  return std::memcmp(refii::GuestAt(base, fader + kFaderTo), to, 4u) == 0 && std::memcmp(refii::GuestAt(base, fader + kFaderFrom), to, 4u) == 0 &&
          LoadGuestF32(base, fader + kFaderProgress) >= 1.0f;
 }
 
@@ -427,14 +428,14 @@ REX_EXTERN(rex_ScreenFade_Start) {
   const float seconds = static_cast<float>(ctx.f1.f64);
   uint8_t to[4]{};
   if (Plausible(target)) {
-    std::memcpy(to, base + target, sizeof(to));
+    std::memcpy(to, refii::GuestAt(base, target), sizeof(to));
   }
   __imp__rex_ScreenFade_Start(ctx, base);
   if (!Plausible(fader) || (ctx.r3.u32 == 0u && !FaderHolds(base, fader, to))) {
     return;
   }
   uint8_t from[4]{};
-  std::memcpy(from, base + fader + kFaderFrom, sizeof(from));
+  std::memcpy(from, refii::GuestAt(base, fader + kFaderFrom), sizeof(from));
   const float progress = LoadGuestF32(base, fader + kFaderProgress);
   const float rate = FadeRate(base, seconds);
   refii_bridge_screen_fade_started(fader, from, to, progress, rate);
@@ -450,15 +451,15 @@ REX_EXTERN(rex_ScreenFade_Advance) {
     __imp__rex_ScreenFade_Advance(ctx, base);
     return;
   }
-  const int32_t locked = base[fader + kFaderLock] != 0u ? 1 : 0;
+  const int32_t locked = refii::GuestByte(base, fader + kFaderLock) != 0u ? 1 : 0;
   const float before = LoadGuestF32(base, fader + kFaderProgress);
   if (g_fader.exchange(fader) != fader) {
     // A fader the table has not seen: its state as built (sub_82600428, from = to) or as its last
     // start left it, held.
     uint8_t from[4]{};
     uint8_t to[4]{};
-    std::memcpy(from, base + fader + kFaderFrom, sizeof(from));
-    std::memcpy(to, base + fader + kFaderTo, sizeof(to));
+    std::memcpy(from, refii::GuestAt(base, fader + kFaderFrom), sizeof(from));
+    std::memcpy(to, refii::GuestAt(base, fader + kFaderTo), sizeof(to));
     refii_bridge_screen_fade_started(fader, from, to, before, FadeRate(base, LoadGuestF32(base, fader + kFaderSeconds)));
     REXLOG_INFO("Refii screen fade: fader {:08X} at t {:.2f}", fader, before);
   }
@@ -538,9 +539,9 @@ REX_EXTERN(rex_HudPositions_Restore) {
 // (H, f1 t): the HUD update; the g_HUD:Enable() it runs while H+9 is set rests ItemReceived at 1.
 REX_EXTERN(rex_Hud_Update) {
   const uint32_t hud = ctx.r3.u32;
-  const bool pending = base != nullptr && Plausible(hud) && base[hud + kHudEnablePending] != 0u;
+  const bool pending = base != nullptr && Plausible(hud) && refii::GuestByte(base, hud + kHudEnablePending) != 0u;
   __imp__rex_Hud_Update(ctx, base);
-  if (pending && base[hud + kHudEnablePending] == 0u) {
+  if (pending && refii::GuestByte(base, hud + kHudEnablePending) == 0u) {
     StateSlide("SlideToggleName", LoadGuestU32(base, kItemReceivedName), kToggleOff);
   }
 }
@@ -556,7 +557,7 @@ REX_EXTERN(rex_Hud_Reset) {
 REX_EXTERN(rex_HudDpad_Slide) {
   const uint32_t dpad = ctx.r3.u32;
   const uint32_t slide = ctx.r4.u32;
-  const uint32_t player = base != nullptr && Plausible(dpad) && base[dpad + kDpadSecond] != 0u ? 1u : 0u;
+  const uint32_t player = base != nullptr && Plausible(dpad) && refii::GuestByte(base, dpad + kDpadSecond) != 0u ? 1u : 0u;
   __imp__rex_HudDpad_Slide(ctx, base);
   refii::fable3::Statement("@Hud.Dpad.Slide")
       .Add(refii::fable3::Number(static_cast<float>(player)))
@@ -571,7 +572,7 @@ REX_EXTERN(rex_HudDpad_Slot) {
   const int32_t count = static_cast<int32_t>(ctx.r6.u32);
   const bool flash = (ctx.r7.u32 & 0xFFu) != 0u;
   const bool readable = base != nullptr && Plausible(dpad);
-  const uint32_t player = readable && base[dpad + kDpadSecond] != 0u ? 1u : 0u;
+  const uint32_t player = readable && refii::GuestByte(base, dpad + kDpadSecond) != 0u ? 1u : 0u;
   const std::string texture = readable ? ReadCharString(base, ctx.r4.u32, 260u) : std::string();
   __imp__rex_HudDpad_Slot(ctx, base);
   if (!readable || slot > 3u) {

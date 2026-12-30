@@ -34,8 +34,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 REX_EXTERN(__imp__rex_PreloadInstance_Apply);
 REX_EXTERN(__imp__rex_PreloadInstance_Traverse);
@@ -47,13 +48,13 @@ constexpr uint32_t kHandleDone = 8u;     // handle+8: 1 once the resource is res
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(refii::GuestAt(base, address), &value, sizeof(value));
 }
 
 bool Plausible(uint32_t address) { return address >= 0x10000u && address < 0xC0000000u; }

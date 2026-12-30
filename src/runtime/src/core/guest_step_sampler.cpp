@@ -44,14 +44,16 @@
 #include <unistd.h>
 #endif
 
-#include <rex/chrono/clock.h>
-#include <rex/logging.h>
+#include <rex/chrono.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/system/kernel_state.h>
-#include <rex/system/xthread.h>
+#include <rex/kernel/object/kernel_thread.h>
+#include <rex/kernel/thread_registry.h>
 
 #include "core/guest_step_sampler.h"
 #include "core/payload_bridge.h"
+#include "core/title_access.h"
 
 namespace {
 
@@ -110,7 +112,7 @@ bool ReadGuestU32(const uint8_t* base, uint32_t address, uint32_t* out) {
     return false;
   }
   uint32_t value = 0;
-  if (!GuardedRead(base + address, &value, sizeof(value))) {
+  if (!GuardedRead(refii::GuestAt(base, address), &value, sizeof(value))) {
     return false;
   }
   *out = __builtin_bswap32(value);
@@ -124,8 +126,8 @@ struct StackRange {
 };
 
 /// The thread's stack as its PCR states it; false when the PCR is unreadable or absurd.
-bool ReadStackRange(const uint8_t* base, const ::rex::system::XThread& thread, StackRange* out) {
-  const uint32_t pcr = thread.pcr_ptr();
+bool ReadStackRange(const uint8_t* base, const ::rex::kernel::KernelThread& thread, StackRange* out) {
+  const uint32_t pcr = thread.GetPCRPtr();
   uint32_t low = 0, high = 0;
   if (pcr == 0u || !ReadGuestU32(base, pcr + kPcrStackEnd, &low) ||
       !ReadGuestU32(base, pcr + kPcrStackBase, &high)) {
@@ -184,19 +186,19 @@ void FormatFrames(const uint32_t* frames, uint32_t count, char* out, size_t capa
 /// Walks the blocked thread (the one whose live context the pump stated) and logs every other
 /// guest thread's top frames: the one it is waiting on is among them. One line per thread, from
 /// the kernel's thread table (the hang report's walk, src/hostcore/src/crash_handlers.cpp). The
-/// stated context is matched to its XThread so its stack range comes from its own PCR; a context
+/// stated context is matched to its KernelThread so its stack range comes from its own PCR; a context
 /// no live thread owns is not read at all.
 uint32_t SampleThreads(uint64_t step, const PPCContext* blocked, const uint8_t* base,
                        uint32_t* blocked_frames, uint32_t capacity) {
   uint32_t blocked_count = 0;
-  ::rex::system::KernelState* state = ::rex::system::kernel_state();
-  if (state == nullptr) {
+  ::rex::kernel::TitleRuntime* title = ::refii::LoadedTitle();
+  if (title == nullptr) {
     return 0;
   }
-  auto threads = state->object_table()->GetObjectsByType<::rex::system::XThread>();
-  for (const auto& thread : threads) {
+  for (const ::rex::kernel::ThreadPin& pin : title->GetThreadRegistry().All()) {
+    ::rex::kernel::KernelThread* const thread = pin.GetThread();
     PPCContext* context =
-        thread->thread_state() != nullptr ? thread->thread_state()->context() : nullptr;
+        thread->GetThreadState() != nullptr ? thread->GetThreadState()->GetContext() : nullptr;
     if (context == nullptr) {
       continue;
     }
@@ -213,8 +215,8 @@ uint32_t SampleThreads(uint64_t step, const PPCContext* blocked, const uint8_t* 
     char text[kOtherThreadFrames * 14 + 1];
     FormatFrames(frames, count, text, sizeof(text));
     REXLOG_INFO("Refii pace: HF step {} blocked; thread {} '{}' at {}", step,
-                thread->thread_id(),
-                thread->thread() != nullptr ? thread->thread()->name().c_str() : "",
+                thread->GetThreadID(),
+                thread->GetCrashName(),
                 count != 0u ? text : "(not sampled)");
   }
   return blocked_count;
@@ -277,7 +279,7 @@ bool StepBlocked(uint64_t real_now, uint64_t step_ticks) {
 extern "C" void refii_bridge_guest_step_begin(const void* ppc_context, const void* guest_base,
                                               uint64_t step) {
   EnsureThread();
-  const uint64_t real = ::rex::chrono::Clock::QueryGuestTickCount();
+  const uint64_t real = ::rex::Clock::QueryGuestTickCount();
   std::lock_guard lock(g_mutex);
   g_context = static_cast<const PPCContext*>(ppc_context);
   g_base = static_cast<const uint8_t*>(guest_base);

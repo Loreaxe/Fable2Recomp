@@ -189,7 +189,7 @@ public sealed class BuildCacheUnitTests
         string repoRoot = Path.Combine(TestTemp.Root, $"testgate-unit-{Guid.NewGuid():N}");
         string godotDir = Path.Combine(repoRoot, "Godot");
         string templatePath = Path.Combine(
-            repoRoot, "rexglue-net", "shadow", "rexglue-sdk", "resources", "templates", "codegen", "pch_h.inja");
+            repoRoot, "rexglue-net", "rexglue-sdk", "resources", "templates", "codegen", "pch_h.inja");
         Directory.CreateDirectory(Path.Combine(godotDir, "src"));
         Directory.CreateDirectory(Path.Combine(godotDir, ".godot"));
         Directory.CreateDirectory(Path.GetDirectoryName(templatePath)!);

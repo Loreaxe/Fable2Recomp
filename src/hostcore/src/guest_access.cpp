@@ -49,31 +49,18 @@
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <rex/kernel/guest_fault.h>
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/title_access.h"
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -422,14 +409,15 @@ bool CopyGuest(const uint8_t* base, uint32_t address, void* out, std::size_t siz
 #ifdef _WIN32
     // The probe scope sits OUTSIDE the `__try` function, which may hold no C++ objects: it tells
     // ReXGlue's vectored handler — which Windows runs before any `__except` — to leave a fault
-    // here to the guard instead of locking, querying and logging it (EnterHostProbe).
+    // here to the guard instead of locking, querying and logging it.
     ++g_guarded_guest_reads;
-    rex::runtime::EnterHostProbe();
-    const bool ok = CopyGuestBytesGuarded(base + address, out, size);
-    rex::runtime::LeaveHostProbe();
+    const bool ok = [&] {
+        const rex::kernel::GuestReadProbe probe;
+        return CopyGuestBytesGuarded(GuestAt(base, address), out, size);
+    }();
     --g_guarded_guest_reads;
 #else
-    const bool ok = CopyGuestBytesGuarded(base + address, out, size);
+    const bool ok = CopyGuestBytesGuarded(GuestAt(base, address), out, size);
 #endif
     if (!ok) {
         std::memset(out, 0, size);
@@ -485,10 +473,10 @@ bool StoreGuest(uint8_t* base, uint32_t address, const void* value, std::size_t 
 
 #ifdef _WIN32
     ++g_guarded_guest_reads;
-    const bool ok = StoreGuestBytesGuarded(base + address, value, size);
+    const bool ok = StoreGuestBytesGuarded(GuestAt(base, address), value, size);
     --g_guarded_guest_reads;
 #else
-    const bool ok = StoreGuestBytesGuarded(base + address, value, size);
+    const bool ok = StoreGuestBytesGuarded(GuestAt(base, address), value, size);
 #endif
     if (!ok) {
         ReportUnreadableGuestRead(address, size);

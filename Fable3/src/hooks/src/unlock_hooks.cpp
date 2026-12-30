@@ -37,8 +37,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 REX_EXTERN(__imp__rex_PackageManager_IsPackagePremium);
 
@@ -48,7 +49,7 @@ constexpr char kDayOneLimitedEdition[] = "FableIII_DayOne_LCE";
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
@@ -71,7 +72,7 @@ bool NamesDayOnePackage(const uint8_t* base, uint32_t at) {
     return false;
   }
   for (uint32_t i = 0; i < sizeof(kDayOneLimitedEdition); ++i) {
-    if (Lower(static_cast<char>(base[chars + i])) != Lower(kDayOneLimitedEdition[i])) {
+    if (Lower(static_cast<char>(refii::GuestByte(base, chars + i))) != Lower(kDayOneLimitedEdition[i])) {
       return false;
     }
   }

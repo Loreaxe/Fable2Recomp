@@ -68,7 +68,8 @@
 #include <mutex>
 #include <string>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -224,14 +225,14 @@ REX_EXTERN(rex_CutsceneRules_Apply) {
 REX_EXTERN(rex_SaveMenu_Open) {
   const uint32_t menu = ctx.r3.u32;
   __imp__rex_SaveMenu_Open(ctx, base);
-  if (base == nullptr || !Plausible(menu) || base[menu + kSaveMenuOpen] == 0u) {
+  if (base == nullptr || !Plausible(menu) || refii::GuestByte(base, menu + kSaveMenuOpen) == 0u) {
     return;
   }
   const int32_t row = static_cast<int32_t>(LoadGuestU32(base, menu + kSaveMenuRow));
   g_save_row.store(row);
   g_save_menu.store(menu);
   Statement("@SaveMenu.Open")
-      .Add(Boolean(base[menu + kSaveMenuAllowed] != 0u))
+      .Add(Boolean(refii::GuestByte(base, menu + kSaveMenuAllowed) != 0u))
       .Add(Number(static_cast<float>(row)))
       .Post();
 }
@@ -247,7 +248,7 @@ REX_EXTERN(rex_SaveMenu_Row) {
 }
 
 REX_EXTERN(rex_SaveMenu_Close) {
-  const bool open = base != nullptr && Plausible(ctx.r3.u32) && base[ctx.r3.u32 + kSaveMenuOpen] != 0u;
+  const bool open = base != nullptr && Plausible(ctx.r3.u32) && refii::GuestByte(base, ctx.r3.u32 + kSaveMenuOpen) != 0u;
   __imp__rex_SaveMenu_Close(ctx, base);
   if (open) {
     g_save_row.store(0);
@@ -259,7 +260,7 @@ REX_EXTERN(rex_SaveMenu_Close) {
 /// sub_8287C2C8(A, old, delta, kingdom).
 REX_EXTERN(rex_MoneyAlert_Change) {
   const int32_t player = PlayerOf(ctx.r3.u32, kHudMoneyOne, kHudMoneyTwo);
-  const bool busy = base != nullptr && Plausible(ctx.r3.u32) && base[ctx.r3.u32 + kMoneyBusy] != 0u;
+  const bool busy = base != nullptr && Plausible(ctx.r3.u32) && refii::GuestByte(base, ctx.r3.u32 + kMoneyBusy) != 0u;
   Statement statement("@Hud.Money.Change");
   statement.Add(Number(static_cast<float>(player)));
   AddInt(statement, ctx.r4.u32);
@@ -459,9 +460,9 @@ REX_EXTERN(rex_PartnersBox_Row) {
     Statement("@Screen.PartnerRow")
         .Add(Text(Hex(ctx.r3.u32)))
         .Add(Text(ReadCharString(base, ctx.r4.u32)))
-        .Add(Boolean(base[record + 40u] != 0u))
-        .Add(Boolean(base[record + 43u] != 0u))
-        .Add(Boolean(base[record + 42u] != 0u))
+        .Add(Boolean(refii::GuestByte(base, record + 40u) != 0u))
+        .Add(Boolean(refii::GuestByte(base, record + 43u) != 0u))
+        .Add(Boolean(refii::GuestByte(base, record + 42u) != 0u))
         .Post();
   }
   __imp__rex_PartnersBox_Row(ctx, base);

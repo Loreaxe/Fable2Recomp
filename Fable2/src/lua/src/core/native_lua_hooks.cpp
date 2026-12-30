@@ -4,9 +4,8 @@
 #include <string>
 #include <string_view>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
-#include <rex/runtime.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 PPC_EXTERN_FUNC(__imp__rex_lhLua_RunScriptFile);
 PPC_EXTERN_FUNC(__imp__rex_lhLua_RunScriptBuffer);

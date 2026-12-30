@@ -31,7 +31,7 @@
 // Both stubs are referenced only from their own registration site, so neither
 // override reaches anything other than the predicate it replaces.
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 // bool IsCollectorsEdition()

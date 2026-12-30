@@ -1,132 +1,46 @@
-# rexglue-net — netplay SDK integration workspace
+# rexglue-net: the ReXGlue SDK
 
-**Status 2026-07-19: the shadow rebase described below is DONE.** `shadow/`
-now targets the netplay SDK; select this tree with
-This is the only ReXGlue tree the build uses (see "Building against this tree" below).
-Highlights of the rebase:
+`rexglue-sdk/` is a git submodule: our branch of ReXGlue 0.16.1
+(`https://github.com/Loreaxe/rexglue-sdk.git`). It holds everything of ours that belongs to ReXGlue,
+RexNet (`src/rexnet/`) among it. What belongs to Fable 2, Fable 3 or our host is in `src/`, `Fable2/`
+and `Fable3/` of this repository, and reaches the SDK through its public headers.
 
-- The 6 colliding shadow files were 3-way merged (RexNet options/overlay/
-  session bridges all preserved).
-- Our Xenia-derived SDL windowing shadow files (`window_sdl.*`,
-  `windowed_app_context_sdl.*`) were dropped — the netplay SDK ships its own
-  rewritten SDL3 windowing. The external-shutdown machinery from
-  `windowed_app_main_posix/win.cpp` was ported into a shadowed
-  `src/ui/windowed_app_main_sdl.cpp` (those two per-platform mains no longer
-  exist upstream).
-- SDK achievements are disabled in this tree's shadow: `rex_app.cpp`'s
-  `CreateAchievementsOverlay()`/`CreateAchievementNotificationDialog()`
-  return nullptr, and the shadowed `xgi_app.cpp` routes
-  `XGIUserWriteAchievements` into refii's own achievement runtime instead of
-  the SDK `AchievementManager` (refii ships its own system in
-  `src/achievement/`).
+There is no overlay any more. Up to ReXGlue 0.10 a `shadow/` folder here held changed copies of SDK
+files that the build put over the SDK's own. A change to the SDK is now a commit on its branch, which
+arrives here by moving the submodule. What the old overlay held is in this repository's
+history: `git log -- rexglue-net/shadow`.
 
-Carrying the **netplay** SDK so the Fable 2
-shadow changes can be adapted against it without touching the working
-v0.8.0 setup:
+## Building
 
-- `rexglue-sdk/` — **git submodule**: `https://github.com/Loreaxe/rexglue-sdk.git`,
-  branch `netplay`, pinned at `c339752` (2026-08-06). Nothing here is
-  hand-edited; the working tree matches the branch byte for byte, so an SDK
-  fix belongs upstream and arrives via `git submodule update --remote`.
-  Includes the complete RexNet module: `src/rexnet/` (C++ shim + `core/`
-  Rust crate), `include/rex/net/`, kernel/XSocket/XGI/XLiveBase integration,
-  the F6 overlay, and the vendored `corrosion` submodule. Module status:
-  `rexglue-sdk/src/rexnet/README.md`; design RFC:
-  `rexglue-sdk/docs/rexnet-design-spec.md`.
-- `shadow/` — refii's overlay on that SDK, tracked in refii. 63 files.
-
-  **A shadow file identical to its SDK counterpart is not necessarily
-  redundant.** `refii_rexglue_replace_target_source()` compiles a shadowed
-  `.cpp` *from its shadow path*, so its `#include "../..."` lines resolve
-  inside `shadow/`, not inside the SDK. The 24 prebuilt shader headers under
-  `src/ui/shaders/` exist solely to satisfy the relative includes in the
-  shadowed `src/ui/vulkan/vulkan_presenter.cpp`; deleting them as "no-op
-  overlays" on 2026-08-06 broke the build with `fatal error:
-  '../shaders/vulkan_spirv/guest_output_bilinear_dither_ps.h' file not
-  found`. Judge a shadow file by whether the shadow tree still compiles
-  without it, never by diffing it against the SDK.
-
-## Shadow files that overlay netplay-modified files
-
-A shadow file is a **whole-file substitution**, so one authored against an
-older point on the branch silently reverts every upstream change to the file
-it covers. Twelve shadow files were in that state when the SDK was pinned at
-`c339752` on 2026-08-06; all twelve were rebased that day and now carry
-upstream's work plus our delta:
-
-| Shadow file | Our delta vs `c339752` | Upstream work now preserved |
-|---|---|---|
-| `src/audio/xma_context.cpp` | +8/-0 | `a7638a5` flush ffmpeg buffers on context release; `e5c3554` XMA loop-wrap garbage + dropped loop-end frame |
-| `CMakeLists.txt` | +28/-0 | upstream absorbed the toolchain gate; the delta is now the `-Wno-` list for the 18 warning classes upstream's own sources trip under `-Wall -Wextra` (2026-10-07) |
-| `src/codegen/codegen_writer.cpp` | +5/-2 | a function larger than `max_file_size_bytes` is reported at debug level: it cannot be split, so warning on every run stated nothing actionable (2026-10-07) |
-| `src/rexnet/core/src/ffi.rs` | none | identical to the SDK copy since the friend-path work (2026-10-07) went into the SDK tree itself: we own RexNet, so the overlay is no longer where its fixes live |
-| `src/system/xsocket.cpp`, `src/kernel/xam/xam_net.cpp` | none | upstream absorbed our version verbatim |
-
-### Fixes taken from upstream after 0.10.0
-
-Each file is our SDK copy plus the change named here. When an SDK update brings the change, drop it here.
-
-| Shadow file | Upstream change |
-|---|---|
-| `src/codegen/builders/floating_point.cpp` | pull request 577: `fctid`, `fctidz` at 2^63 |
-| `src/codegen/builders/logical.cpp` | pull request 577: carry of `srad`, `sraw` for large shifts |
-| `src/codegen/builders/vector.cpp` | pull request 577: NaN and CR6 in `vcmpbfp`; `57b701b5`: -32768 in `vupkd3d128`, short pair only |
-| `src/codegen/builders/context.cpp` | `43c2983d`: FP mode after a mid function hook |
-| `src/codegen/builders/system.cpp` | `d8dbcd56`: `dcbz` clears 128 bytes |
-| `src/audio/xma_context.cpp`, `include/rex/audio/xma/context.h` | `f4ed3d73`: loop end in the packet header; `7e3ecfa5`: end of input and output buffer |
-
-A change to the builders makes the launcher build the game code again once on every install.
-
-The rebase was a `git merge-file` 3-way against each file's original base
-(`784d804`, `8fb48f2`, `b1959f5`, `29eaa8a`). Nine merged clean. `xgi_app.cpp`
-conflicted twice, in `XSessionWriteStats` and `XSessionFlushStats`: upstream
-only reformatted the length check, while our side replaced it with a
-`buffer_length >= 20` guard (an exact-length assert had killed the process
-during a co-op session). Ours was kept — it prevents reads past a short
-buffer; upstream's reformatting of the rest of the file was preserved.
-
-**When the pin moves, redo this.** `git diff <old-pin>..<new-pin> -- <path>`
-over the shadowed paths shows exactly what a stale overlay would throw away.
-
-## Building against this tree
-
-One switch selects the tree (it repoints the SDK/shadow cache vars, defaults
-`REXGLUE_ENABLE_REXNET=ON`, and uses the SDL entry point):
+The build finds an installed SDK package. This makes it, once and again after the submodule moves:
 
 ```
-cmake ... # rexglue-net/ is the bundled tree; no switch needed
+cmake -P cmake/refii_build_sdk.cmake
 ```
 
-Flipping the switch on an existing build dir is supported — the shadow
-overlay is wiped and rebuilt from the newly selected tree. The manual cache
-vars still work for pointing at a non-bundled tree:
+The package goes to `out/sdk/<platform>`; the options are at the top of the script. For another one
+pass `-DREFII_REXGLUE_PACKAGE_DIR=<folder>` when configuring this repository.
 
-```
-cmake ... \
-  -DREFII_REXGLUE_SDK_SOURCE_DIR="$PWD/rexglue-net/rexglue-sdk" \
-  -DREFII_REXGLUE_SHADOW_DIR="$PWD/rexglue-net/shadow/rexglue-sdk" \
-  -DREXGLUE_ENABLE_REXNET=ON
-```
+- **Version tags.** The SDK names its version after its `v*` tags, and our build asks for exactly
+  0.16.1. A shallow clone has no tags: `-DFETCH_TAGS=ON` fetches them. They have to exist in the
+  repository the submodule points at.
+- **Compilers.** Clang 20 on Linux and Android, 22 on Windows, Apple's Clang 17. The SDK's configure
+  refuses older ones.
+- **Rust.** RexNet needs cargo; `-DREXNET=OFF` leaves it out.
+- **Profiler.** The SDK is built with its in-game Tracy (the F4 menu), Release too, except for
+  Android; `-DTRACY=OFF` leaves it out. It takes Capstone from `src/thirdparty/capstone`, and git has to
+  be on the PATH: the build applies the SDK's changes to a copy of Tracy.
+- **SDK sources.** `git submodule update --init --recursive` fetches what the SDK is built from.
 
-Requirements/caveats:
+## What a package of the game takes from it
 
-- RexNet needs a Rust toolchain (cargo; built via corrosion) and the SDK
-  needs clang 20 on this machine (`clang++` resolves to 18, which cannot
-  compile the SDK's `std::expected` usage — pass
-  `-DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20`).
-- The SDK's own `thirdparty/*` submodules are populated on disk but not
-  initialised as repos (their dangling `.git` pointer files were deleted on
-  2026-08-06 — they broke `git status` in refii outright). The SDK's
-  REQUIRED_SUBMODULES presence check still passes because
-  `refii_rexglue_prepare_shadow_tree()` synthesises a `.git` marker in the
-  build copy for each expected submodule dir
-  (`cmake/refii_rexglue.cmake`). Consequence: those thirdparty trees are
-  whatever is on disk, unverified against the pins — a fresh clone must run
-  `git submodule update --init --recursive` inside the SDK to match.
-- Per-game config goes in the title metadata dir as `rexnet.toml` (see
-  `rexglue-sdk/src/rexnet/README.md` and the spec's §11.1).
+The `rex*` libraries of the package, the headers the game code is compiled against
+(`bin/recompile/include`) and the code generator, which is linked into our own `refii_recompiler`.
+The game module a player's machine builds links `rexkernel`, `rexxam`, `rexppc` and `rexbase`
+(`Godot/src/Engine/recompile/PayloadLibraries.cs`), so those must come from the same build as the
+headers.
 
-Canonical source of truth is the `netplay` branch of
-`https://github.com/Loreaxe/rexglue-sdk`. SDK-side fixes belong there and
-arrive here by moving the submodule pin — never by editing `rexglue-sdk/`
-in place.
+## RexNet
+
+Per-game configuration is `rexnet.toml` in the title's metadata folder; see
+`rexglue-sdk/src/rexnet/README.md`.

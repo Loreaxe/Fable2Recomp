@@ -81,7 +81,7 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/mod_values.h"
 #include "core/refii_mod.h"

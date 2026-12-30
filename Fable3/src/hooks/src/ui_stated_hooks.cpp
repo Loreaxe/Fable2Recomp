@@ -79,10 +79,11 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include "box_answers.h"
 #include "core/headless_presentation.h"
+#include "core/hooked_frame.h"
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
 #include "interaction_guiworld.h"
@@ -396,7 +397,7 @@ REX_EXTERN(rex_InteractionList_Write) {
 /// `@Ui.Text(pres, title, path, text, "82963DE0")`. The row's channel-3 value (what
 /// rex_InteractionButton_Show last stated on it) becomes "emptied", so the writer's next label on the
 /// row is stated even when it is the label the row held before it was emptied.
-void RefiiF3InteractionRowEmptied(PPCRegister& title, PPCRegister& stack, PPCRegister& row,
+void RefiiF3InteractionRowEmptied(PPCRegister& title, PPCContext& ctx, PPCRegister& row,
                                   PPCRegister& presentation) {
   const uint8_t* base = refii_bridge_rex_virtual_membase();
   if (base == nullptr || !Plausible(title.u32) || !Plausible(row.u32)) {
@@ -408,7 +409,7 @@ void RefiiF3InteractionRowEmptied(PPCRegister& title, PPCRegister& stack, PPCReg
       !ElementName(title.u32, title_in, title_path) || title_path.empty()) {
     return;
   }
-  const std::string text = ReadLhString(base, stack.u32 + 0x50u);
+  const std::string text = ReadLhString(base, refii::HookedFrame(ctx) + 0x50u);
   if (!Changed(3u, presentation.u32, row.u32, row_path, std::hash<std::string>{}("\x1e" + text) ^ 0x33u)) {
     return;
   }

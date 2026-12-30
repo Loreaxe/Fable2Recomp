@@ -32,8 +32,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 namespace {
 

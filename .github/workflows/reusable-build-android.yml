@@ -34,9 +34,11 @@ permissions:
 
 env:
   GODOT_VERSION: 4.7.1
-  NDK_RUNTIME: 28.2.13676358
+  # The runtime's NDK r29 (Clang 21) and the LLVM revision it was built from. They move together with
+  # the pins in tools/android (NATIVE.md).
+  NDK_RUNTIME: 29.0.14206865
   NDK_TEMPLATES: 29.0.14206865
-  LLVM_PIN: 97a699bf4812a18fb657c2779f5296a4ab2694d2
+  LLVM_PIN: 5e96669f06077099aa41290cdb4c5e6fa0f59349
   # The package release builds install as. Preview builds were org.refii.androidpresentationprobe;
   # a release installs beside one, and saves move across with Export and Import save.
   ANDROID_PACKAGE: org.refii.android
@@ -129,7 +131,8 @@ jobs:
           test -f "$ANDROID_HOME/ndk/$NDK_RUNTIME/source.properties"
           llvm="$RUNNER_TEMP/llvm-project"
           git init -q "$llvm"
-          git -C "$llvm" remote add origin https://github.com/llvm/llvm-project.git
+          # The NDK's LLVM revision is in Android's own repository only.
+          git -C "$llvm" remote add origin https://android.googlesource.com/toolchain/llvm-project
           git -C "$llvm" sparse-checkout set llvm clang lld cmake third-party
           git -C "$llvm" fetch -q --depth 1 origin "$LLVM_PIN"
           git -C "$llvm" checkout -q FETCH_HEAD
@@ -245,6 +248,10 @@ jobs:
         with:
           name: ${{ inputs.artifact }}-llvm
           path: ${{ runner.temp }}/llvm-tools
+
+      # The SDK names its version by its tags, which a shallow checkout lacks.
+      - name: Fetch the SDK's version tags
+        run: git -C rexglue-net/rexglue-sdk fetch --quiet --tags --unshallow --filter=blob:none origin
 
       - name: Build the runtime libraries
         run: |

@@ -83,8 +83,9 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -159,7 +160,7 @@ uint32_t TopBoxManager(const uint8_t* base) {
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 /// The TopBox's input with `action` for `player`; its answer (1 when it took the press), or 0 with no

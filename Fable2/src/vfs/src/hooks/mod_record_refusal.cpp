@@ -46,7 +46,7 @@
 #include <string>
 #include <utility>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/payload_bridge.h"
 #include "core/refii_mod.h"

@@ -54,11 +54,13 @@
 #include <unordered_map>
 
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_memory.h"
 #include "core/guest_state.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/refii_coop_role.h"
 #include "core/refii_mod.h"
@@ -161,7 +163,7 @@ void RefiiCoopJobMeterPlayer(PPCRegister& r3) {
     const uint32_t meter = Plausible(mgr) ? refii::guestmem::LoadGuestU32(base, mgr + 0x2Cu) : 0u;
     if (Plausible(meter)) {
       const uint32_t mode = refii::guestmem::LoadGuestU32(base, meter + 4u);
-      const uint8_t latched = base[meter + 14u];
+      const uint8_t latched = refii::GuestByte(base, meter + 14u);
       if ((mode == 1u || mode == 2u) && latched != 0u) {
         refii::guestmem::StoreGuestF32(base, meter + 16u, latched_pos);
       }
@@ -305,12 +307,12 @@ void RefiiCoopOrbTarget(PPCRegister& r31, PPCRegister& r30, PPCRegister& orb) {
 // 0x8255CC58 / disc 0x82524210, out vector `addi r3,r1,0x110`) and before the orb's own (`lwz r8,4(r21)` ..
 // `bctrl` TU1 0x8255CC5C..0x8255CC7C / disc 0x82524214..0x82524234): r1+0x110 holds the target hero's
 // position as the update reads it; `r21` the orb component.
-void RefiiCoopOrbPositions(PPCRegister& r1, PPCRegister& r21) {
+void RefiiCoopOrbPositions(PPCContext& ctx, PPCRegister& r21) {
   uint8_t* base = RefiiGuestBase();
   if (base == nullptr) {
     return;
   }
-  refii::hooks::FixupExperienceOrb(base, r1.u32 + 0x110u, r21.u32);
+  refii::hooks::FixupExperienceOrb(base, refii::HookedFrame(ctx) + 0x110u, r21.u32);
 }
 
 // --- THE NAMES THE GAME SHOWS FOR OTHER PLAYERS -------------------------------------------------
@@ -338,7 +340,7 @@ bool BuildSafeName(PPCContext& ctx, uint8_t* base, uint32_t out, uint64_t xuid) 
   }
   PPCContext work = refii::mods::Frame(ctx);
   const uint32_t text = (work.r1.u32 + 0x80u) & ~0xFu;
-  std::memcpy(base + text, name, std::strlen(name) + 1u);
+  std::memcpy(refii::GuestAt(base, text), name, std::strlen(name) + 1u);
   work.r3.u64 = out;
   work.r4.u64 = text;
   work.r5.u64 = 0xFFFFFFFFu;
@@ -394,7 +396,7 @@ std::string StringObjectText(uint8_t* base, uint32_t object) {
   if (!PlausibleHeap(chars) || length > 256u) {
     return std::string();
   }
-  return std::string(reinterpret_cast<const char*>(base + chars), length);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), length);
 }
 
 /// Runs `original` with the name argument in `arg` (a string object the callee releases) replaced
@@ -415,7 +417,7 @@ void WithShownNameArg(PPCContext& ctx, uint8_t* base, PPCRegister PPCContext::*a
   const uint32_t replacement = (work.r1.u32 + 0x80u) & ~0xFu;
   const uint32_t text = replacement + 0x10u;
   const std::string clipped = shown.substr(0, 63u);
-  std::memcpy(base + text, clipped.c_str(), clipped.size() + 1u);
+  std::memcpy(refii::GuestAt(base, text), clipped.c_str(), clipped.size() + 1u);
   refii::mods::StoreU32(base, replacement, 0u);
   PPCContext step = work;
   step.r3.u64 = replacement;
@@ -444,7 +446,7 @@ REX_EXTERN(rex_NLivePresence_GiftAccepted) {
   const uint32_t message = ctx.r4.u32;
   char sent[17] = {};
   if (PlausibleHeap(message)) {
-    std::memcpy(sent, base + message + 12u, 16u);
+    std::memcpy(sent, refii::GuestAt(base, message + 12u), 16u);
   }
   const std::string shown = ShownForSent(sent);
   if (!PlausibleHeap(message) || shown == sent) {
@@ -455,8 +457,8 @@ REX_EXTERN(rex_NLivePresence_GiftAccepted) {
   const PPCContext work = refii::mods::Frame(ctx, 0x100u);
   const uint32_t copy = (work.r1.u32 + 0x80u) & ~0xFu;
   const std::string name = shown.substr(0, 63u);
-  std::memcpy(base + copy, base + message, 12u);
-  std::memcpy(base + copy + 12u, name.c_str(), name.size() + 1u);
+  std::memcpy(refii::GuestAt(base, copy), refii::GuestAt(base, message), 12u);
+  std::memcpy(refii::GuestAt(base, copy + 12u), name.c_str(), name.size() + 1u);
   ctx.r4.u64 = copy;
   ctx.r1.u64 = work.r1.u32;
   __imp__rex_NLivePresence_GiftAccepted(ctx, base);
@@ -506,17 +508,17 @@ void RefiiOwnGamertag(PPCRegister& r4) {
   if (base == nullptr || !PlausibleHeap(r4.u32) || refii_bridge_own_name(name, sizeof(name)) == 0) {
     return;
   }
-  std::memcpy(base + r4.u32, name, std::strlen(name) + 1u);
+  std::memcpy(refii::GuestAt(base, r4.u32), name, std::strlen(name) + 1u);
 }
 
-void RefiiOwnGamertagNarrow(PPCRegister& r1, PPCRegister& r4) {
+void RefiiOwnGamertagNarrow(PPCContext& ctx, PPCRegister& r4) {
   uint8_t* base = RefiiGuestBase();
   char name[kOwnNameNarrow] = {};
-  if (base == nullptr || !PlausibleHeap(r1.u32) || refii_bridge_own_name(name, sizeof(name)) == 0) {
+  if (base == nullptr || !PlausibleHeap(refii::HookedFrame(ctx)) || refii_bridge_own_name(name, sizeof(name)) == 0) {
     return;
   }
-  const uint32_t at = r1.u32 + kOwnNameNarrowAt;
-  std::memcpy(base + at, name, std::strlen(name) + 1u);
+  const uint32_t at = refii::HookedFrame(ctx) + kOwnNameNarrowAt;
+  std::memcpy(refii::GuestAt(base, at), name, std::strlen(name) + 1u);
   r4.u64 = at;
 }
 

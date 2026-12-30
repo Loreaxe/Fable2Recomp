@@ -50,6 +50,7 @@
 #include <vector>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_build.h"
 #include "core/guest_state.h"
 #include "core/gui_native_calls.h"
@@ -295,7 +296,7 @@ REX_EXTERN(rex_lhSaveManager_ReadSaveHeader) {
     }
     __imp__rex_lhSaveManager_ReadSaveHeader(ctx, base);
     REXLOG_INFO("Refii save header: '{}' user {} read {} version 0x{:08X} passed {} (build version 0x{:08X})", name, user,
-                ctx.r3.u32 & 0xFFu, refii::vfs::LoadGuestU32(base, record), base[record + 24u],
+                ctx.r3.u32 & 0xFFu, refii::vfs::LoadGuestU32(base, record), refii::GuestByte(base, record + 24u),
                 refii::vfs::LoadGuestU32(base, refii::guest::Address(0x83496AE4u)));
 }
 

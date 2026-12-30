@@ -20,7 +20,7 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/host_asset_reader.h"
 

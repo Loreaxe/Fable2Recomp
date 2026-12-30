@@ -3,17 +3,17 @@
 # SHARED and C-linkage, the same shape as refii_hostbridge and refii_xmadecode: Godot
 # reaches it through P/Invoke. It wraps the SDK's rexcodegen (the recompiler proper, a
 # static library) and links the runtime that rexcodegen already requires -- the same
-# rexruntime the host loads from bin/, so one copy of it is in the process.
+# librex* the host loads from bin/, so one copy of it is in the process.
 #
 # It REPLACES the staged rexglue executable. As a process the generator lived in
-# bin/recompile/bin, imported rexruntime and TracyClient from bin/ through a PATH the
+# bin/recompile/bin, imported the runtime and TracyClient from bin/ through a PATH the
 # launcher set, and needed its own copy of the MSVC runtime beside it; a machine whose
 # DLL search policy ignored PATH failed at process start with nothing in any log. A
 # library beside the runtime it imports is resolved from its own directory by the loader,
-# which is how every other refii_* library already reaches rexruntime.
+# which is how every other refii_* library already reaches the runtime.
 #
 # LICENSING: rexcodegen is BSD-3-Clause, with parts from XenonRecomp (MIT). Its PowerPC decoder is
-# this project's own, rexglue-net/shadow/rexglue-sdk/src/codegen/ppc_decoder (BSD-3-Clause). The SDK's
+# this project's own, src/codegen/ppc_decoder in our SDK tree (BSD-3-Clause). The SDK's
 # thirdparty/disasm, from GNU binutils (GPL-2.0-or-later), is not built; linking it would put this
 # library back under the GPL.
 
@@ -25,10 +25,7 @@ target_include_directories(refii_recompiler
     PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}/include
     PRIVATE
-        # rex/version.h is configured into the SDK's binary tree and reached there by the
-        # SDK's own targets through a directory-scoped include; a target outside that
-        # directory names it itself, as refii_core does.
-        "${CMAKE_BINARY_DIR}/rexglue-sdk/include"
+        "${REFII_REXGLUE_SDK_SOURCE_DIR}/src"
 )
 
 target_link_libraries(refii_recompiler
@@ -49,7 +46,7 @@ set_target_properties(refii_recompiler PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
 )
 
-# OPTIMISED IN EVERY CONFIGURATION, like the SDK it wraps (refii_optimize_rexglue.cmake):
+# OPTIMISED IN EVERY CONFIGURATION, like the SDK it wraps:
 # this is the shipped generator, and the player should never receive a debug build of it.
 # The work is inside rexcodegen, which that module already optimises; this keeps the one
 # translation unit on top of it under the same rule rather than Debug's -O0.

@@ -58,28 +58,19 @@
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/title_access.h"
+
+#include <rex/kernel/object/kernel_thread.h>
+#include <rex/kernel/thread_registry.h>
+#include <rex/kernel/thread_state.h>
+#include <rex/logging/logger.h>
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -169,25 +160,25 @@ void DescribeAddress(int fd, uintptr_t pc) {
 /// back-chain - 8, verified in the binary), pure loads against the always-mapped arena, so it
 /// is as signal-safe as the host backtrace below it.
 void DescribeGuestThread(int fd) {
-    rex::runtime::ThreadState* state = rex::runtime::ThreadState::Get();
-    rex::memory::Memory* memory = SafeKernelMemory();
-    if (state == nullptr || state->context() == nullptr || memory == nullptr) {
+    rex::kernel::ThreadState* state = rex::kernel::ThreadState::Get();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    if (state == nullptr || state->GetContext() == nullptr || memory == nullptr) {
         return;
     }
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return;
     }
 
-    PPCContext* context = state->context();
+    PPCContext* context = state->GetContext();
     char buffer[96];
     std::snprintf(buffer, sizeof(buffer), "  guest tid=%u r1=%08X lr=%08X\n",
-                  state->thread_id(), context->r1.u32, static_cast<uint32_t>(context->lr));
+                  state->GetThreadID(), context->r1.u32, static_cast<uint32_t>(context->lr));
     Append(fd, buffer);
     uint32_t frames[32];
     const int count = RefiiWalkGuestStack(context->r1.u32, frames, 32, [base](uint32_t addr, uint32_t* out) {
         uint32_t raw = 0;
-        std::memcpy(&raw, base + addr, sizeof(raw));
+        std::memcpy(&raw, GuestAt(base, addr), sizeof(raw));
         *out = __builtin_bswap32(raw);
         return true;
     });
@@ -251,7 +242,7 @@ void Report(const char* line, uintptr_t pc) {
     ::alarm(5);
     WriteRecord(line, pc);
     REXLOG_INFO("{}", line);
-    rex::FlushLogging();
+    FlushLogging();
     ::alarm(0);
 }
 
@@ -265,20 +256,22 @@ void ReportFatal(const char* line, uintptr_t pc) {
     refii_host_tracy::SaveOnCrash(3000);
     ::alarm(5);
     REXLOG_INFO("{}", line);
-    rex::FlushLogging();
+    FlushLogging();
     ::alarm(5);
 }
 }  // namespace crash
 
 
 /// The last-resort fault handler. The runtime's `ExceptionHandler` installs SIGSEGV/SIGILL over
-/// .NET's and simply RETURNS when nothing claims a fault, so the faulting instruction
-/// re-executes for ever.
+/// what is there, and passes a fault that nothing claims on to it.
 ///
-/// Installed AFTER the runtime's, so it runs first and decides by address:
+/// So there are two of ours. `Unclaimed` goes in BEFORE the runtime's, over .NET's, and hears of a
+/// guest address nobody claimed: it records it and chains to .NET's. `LastResort` goes in AFTER the
+/// runtime's, so it runs first and decides by address:
 ///   - inside the guest arena: chain to the runtime's handler. If the same thread faults three
-///     times at the same pc and address within a few milliseconds, nobody is claiming it:
-///     record it, restore the default action, and let the next fault kill the process.
+///     times at the same pc and address within a few milliseconds, with nothing served in between,
+///     nobody is claiming it: record it, restore the default action, and let the next fault kill
+///     the process.
 ///   - anywhere else: record it (a managed exception shows as pc in no module) and chain to
 ///     the handler .NET had installed, which dispatches a managed exception or re-raises.
 namespace fault {
@@ -290,7 +283,10 @@ bool g_managed_captured = false;
 std::atomic<bool> g_installed{false};
 std::atomic<int> g_reports{0};
 
-/// What .NET left on these signals, captured before the runtime replaces any of them.
+void Unclaimed(int sig, siginfo_t* info, void* context);
+
+/// What .NET left on these signals, captured before the runtime replaces any of them, with
+/// `Unclaimed` in its place.
 void CaptureManagedActions() {
     if (g_managed_captured) {
         return;
@@ -298,6 +294,14 @@ void CaptureManagedActions() {
     g_managed_captured = true;
     for (int sig : kSignals) {
         ::sigaction(sig, nullptr, &g_managed[sig]);
+    }
+    // Only once every action is known: a fault may come in from another thread at any time.
+    for (int sig : kSignals) {
+        struct sigaction action{};
+        action.sa_sigaction = Unclaimed;
+        action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigemptyset(&action.sa_mask);
+        ::sigaction(sig, &action, nullptr);
     }
 }
 
@@ -317,11 +321,11 @@ uintptr_t ProgramCounter(void* context) {
 
 /// The virtual and the physical view, 4 GB each, back to back.
 bool InGuestArena(uintptr_t address) {
-    rex::memory::Memory* memory = SafeKernelMemory();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
     if (memory == nullptr) {
         return false;
     }
-    const uintptr_t base = reinterpret_cast<uintptr_t>(memory->virtual_membase());
+    const uintptr_t base = reinterpret_cast<uintptr_t>(memory->GetVirtualMembase());
     return address - base < (uintptr_t{1} << 33);
 }
 
@@ -342,13 +346,13 @@ bool IsSpinning(uintptr_t pc, uintptr_t address) {
     return spinning;
 }
 
-/// The runtime lifted a watch for the fault this thread is in (see repeated_fault.h). Held for a
-/// few stores at most and never across a fault, so waiting for the lock is safe here.
-void OnResolvedGuestFault(const void* host_address) {
+/// States how the fault this thread is in ended (see repeated_fault.h). The lock is held for a few
+/// stores at most and never across a fault, so waiting for it is safe here.
+void NoteOutcome(void (RepeatedFault::*outcome)(long, std::uintptr_t), uintptr_t address) {
     const long tid = refii_host_thread::CurrentTid();
     while (g_tracker_lock.test_and_set(std::memory_order_acquire)) {
     }
-    g_tracker.Served(tid, reinterpret_cast<uintptr_t>(host_address));
+    (g_tracker.*outcome)(tid, address);
     g_tracker_lock.clear(std::memory_order_release);
 }
 
@@ -396,6 +400,25 @@ void Chain(int sig, const struct sigaction& to, siginfo_t* info, void* context) 
         return;
     }
     ::signal(sig, SIG_DFL);
+}
+
+/// Behind the runtime's handler and in front of .NET's: what the runtime passes on. A guest address
+/// here is a fault no part of the runtime claimed. Anything else is a fault from before LastResort
+/// was installed, and goes on as if this were not here.
+void Unclaimed(int sig, siginfo_t* info, void* context) {
+    const uintptr_t address = reinterpret_cast<uintptr_t>(info != nullptr ? info->si_addr : nullptr);
+    if ((sig != SIGSEGV && sig != SIGBUS) || !InGuestArena(address)) {
+        Chain(sig, g_managed[sig], info, context);
+        return;
+    }
+    NoteOutcome(&RepeatedFault::Declined, address);
+    Record(sig, ProgramCounter(context), address,
+           "UNCLAIMED — a guest address the runtime's handler declines; the .NET handler takes it "
+           "next");
+    // As in LastResort: the deadline ends a death that stalls.
+    ::alarm(10);
+    Chain(sig, g_managed[sig], info, context);
+    ::alarm(0);
 }
 
 #if defined(__aarch64__) || defined(__x86_64__)
@@ -465,6 +488,7 @@ void LastResort(int sig, siginfo_t* info, void* context) {
 
     if ((sig == SIGSEGV || sig == SIGBUS) && InGuestArena(address)) {
         Chain(sig, g_runtime[sig], info, context);
+        NoteOutcome(&RepeatedFault::Served, address);
         return;
     }
 
@@ -535,7 +559,6 @@ void Install() {
         sigemptyset(&action.sa_mask);
         ::sigaction(sig, &action, &g_runtime[sig]);
     }
-    rex::runtime::SetResolvedGuestFaultObserver(OnResolvedGuestFault);
     std::atexit(OnExit);
     REXLOG_INFO("Refii host: last-resort fault reporter installed; records go to {}",
                 crash::g_path);
@@ -703,24 +726,24 @@ LONG WINAPI SaveTracyOnUnhandled(PEXCEPTION_POINTERS info) {
 /// one line per thread, write(2) only. Called from the watchdog thread, LAST in a report: the
 /// object table takes its lock, and the kernel state may not exist yet.
 void WriteGuestThreadTableForHangReport(int fd) {
-    rex::system::KernelState* state = rex::system::kernel_state();
-    rex::memory::Memory* memory = SafeKernelMemory();
-    if (state == nullptr || memory == nullptr || memory->virtual_membase() == nullptr) {
+    rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    if (title == nullptr || memory == nullptr || memory->GetVirtualMembase() == nullptr) {
         crash::Append(fd, "  (no kernel state: the guest is not up)\n");
         return;
     }
-    const uint8_t* base = memory->virtual_membase();
-    auto threads = state->object_table()->GetObjectsByType<rex::system::XThread>();
+    const uint8_t* base = memory->GetVirtualMembase();
+    auto threads = title->GetThreadRegistry().All();
     char line[640];
     for (const auto& thread : threads) {
         PPCContext* context =
-            thread->thread_state() != nullptr ? thread->thread_state()->context() : nullptr;
+            thread->GetThreadState() != nullptr ? thread->GetThreadState()->GetContext() : nullptr;
         const uint32_t r1 = context != nullptr ? context->r1.u32 : 0u;
         const uint32_t lr = context != nullptr ? static_cast<uint32_t>(context->lr) : 0u;
         int n = std::snprintf(line, sizeof(line), "  tid=%u %c%c%c %-24s r1=%08X lr=%08X frames:",
-                              thread->thread_id(), thread->is_guest_thread() ? 'g' : '-',
-                              thread->main_thread() ? 'm' : '-', thread->is_running() ? 'r' : '-',
-                              thread->thread() != nullptr ? thread->thread()->name().c_str() : "",
+                              thread->GetThreadID(), thread->IsGuestThread() ? 'g' : '-',
+                              thread->IsMainThread() ? 'm' : '-', thread->IsRunning() ? 'r' : '-',
+                              thread->GetName().c_str(),
                               r1, lr);
         uint32_t frames[24];
         const int count = RefiiWalkGuestStack(r1, frames, 24, [base](uint32_t addr, uint32_t* out) {
@@ -847,14 +870,7 @@ void ArmEarlyCrashHandlers() {
 #endif
 }
 
-/// Applies the switches that make the guest a simulation server rather than an app.
-/// Shared by both entry points so they cannot drift.
-void ApplyEmbeddedEnvironment() {
-    InstallEmbeddedFailureHandlers();
-
-    // No window, no overlays, no presentation.
-    SetEnvironmentValue("REX_EMBED_HEADLESS", "1");
-}
+void FlushLogging() { REX_LOGGER().Flush(); }
 
 }  // namespace refii::hostcore
 #if defined(__GNUC__) || defined(__clang__)

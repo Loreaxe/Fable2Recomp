@@ -30,7 +30,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/camera_views.h"
 #include "core/cast_pairing.h"
@@ -2966,7 +2967,7 @@ REX_EXTERN(rex_CActionFactory_CreateFromDefinition) {
   }
   PPCContext work = refii::mods::Frame(ctx, 0x200u);
   const uint32_t text = (work.r1.u32 + 0x100u) & ~0xFu;
-  std::memcpy(base + text, "Type", 5);
+  std::memcpy(refii::GuestAt(base, text), "Type", 5);
   work.r3.u32 = definition;
   work.r4.u32 = text;
   work.r5.u64 = 0u;
@@ -3071,11 +3072,11 @@ bool AbilityIsFlourish(const PPCContext& ctx, uint8_t* base, uint32_t ability) {
   }
   PPCContext work = refii::mods::Frame(ctx, 0x100u);
   const uint32_t out = (work.r1.u32 + 0x80u) & ~0xFu;
-  base[out] = 0;
+  refii::GuestByte(base, out) = 0;
   work.r3.u64 = properties;
   work.r4.u64 = hash;
   work.r5.u64 = out;
-  return CallGuest(work, base, refii::guest::Address(kAbilityPropertyBool)) && work.r3.u32 != 0 && base[out] != 0;
+  return CallGuest(work, base, refii::guest::Address(kAbilityPropertyBool)) && work.r3.u32 != 0 && refii::GuestByte(base, out) != 0;
 }
 
 }  // namespace
@@ -3233,7 +3234,7 @@ REX_EXTERN(rex_CAction_OnAnimEvent) {
     e.ctx = &e_ctx;
     e.base = base;
     e.action = ctx.r3.u32;
-    e.name = text != 0 ? reinterpret_cast<const char*>(base + text) : "";
+    e.name = text != 0 ? reinterpret_cast<const char*>(refii::GuestAt(base, text)) : "";
     const uint32_t owner_body = e.action != 0 ? Load32(base, e.action + 8u) : 0u;
     e.entity = owner_body != 0 ? Load32(base, owner_body) : 0u;
     e.player = PlayerOf(base, e.entity);
@@ -4663,7 +4664,7 @@ bool DyingOfDamage(uint8_t* base, uint32_t entity) {
 const char* LhString(uint8_t* base, uint32_t handle_at) {
   const uint32_t body = handle_at != 0 ? Load32(base, handle_at) : 0u;
   const uint32_t text = body >= 0x10000u && body < 0xC0000000u ? Load32(base, body) : 0u;
-  return text >= 0x10000u && text < 0xC0000000u ? reinterpret_cast<const char*>(base + text) : "";
+  return text >= 0x10000u && text < 0xC0000000u ? reinterpret_cast<const char*>(refii::GuestAt(base, text)) : "";
 }
 
 /// The current level's name from the world manager (*(*(W+8)+4), as sub_82446928 reaches it for
@@ -5243,7 +5244,7 @@ void GuestText(uint8_t* base, uint32_t at, char* out, size_t size) {
   }
   size_t n = 0;
   for (; n + 1 < size && n < 256; ++n) {
-    const char c = static_cast<char>(base[at + n]);
+    const char c = static_cast<char>(refii::GuestByte(base, at + n));
     if (c == 0) {
       break;
     }
@@ -6152,7 +6153,7 @@ static_assert(kOpinionRegionBytes <= REFII_OPINION_BLOCK_BYTES, "the opinion blo
 void OpinionBlock(uint8_t* base, uint32_t component, uint8_t* out) {
   uint32_t at = 0u;
   for (const OpinionRegion& r : kOpinionRegions) {
-    std::memcpy(out + at, base + component + r.offset, r.size);
+    std::memcpy(out + at, refii::GuestAt(base, component + r.offset), r.size);
     at += r.size;
   }
 }
@@ -6160,7 +6161,7 @@ void OpinionBlock(uint8_t* base, uint32_t component, uint8_t* out) {
 void OpinionWrite(uint8_t* base, uint32_t component, const uint8_t* in) {
   uint32_t at = 0u;
   for (const OpinionRegion& r : kOpinionRegions) {
-    std::memcpy(base + component + r.offset, in + at, r.size);
+    std::memcpy(refii::GuestAt(base, component + r.offset), in + at, r.size);
     at += r.size;
   }
 }
@@ -6490,7 +6491,7 @@ bool KeyIsPlayerTwo(const uint8_t* base, uint32_t string) {
   const uint32_t chars = rep >= 0x10000u ? Load32(base, rep) : 0u;
   const uint32_t length = rep >= 0x10000u ? Load32(base, rep + 4u) : 0u;
   return chars >= 0x10000u && length >= 3u && length <= 512u &&
-         std::memcmp(base + chars + length - 3u, kPlayerTwoKey, 3u) == 0;
+         std::memcmp(refii::GuestAt(base, chars + length - 3u), kPlayerTwoKey, 3u) == 0;
 }
 
 /// Runs `call(ctx, copy)` with player two's copy of the key object at `key` ("<key>_P2"), built on
@@ -6502,7 +6503,7 @@ void WithPlayerTwoKey(PPCContext& ctx, uint8_t* base, uint32_t key, Call&& call)
   const PPCContext work = Frame(ctx, 0x100u);
   const uint32_t copy = (work.r1.u32 + 0x80u) & ~0xFu;
   const uint32_t suffix = copy + 0x10u;
-  std::memcpy(base + suffix, kPlayerTwoKey, sizeof(kPlayerTwoKey));
+  std::memcpy(refii::GuestAt(base, suffix), kPlayerTwoKey, sizeof(kPlayerTwoKey));
   refii::mods::StoreU32(base, copy, 0u);
   PPCContext step = work;
   step.r3.u64 = copy;
@@ -7226,7 +7227,7 @@ extern "C" int32_t RefiiEstateBuyerOpens(PPCContext* ctx, uint8_t* base, int32_t
   const int32_t buyer = two != 0u ? 2 : 1;
   const uint32_t hero = two != 0u ? two : refii_mod_player_hero(base, 1);
   const auto plausible = [](uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; };
-  const uint32_t aim = plausible(hero) && (base[hero + 0x90u] & 0x40u) != 0u ? refii_mod_component(base, hero, 77u) : 0u;
+  const uint32_t aim = plausible(hero) && (refii::GuestByte(base, hero + 0x90u) & 0x40u) != 0u ? refii_mod_component(base, hero, 77u) : 0u;
   uint32_t target = 0u;
   if (aim != 0u) {
     PPCContext work = Frame(*ctx);
@@ -7473,7 +7474,7 @@ REX_EXTERN(rex_lhGuiRealEstateScreen_Sell) {
   PPCContext text = Frame(ctx);
   const uint32_t name = (text.r1.u32 + 0x80u) & ~0xFu;
   const uint32_t string = name + 0x40u;
-  std::memcpy(base + name, kSold, sizeof(kSold));
+  std::memcpy(refii::GuestAt(base, name), kSold, sizeof(kSold));
   text.r3.u64 = string;
   text.r4.u64 = name;
   text.r5.u64 = 0xFFFFFFFFu;
@@ -7904,7 +7905,7 @@ uint32_t PieceBuildingRecord(uint8_t* base, uint32_t piece) {
   const uint32_t owned = heap(entity) ? refii_mod_component(base, entity, 64u) : 0u;
   const uint32_t holder = owned != 0u ? Load32(base, owned + 0x10u) : 0u;
   const uint32_t building = heap(holder) ? Load32(base, holder) : 0u;
-  return heap(building) && (base[building + 144u] & 0x40u) != 0u ? refii_mod_component(base, building, 67u) : 0u;
+  return heap(building) && (refii::GuestByte(base, building + 144u) & 0x40u) != 0u ? refii_mod_component(base, building, 67u) : 0u;
 }
 
 const char* PlayerWords(int32_t player) {
@@ -7965,7 +7966,7 @@ REX_EXTERN(rex_CECBuilding_SetRedecorating) {
 REX_EXTERN(rex_CECBuilding_RedecorateUpdate) {
   const uint32_t building = ctx.r3.u32;
   const int32_t starter = RedecoratingStarter(building);
-  if (starter != 0 && building >= 0x10000u && base[building + 0x55u] != 0u) {
+  if (starter != 0 && building >= 0x10000u && refii::GuestByte(base, building + 0x55u) != 0u) {
     const int32_t owner = refii::vfs::EstateOwnerPlayer(ctx, base, ComponentOwner(base, building));
     if (!refii::coop::EstateMayDecorate(starter, owner)) {
       char why[96];
@@ -8025,7 +8026,7 @@ bool RefiiFurnitureScreenOwnerOnly(PPCRegister& r3, PPCRegister& r22, PPCRegiste
     return false;
   }
   REXLOG_INFO("Refii estate: no furniture screen for player {}: the piece's building is being redecorated by {}",
-              actor, starter == 0 ? std::string("no player here") : fmt::format("player {}", starter));
+              actor, starter == 0 ? std::string("no player here") : std::format("player {}", starter));
   return true;
 }
 
@@ -8041,10 +8042,10 @@ bool RefiiFurnitureScreenOwnerOnly(PPCRegister& r3, PPCRegister& r22, PPCRegiste
 bool RefiiFurnitureSwapPromptOwnerOnly(PPCRegister& r11, PPCRegister& r29) {
   uint8_t* base = RefiiGuestBase();
   const uint32_t record = r11.u32;
-  if (base == nullptr || record < 0x10000u || base[record + 0x55u] == 0u || r29.u32 < 0x10000u) {
+  if (base == nullptr || record < 0x10000u || refii::GuestByte(base, record + 0x55u) == 0u || r29.u32 < 0x10000u) {
     return false;
   }
-  return !refii::coop::EstateSwapPromptFor(base[r29.u32 + 0x21u] != 0u, base[r29.u32 + 0x22u] != 0u,
+  return !refii::coop::EstateSwapPromptFor(refii::GuestByte(base, r29.u32 + 0x21u) != 0u, refii::GuestByte(base, r29.u32 + 0x22u) != 0u,
                                            RedecoratingStarter(record));
 }
 
@@ -8066,7 +8067,7 @@ bool FurnitureForTwo(uint8_t* base) { return TwoRedecorates() && refii_mod_menu_
 // read: `lbz r3,0x55(r11)` 0x825CC2BC / disc 0x82561EDC) and is `player`'s own — a partner's is refused.
 bool FurnitureMayUpgrade(PPCContext& ctx, uint8_t* base, int32_t player, uint32_t piece) {
   const uint32_t record = PieceBuildingRecord(base, piece);
-  const bool redecorating = record != 0u && base[record + 0x55u] != 0u;
+  const bool redecorating = record != 0u && refii::GuestByte(base, record + 0x55u) != 0u;
   const int32_t owner = record != 0u ? refii::vfs::EstateOwnerPlayer(ctx, base, ComponentOwner(base, record)) : 0;
   if (redecorating && refii::coop::EstateMayDecorate(player, owner)) {
     return true;
@@ -8176,7 +8177,7 @@ extern "C" int32_t RefiiFurnitureUpgrade(PPCContext* ctx, uint8_t* base, int32_t
     result = 1;
   } else if (!FurnitureMayUpgrade(*ctx, base, household, piece)) {
     result = 6;
-  } else if (base[piece + 12u] == 0u) {
+  } else if (refii::GuestByte(base, piece + 12u) == 0u) {
     result = 2;
   } else if (static_cast<int32_t>(Load32(base, piece + 16u)) == level) {
     result = 3;
@@ -8230,7 +8231,7 @@ extern "C" int32_t RefiiFurnitureUpgrade(PPCContext* ctx, uint8_t* base, int32_t
       const uint32_t cell = plausible(manager) ? Load32(base, manager + 4u) : 0u;
       const uint32_t players = plausible(cell) ? Load32(base, cell) : 0u;
       const uint32_t hero = plausible(players) ? call(0x8222C1B8u, players) : 0u;
-      if (plausible(hero) && (base[hero + 144u] & 0x40u) != 0u) {
+      if (plausible(hero) && (refii::GuestByte(base, hero + 144u) & 0x40u) != 0u) {
         if (const uint32_t properties = refii_mod_component(base, hero, 69u)) {
           call(0x828D4218u, properties);
         }
@@ -8410,7 +8411,7 @@ bool UseCarriedForTwo(PPCContext& ctx, uint8_t* base, uint32_t hash, const std::
       return false;
     }
   }
-  std::memcpy(base + chars, name.c_str(), name.size() + 1u);
+  std::memcpy(refii::GuestAt(base, chars), name.c_str(), name.size() + 1u);
   PPCContext make = frame;
   make.r3.u64 = text;
   make.r4.u64 = chars;
@@ -8853,7 +8854,7 @@ bool ReplayEstateIntent(PPCContext& ctx, uint8_t* base, const std::string& text)
   const uint32_t area = (frame.r1.u32 + 0x100u) & ~0xFu;
   const uint32_t fake = area;           // 0xB0 bytes: the screen's binding
   const uint32_t uid_at = area + 0xC0u;  // the sign's UID for the lookup
-  std::memset(base + fake, 0, 0xB0u);
+  std::memset(GuestAt(base, fake), 0, 0xB0u);
   refii::mods::StoreU32(base, uid_at, static_cast<uint32_t>(uid >> 32));
   refii::mods::StoreU32(base, uid_at + 4u, static_cast<uint32_t>(uid));
   const auto call = [&](uint32_t address, uint32_t r3, uint32_t r4 = 0u, uint32_t r5 = 0u) {
@@ -9225,7 +9226,7 @@ REX_EXTERN(rex_CECOnActionUse_Use) {
                     estate == 0u                         ? "is not a building"
                     : Load8(base, estate + 85u) != 0u     ? "is being redecorated"
                                                           : "is not being redecorated",
-                    started != g_redecorating.end() ? fmt::format(" (started by player {})", started->second)
+                    started != g_redecorating.end() ? std::format(" (started by player {})", started->second)
                                                     : std::string());
       }
       // The thing's icon byte here is this hero's own (the joiner's update tests its own hero); the
@@ -9823,7 +9824,7 @@ REX_EXTERN(rex_lhMenuBox_Close) {
     e.player = g_sleeper;
     Dispatch(e);
     if (e.cancel || e.cancelled) {
-      base[menu + 13u] = 1u;
+      refii::GuestByte(base, menu + 13u) = 1u;
     } else if (e.choice >= 0 && e.choice < kSleepChoices) {
       refii::mods::StoreU32(base, menu, static_cast<uint32_t>(e.choice));
     }
@@ -11718,7 +11719,7 @@ namespace {
 
 /// A guest char* as text ("" for none).
 const char* CText(uint8_t* base, uint32_t chars) {
-  return chars >= 0x10000u && chars < 0xC0000000u ? reinterpret_cast<const char*>(base + chars) : "";
+  return chars >= 0x10000u && chars < 0xC0000000u ? reinterpret_cast<const char*>(refii::GuestAt(base, chars)) : "";
 }
 
 /// The appearance component's worn list (+0xC: begin +0x10, end +0x14; 0x18-byte entries whose +0 is

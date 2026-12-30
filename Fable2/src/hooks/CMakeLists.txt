@@ -76,7 +76,7 @@ if(REFII_HOOK_SOURCES)
         PRIVATE
             ${REFII_HOOK_INCLUDE_DIRS}
             # Hook sources include Tracy's disabled macros even when profiling is off.
-            ${REXSDK_DIR}/thirdparty/tracy/public
+            ${REFII_REXGLUE_SDK_SOURCE_DIR}/thirdparty/tracy/public
     )
     target_link_libraries(refii_hooks
         PRIVATE

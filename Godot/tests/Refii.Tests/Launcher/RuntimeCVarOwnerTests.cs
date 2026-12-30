@@ -12,8 +12,8 @@ using static GdUnit4.Assertions;
 
 /// <summary>
 /// WHICH TITLE A SETTING APPLIES TO IS EVIDENCE, read back from the source tree: a native cvar's
-/// owner is where its <c>REXCVAR_DEFINE_*</c> sits (a title's <c>src/</c>, or the shared SDK and
-/// host), and a Godot setting read only by one title's code is that title's. A title's screen and
+/// owner is where its <c>REX_SETTING</c> sits (a title's <c>src/</c>, or the shared runtime and host; the SDK's
+/// own are every title's, by the old names in old_settings.cpp), and a Godot setting read only by one title's code is that title's. A title's screen and
 /// file carry only the settings that apply to it.
 /// </summary>
 [TestSuite]
@@ -36,7 +36,20 @@ public class RuntimeCVarOwnerTests
 		return null;
 	}
 
-	private static readonly Regex CVarDefine = new(@"REXCVAR_DEFINE_[A-Z0-9_]+\(\s*([A-Za-z0-9_]+)\s*,", RegexOptions.Compiled);
+	/// <summary>An owner's scope, or a setting in the owner last seen. The launcher's name joins the two by an underscore.</summary>
+	private static readonly Regex CVarDefine = new(
+		@"SettingOwner\(""([a-z0-9_.]+)""\)|REX_SETTING\(\s*[^,]+,\s*([a-z0-9_]+)\s*,", RegexOptions.Compiled);
+
+	/// <summary>The SDK's settings, by the names of ReXGlue 0.10 the launcher still writes.</summary>
+	private const string OldNames = "src/runtime/src/core/old_settings.cpp";
+
+	private static readonly Regex OldName = new(@"\{""([a-z0-9_]+)"",\s*""[a-z0-9_.]+""\}", RegexOptions.Compiled);
+
+	/// <summary>Settings the shared runtime defines for the game code of one title alone.</summary>
+	private static readonly Dictionary<string, string> DefinedForATitle = new(StringComparer.Ordinal)
+	{
+		["lua_trace_script_loads"] = "Fable2",
+	};
 
 	private static readonly string[] NativeExtensions = { ".cpp", ".h", ".hpp", ".inc", ".cc" };
 
@@ -48,9 +61,6 @@ public class RuntimeCVarOwnerTests
 		var roots = new List<string>
 		{
 			Path.Combine(root, "src"),
-			Path.Combine(root, "rexglue-net", "rexglue-sdk", "src"),
-			Path.Combine(root, "rexglue-net", "rexglue-sdk", "include"),
-			Path.Combine(root, "rexglue-net", "shadow"),
 		};
 		roots.AddRange(Engine_Title.All.Select(title => Path.Combine(root, title.Folder, "src")));
 		foreach (string top in roots.Where(Directory.Exists))
@@ -66,16 +76,29 @@ public class RuntimeCVarOwnerTests
 				}
 
 				string folder = Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar)[0];
+				string scope = string.Empty;
 				foreach (Match match in CVarDefine.Matches(File.ReadAllText(file)))
 				{
-					if (!sites.TryGetValue(match.Groups[1].Value, out HashSet<string>? set))
+					if (match.Groups[1].Success)
 					{
-						sites[match.Groups[1].Value] = set = new HashSet<string>(StringComparer.Ordinal);
+						scope = match.Groups[1].Value.Replace('.', '_');
+						continue;
 					}
 
-					set.Add(folder);
+					string name = scope + "_" + match.Groups[2].Value;
+					if (!sites.TryGetValue(name, out HashSet<string>? set))
+					{
+						sites[name] = set = new HashSet<string>(StringComparer.Ordinal);
+					}
+
+					set.Add(DefinedForATitle.GetValueOrDefault(name, folder));
 				}
 			}
+		}
+
+		foreach (Match match in OldName.Matches(File.ReadAllText(Path.Combine(root, OldNames))))
+		{
+			sites.TryAdd(match.Groups[1].Value, new HashSet<string>(StringComparer.Ordinal) { "rexglue-net" });
 		}
 
 		return sites;
@@ -120,7 +143,7 @@ public class RuntimeCVarOwnerTests
 			}
 		}
 
-		AssertThat(checkedCount > 100).OverrideFailureMessage($"only {checkedCount} native definitions found").IsTrue();
+		AssertThat(checkedCount > 60).OverrideFailureMessage($"only {checkedCount} native definitions found").IsTrue();
 		AssertThat(offenders.Count)
 			.OverrideFailureMessage("owners disagree with the definition sites: " + string.Join(", ", offenders.Take(20)))
 			.IsEqual(0);

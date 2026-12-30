@@ -31,8 +31,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include <rex/ppc/context.h>
 
 #include "coop_camera.h"
@@ -79,7 +80,7 @@ float LoadF32(const uint8_t* base, uint32_t at) {
 
 /// One more reference on a guest reference count (its word at `count`), as the guest's own lwarx loop.
 void AddReference(uint8_t* base, uint32_t count) {
-  auto* word = reinterpret_cast<uint32_t*>(base + count);
+  auto* word = reinterpret_cast<uint32_t*>(refii::GuestAt(base, count));
   uint32_t seen = __atomic_load_n(word, __ATOMIC_ACQUIRE);
   while (!__atomic_compare_exchange_n(word, &seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u), true,
                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -110,7 +111,7 @@ REX_EXTERN(rex_ParticleThread_Frame) {
   work.r1.u32 = (ctx.r1.u32 - kFrameBytes) & ~0xFu;
   StoreU32(base, work.r1.u32, ctx.r1.u32);  // the back chain
   const uint32_t view = work.r1.u32 + 0x40u;
-  std::memcpy(base + view, base + first, kViewBytes);
+  std::memcpy(refii::GuestAt(base, view), refii::GuestAt(base, first), kViewBytes);
 
   PPCContext set = work;
   set.r1.u32 = (work.r1.u32 - kFrameBytes) & ~0xFu;

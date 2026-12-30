@@ -65,9 +65,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -148,7 +149,7 @@ uint32_t PartnerNode(const PPCContext& ctx, uint8_t* base) {
     return 0u;
   }
   node = (call.r3.u32 + 15u) & ~15u;
-  std::memset(base + node, 0, kBlockAt + kBlockBytes);
+  std::memset(refii::GuestAt(base, node), 0, kBlockAt + kBlockBytes);
   PPCContext construct = Frame(ctx);
   construct.r3.u32 = node;
   rex_lhSceneView_Construct(construct, base);

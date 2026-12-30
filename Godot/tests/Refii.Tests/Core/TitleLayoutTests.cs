@@ -46,7 +46,7 @@ public class TitleLayoutTests
             Put(Path.Combine(assets, "launcher", "config.cfg"), "shared launcher config");
             Put(Path.Combine(bin, "librefii_generated.so"), "module");
             Put(Path.Combine(bin, "build-info.json"), "record");
-            Put(Path.Combine(bin, "librefii_core.so"), "shared native");
+            Put(Path.Combine(bin, "librefii_runtime.so"), "shared native");
 
             List<string> report = Engine_TitleLayout.MigrateLegacyLayout(assets, bin, repoAssets: null);
 
@@ -65,7 +65,7 @@ public class TitleLayoutTests
             AssertThat(Directory.Exists(Path.Combine(assets, "save"))).IsFalse();
             AssertThat(File.Exists(Path.Combine(bin, "librefii_generated.so"))).IsFalse();
             AssertThat(File.ReadAllText(Path.Combine(assets, "launcher", "config.cfg"))).IsEqual("shared launcher config");
-            AssertThat(File.Exists(Path.Combine(bin, "librefii_core.so"))).IsTrue();
+            AssertThat(File.Exists(Path.Combine(bin, "librefii_runtime.so"))).IsTrue();
             AssertThat(report.Count).IsEqual(7);
 
             // A migrated install is left alone.

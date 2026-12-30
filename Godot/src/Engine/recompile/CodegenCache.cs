@@ -18,7 +18,7 @@ public static class CodegenCache
     public const string StampFileName = "codegen-stamp.txt";
 
     /// <summary>Bump whenever post-codegen source transforms (<see cref="CodegenTransforms"/>) change output semantics.</summary>
-    private const int TransformRevision = 1;
+    private const int TransformRevision = 2;
 
     /// <summary>
     /// Computes the deterministic input digest governing ReXGlue code generation for one title and executable version.

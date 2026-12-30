@@ -7,7 +7,7 @@ std::string FormatPostVideoFrameTeardownState(uint8_t* base,
                                               uint32_t object_guest) {
   const uint32_t owner_candidate =
       object_guest >= 12 ? object_guest - 12 : 0;
-  return fmt::format("object=0x{:08X} object_words={} object_vtable={} "
+  return std::format("object=0x{:08X} object_words={} object_vtable={} "
                      "owner_candidate=0x{:08X} owner_words={}",
                      object_guest,
                      FormatGuestWordsIfPointer(base, object_guest, 10),

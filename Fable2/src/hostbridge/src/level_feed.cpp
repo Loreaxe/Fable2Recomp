@@ -186,7 +186,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetRenderFence(uint32_t* out_manager, double*
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -290,7 +290,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostWorldIsReady(void) {
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -354,7 +354,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostWorldIsActive(void) {
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -405,7 +405,7 @@ uint32_t Fable2DescribeGameFlowQueue(char* out, uint32_t capacity) {
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -493,7 +493,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetLevelChange(char* world, char* level,
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -611,7 +611,7 @@ REFII_HOST_ABI_EXPORT void RefiiHostGetInitMarkers(uint32_t* out) {
         return;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return;
     }
@@ -640,7 +640,7 @@ REFII_HOST_ABI_EXPORT void RefiiHostGetSceneStreams(uint32_t* out) {
         return;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return;
     }
@@ -707,7 +707,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGameLoopPacer(uint32_t* words, uint32
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -857,7 +857,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCurrentLevel(char* world, char* level
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -912,7 +912,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetActiveScenario(char* scenario, uint32_t ca
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -976,7 +976,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetActiveLayers(uint32_t* out, uint32_t 
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -1040,7 +1040,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetStartScenario(char* scenario, uint32_t cap
         return 0;
     }
 
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }

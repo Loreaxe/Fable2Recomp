@@ -145,8 +145,9 @@
 #include <mutex>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "mod_seam.h"
@@ -302,7 +303,7 @@ long RowsOf(uint32_t page) { return page == kPageSettings ? kSettingsRows : page
 
 double BoxValue(const uint8_t* base, uint32_t box, const Field& field) {
   switch (field.kind) {
-    case Kind::Toggle: return base[box + field.offset] != 0u ? 1.0 : 0.0;
+    case Kind::Toggle: return refii::GuestByte(base, box + field.offset) != 0u ? 1.0 : 0.0;
     case Kind::Bar: return LoadGuestF32(base, box + field.offset);
     case Kind::Count: return static_cast<double>(static_cast<int32_t>(LoadGuestU32(base, box + field.offset)));
     default: return 0.0;
@@ -353,15 +354,15 @@ void StateScreen(const uint8_t* base, uint32_t box) {
   const uint32_t words[kWords] = {
       page,
       row,
-      base[box + kFromPause],
-      base[box + kFrontEnd],
-      base[box + kCanSave],
+      refii::GuestByte(base, box + kFromPause),
+      refii::GuestByte(base, box + kFrontEnd),
+      refii::GuestByte(base, box + kCanSave),
       LoadGuestU32(base, box + kMultiplayer),
       load_blocked,
-      refii::guest::Pick(static_cast<uint32_t>(base[box + kCanLoadTu3]), load_blocked == 0u ? 1u : 0u),
+      refii::guest::Pick(static_cast<uint32_t>(refii::GuestByte(base, box + kCanLoadTu3)), load_blocked == 0u ? 1u : 0u),
       LoadGuestU32(base, box + kSaves),
       LoadGuestU32(base, box + kLanguages),
-      base[box + kQueryUp],
+      refii::GuestByte(base, box + kQueryUp),
       AnyTarget() || g_deferred != 0 ? 1u : 0u,
       OwnerPlayer(base, box),
   };
@@ -396,9 +397,9 @@ void StateValues(const uint8_t* base, uint32_t box) {
   values.Add(Text(Hex(box)));
   values.Add(Number(static_cast<float>(++g_values_epoch)));
   values.Add(Number(static_cast<float>(LoadGuestU32(base, box + kPage))));
-  values.Add(Number(base[box + kInvert] != 0u ? 1.0f : 0.0f));
-  values.Add(Number(base[box + kSubtitles] != 0u ? 1.0f : 0.0f));
-  values.Add(Number(base[box + kTutorial] != 0u ? 1.0f : 0.0f));
+  values.Add(Number(refii::GuestByte(base, box + kInvert) != 0u ? 1.0f : 0.0f));
+  values.Add(Number(refii::GuestByte(base, box + kSubtitles) != 0u ? 1.0f : 0.0f));
+  values.Add(Number(refii::GuestByte(base, box + kTutorial) != 0u ? 1.0f : 0.0f));
   values.Add(Number(LoadGuestF32(base, box + kGamma)));
   values.Add(Number(static_cast<float>(static_cast<int32_t>(LoadGuestU32(base, box + kBreadcrumb)))));
   values.Add(Number(LoadGuestF32(base, box + kMusic)));
@@ -447,7 +448,7 @@ PPCContext Frame(const PPCContext& ctx, uint32_t bytes = 0x200u) {
 /// The event record the handler reads (`*ev` the action), on the call's own stack.
 void StoreStackU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 /// One game action into the screen's own handler body for `player`.
@@ -484,7 +485,7 @@ bool Pending() { return AnyTarget() || g_deferred != 0; }
 /// One update's work toward Godot's working values (the header's `options-value`), then a held
 /// commit or back once nothing waits; nothing while none waits and the cursor is on Godot's row.
 void SyncSettings(PPCContext& ctx, uint8_t* base, uint32_t box) {
-  if ((!Pending() && (g_cursor_hint == 0 || g_hint_reached)) || !BoxIsShowing(box) || base[box + kShown] == 0u) {
+  if ((!Pending() && (g_cursor_hint == 0 || g_hint_reached)) || !BoxIsShowing(box) || refii::GuestByte(base, box + kShown) == 0u) {
     return;
   }
   const uint32_t page = LoadGuestU32(base, box + kPage);
@@ -498,7 +499,7 @@ void SyncSettings(PPCContext& ctx, uint8_t* base, uint32_t box) {
     g_targets_page = page;
   }
   const long rows = RowsOf(page);
-  if (rows == 0 || base[box + kQueryUp] != 0u) {
+  if (rows == 0 || refii::GuestByte(base, box + kQueryUp) != 0u) {
     return;
   }
   const uint32_t row_at = page == kPageSettings ? kSettingsRow : kLiteRow;
@@ -746,7 +747,7 @@ REX_EXTERN(rex_Profile_ReadSettings) {
     return;
   }
   refii_bridge_option_profiled(REFII_OPTION_GAMMA, LoadGuestF32(base, out + kBlobGamma));
-  refii_bridge_option_profiled(REFII_OPTION_SUBTITLES, base[out + kBlobSubtitles] != 0u ? 1.0f : 0.0f);
+  refii_bridge_option_profiled(REFII_OPTION_SUBTITLES, refii::GuestByte(base, out + kBlobSubtitles) != 0u ? 1.0f : 0.0f);
   refii_bridge_option_profiled(REFII_OPTION_SFX, LoadGuestF32(base, out + kBlobSfx));
   refii_bridge_option_profiled(REFII_OPTION_MUSIC, LoadGuestF32(base, out + kBlobMusic));
   refii_bridge_option_profiled(REFII_OPTION_VOICE, LoadGuestF32(base, out + kBlobVoice));
@@ -843,6 +844,6 @@ REX_EXTERN(rex_OptionsBox_Query) {
   const uint32_t box = ctx.r3.u32;
   Statement("@Options.Query").Add(Text(Hex(box))).Add(Text(Hex(ctx.r4.u32))).Post();
   if (base != nullptr && Plausible(box)) {
-    base[box + kQueryUp] = 1u;
+    refii::GuestByte(base, box + kQueryUp) = 1u;
   }
 }

@@ -58,7 +58,7 @@ jobs:
           rm llvm.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build pkg-config python3 \
+            lld-20 ninja-build pkg-config python3 \
             libx11-dev libx11-xcb-dev libxcb1-dev libwayland-dev libvulkan-dev \
             xvfb mesa-vulkan-drivers libvulkan1 \
             libxcursor1 libxinerama1 libxrandr2 libxi6 libxkbcommon0 libfontconfig1 libgl1
@@ -92,6 +92,11 @@ jobs:
             ~/.cargo/git
           key: cargo-linux-${{ inputs.arch }}-${{ hashFiles('rexglue-net/rexglue-sdk/src/rexnet/core/Cargo.lock') }}
           restore-keys: cargo-linux-${{ inputs.arch }}-
+
+      # The SDK is a package our build finds (cmake/refii_rexglue.cmake). The checkout is shallow and
+      # the SDK names its version by its tags, so they are fetched.
+      - name: Build the ReXGlue SDK
+        run: cmake -DFETCH_TAGS=ON -P cmake/refii_build_sdk.cmake
 
       - name: Configure
         run: cmake --preset "${{ inputs.preset }}"

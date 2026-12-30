@@ -13,7 +13,7 @@ extern "C" {
 /// Returns the byte count.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetProperties(int32_t player, char* out, uint32_t capacity) {
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr || out == nullptr || capacity == 0u) {
         return 0u;
     }

@@ -75,7 +75,8 @@
 #include <mutex>
 #include <unordered_set>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "gui_statements.h"
@@ -114,7 +115,7 @@ constexpr uint32_t kOne = 0x3F800000u;
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 

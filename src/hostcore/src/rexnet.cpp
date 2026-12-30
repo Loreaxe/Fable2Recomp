@@ -49,28 +49,14 @@
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/rex_log.h"
+#include "core/coop_transport.h"
+#include "core/title_access.h"
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -95,11 +81,7 @@
 
 using namespace refii::hostcore;
 
-#if defined(REXGLUE_ENABLE_REXNET)
-#include <rex/net/rexnet.h>
-#include <rex/net/rexnet_ffi.h>
-#include <rex/net/pseudonym.h>
-
+// Shared with the player page, which is not RexNet's.
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(hidden)
 #endif
@@ -117,6 +99,29 @@ void FieldNum(std::string& row, uint64_t value, char terminator) {
     Field(row, std::to_string(value), terminator);
 }
 
+uint32_t Emit(const std::string& text, char* out, uint32_t capacity) {
+    if (out == nullptr || capacity == 0 || text.size() >= capacity) {
+        return 0;
+    }
+
+    std::memcpy(out, text.data(), text.size());
+    out[text.size()] = '\0';
+    return static_cast<uint32_t>(text.size());
+}
+}  // namespace refii::hostcore
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC visibility pop
+#endif
+
+#ifdef REXGLUE_ENABLE_REXNET
+#include <rex/net/rexnet.h>
+#include <rex/net/rexnet_ffi.h>
+#include <rex/net/pseudonym.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC visibility push(hidden)
+#endif
+namespace refii::hostcore {
 std::string PeerText(const RexNetPeerId& peer) {
     char buffer[256] = {0};
     const uint32_t written = rexnet_peer_id_string(&peer, buffer, sizeof(buffer));
@@ -167,6 +172,12 @@ rex::net::RexNet* Net() { return rex::net::RexNet::shared(); }
 /// The node taken at entry is still the shared instance.
 bool NetStillUp(const rex::net::RexNet* net) { return net != nullptr && Net() == net; }
 
+/// The title the guest runs, 0 with none loaded.
+uint32_t RunningTitleId() {
+    const rex::kernel::TitleRuntime* title = refii::LoadedTitle();
+    return title != nullptr ? title->GetTitleID() : 0u;
+}
+
 /// The standard guest-address bound for the net exports.
 bool NetPlausible(uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; }
 
@@ -206,8 +217,8 @@ bool GuestAlreadyJoined(rex::net::RexNet* net, const RexNetPeerId& host,
     if (guest_joined == nullptr) {
         return false;
     }
-    rex::memory::Memory* memory = SafeKernelMemory();
-    const uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    const uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     return guest_joined(base);
 }
 
@@ -217,15 +228,6 @@ bool ParsePeer(const char* text, RexNetPeerId& out) {
     return text != nullptr && text[0] != '\0' && rexnet_peer_id_parse(text, &out);
 }
 
-uint32_t Emit(const std::string& text, char* out, uint32_t capacity) {
-    if (out == nullptr || capacity == 0 || text.size() >= capacity) {
-        return 0;
-    }
-
-    std::memcpy(out, text.data(), text.size());
-    out[text.size()] = '\0';
-    return static_cast<uint32_t>(text.size());
-}
 
 /// The bridge-side carry for a DRAINING reader. The node's Take* calls empty their queue on
 /// read, so a record the caller's buffer could not hold would be lost; it is kept here and
@@ -307,7 +309,7 @@ extern "C" {
 
 /// Is RexNet up? Writes one record: `displayName \t peerId \t friendCode`.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetIdentity(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -338,7 +340,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetIdentity(char* out, uint32_t capacity) {
 /// One record per friend: `peerId \t name \t online \t titleId \t titleName \t hasSession
 /// \t sessionId \t presenceState`.
 REFII_HOST_ABI_EXPORT uint64_t RefiiNetFriendsGeneration(void) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0ull;
@@ -390,7 +392,7 @@ REFII_HOST_ABI_EXPORT uint64_t RefiiNetFriendsGeneration(void) {
 }
 
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetFriends(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -430,7 +432,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetFriends(char* out, uint32_t capacity) {
 ///       3 lost; rttMs 0 when unmeasured).
 /// Names are RexNet's (§17.2): a friend's own, anyone else's pseudonym.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetNetwork(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -442,8 +444,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetNetwork(char* out, uint32_t capacity) {
     const std::optional<std::array<uint8_t, 16>> shard = net->current_shard_id();
     Field(text, shard.has_value() ? HexOf(*shard) : std::string(), '\t');
     FieldNum(text, net->local_vip(), '\t');
-    const rex::system::KernelState* state = rex::system::kernel_state();
-    FieldNum(text, state != nullptr ? state->title_id() : 0u, '\n');
+    FieldNum(text, RunningTitleId(), '\n');
 
     if (!NetStillUp(net)) {
         return 0;
@@ -493,7 +494,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetNetwork(char* out, uint32_t capacity) {
 
 /// One record per inbound friend request: `peerId \t name \t note`.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetRequests(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -517,7 +518,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetRequests(char* out, uint32_t capacity) {
 /// One record per notice the node raised since the last call: `kind\tpeerId\tmessage`, kind
 /// 0 error, 1 invite failed, 2 join timed out (`RexNet::Notice::Kind`). Drained on read.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetNotices(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -542,7 +543,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetNotices(char* out, uint32_t capacity) {
 /// One record per peer that dismissed a request we sent since the last call: `peerId`.
 /// Drained on read; the node keeps nothing once it is reported.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetDeclined(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -565,7 +566,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetDeclined(char* out, uint32_t capacity) {
 /// One record per peer a request we sent REACHED since the last call: `peerId`. Drained on
 /// read. "Sent" is the bridge handing the request to the node; this is the other side's ack.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetDelivered(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -587,7 +588,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetDelivered(char* out, uint32_t capacity) {
 
 /// One record per pending invite: `peerId \t titleId \t sessionId`.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetInvites(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -614,7 +615,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetInvites(char* out, uint32_t capacity) {
 /// second call returns nothing. `RefiiNetSessionSearch` starts a fresh sweep. Records the
 /// caller's buffer could not hold are carried to the next call, never lost.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetSessionResults(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -639,7 +640,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetSessionResults(char* out, uint32_t capaci
 }
 
 REFII_HOST_ABI_EXPORT int RefiiNetSessionSearch(void) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -654,7 +655,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetSessionSearch(void) {
 
 /// States this player's status to everyone who sees their presence (empty clears it).
 REFII_HOST_ABI_EXPORT int RefiiNetSetPlayerStatus(const char* status) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -676,7 +677,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetSetPlayerStatus(const char* status) {
 /// Keeps a list of who is playing another title (the `other` rows of `RefiiNetNetwork`).
 /// 1 when the node took it.
 REFII_HOST_ABI_EXPORT int RefiiNetWatchTitle(uint32_t titleId) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -691,7 +692,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetWatchTitle(uint32_t titleId) {
 
 /// Sends a signal (a greeting, by id 1..255) to everyone who sees this player's presence.
 REFII_HOST_ABI_EXPORT int RefiiNetSendPlayerSignal(int id) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr || id <= 0 || id > 255) {
         return 0;
@@ -710,7 +711,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetSendPlayerSignal(int id) {
 /// A PURE PARSE, so it answers with the node down: the code carries the peer id and the name
 /// inside it, which is what lets the shell say who it is about to add before it sends anything.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetPreviewCode(const char* code, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     if (code == nullptr || code[0] == '\0') {
         return 0;
     }
@@ -737,7 +738,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetPreviewCode(const char* code, char* out, 
 /// is shown the pseudonym every observer derives from their peer id ("Curious Cat"), never a name
 /// they asserted. `name` in one record, 0 when the id is not one.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetPeerName(const char* peer_text, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     RexNetPeerId peer{};
     if (!ParsePeer(peer_text, peer)) {
         return 0;
@@ -774,7 +775,7 @@ extern "C" uint32_t RefiiCoopChannelPeer(void);
 /// talks to (`RefiiCoopChannelPeer`), whatever else that peer is to this node, named as a player
 /// (PlayerName). `name` in one record, 0 when no partner is known.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetPartnerName(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     const uint32_t partner = RefiiCoopChannelPeer();
     if (net == nullptr || partner == 0u) {
@@ -797,16 +798,15 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetPartnerName(char* out, uint32_t capacity)
 }
 
 /// States this player's achievements to everyone who sees their presence (the rich KV
-/// `kRichKeyPlayerAchievements`, shadow rexnet.h): the bytes are Godot's (Engine_AchievementWire), stated
+/// `refii::coop::kRichKeyPlayerAchievements`): the bytes are Godot's (Engine_AchievementWire), stated
 /// again only when they change. Empty clears them.
 REFII_HOST_ABI_EXPORT int RefiiNetSetPlayerAchievements(const uint8_t* bytes, uint32_t len) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
     }
-    net->SetPlayerAchievements(bytes, len);
-    return 1;
+    return net->SetRichValue(refii::coop::kRichKeyPlayerAchievements, bytes, len) ? 1 : 0;
 #else
     (void)bytes;
     (void)len;
@@ -814,37 +814,18 @@ REFII_HOST_ABI_EXPORT int RefiiNetSetPlayerAchievements(const uint8_t* bytes, ui
 #endif
 }
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 extern "C++" {
 namespace {
-/// The value of rich KV `key` in a presence blob (`[count u8]` then per KV `[key u16 LE][type][len]
-/// [bytes]`, RexNet::PushRichLocked), as lowercase hex; empty when it is not there.
+/// The value of rich KV `key` in a presence blob, as lowercase hex; empty when it is not there.
 std::string RichHex(const std::vector<uint8_t>& rich, uint16_t key) {
     static const char* kDigits = "0123456789abcdef";
-    if (rich.empty()) {
-        return {};
+    std::string hex;
+    for (const uint8_t byte : rex::net::RexNet::FindRichValue(rich, key).value_or(std::vector<uint8_t>{})) {
+        hex.push_back(kDigits[byte >> 4]);
+        hex.push_back(kDigits[byte & 0xF]);
     }
-    const uint8_t* p = rich.data();
-    const uint8_t* end = p + rich.size();
-    uint8_t count = *p++;
-    while (count-- && p + 4 <= end) {
-        const uint16_t at = static_cast<uint16_t>(p[0] | (p[1] << 8));
-        const uint8_t len = p[3];
-        p += 4;
-        if (p + len > end) {
-            break;
-        }
-        if (at == key) {
-            std::string hex;
-            for (uint8_t i = 0; i < len; ++i) {
-                hex.push_back(kDigits[p[i] >> 4]);
-                hex.push_back(kDigits[p[i] & 0xF]);
-            }
-            return hex;
-        }
-        p += len;
-    }
-    return {};
+    return hex;
 }
 }  // namespace
 }  // extern "C++"
@@ -856,7 +837,7 @@ std::string RichHex(const std::vector<uint8_t>& rich, uint16_t key) {
 /// connection the co-op channel talks to). Read from their presence (a friend's), else from the
 /// shard beat their orb rides on.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetPeerAchievements(const char* peer_text, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -882,12 +863,12 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetPeerAchievements(const char* peer_text, c
 
     std::string hex;
     if (std::optional<rex::net::RexNet::PresenceInfo> presence = net->GetPresence(peer)) {
-        hex = RichHex(presence->rich, rex::net::kRichKeyPlayerAchievements);
+        hex = RichHex(presence->rich, refii::coop::kRichKeyPlayerAchievements);
     }
     if (hex.empty()) {
         for (const rex::net::RexNet::ShardMember& member : net->SnapshotShardMembers()) {
             if (SamePeerId(member.peer, peer)) {
-                hex = RichHex(member.rich, rex::net::kRichKeyPlayerAchievements);
+                hex = RichHex(member.rich, refii::coop::kRichKeyPlayerAchievements);
                 break;
             }
         }
@@ -921,7 +902,7 @@ extern "C" uint32_t RefiiGamerCardRequest(uint64_t* xuid);
 /// flags: 1 a friend, 2 hosting a session we could join (a friend's presence, else the shard
 /// beat's session id), 4 already our co-op partner.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetGamerCard(uint32_t after_request, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     uint64_t xuid = 0u;
     const uint32_t request = RefiiGamerCardRequest(&xuid);
     if (request == 0u || request <= after_request) {
@@ -989,7 +970,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetGamerCard(uint32_t after_request, char* o
 
 extern "C" uint32_t RefiiPlayerPageRequest(uint32_t* kind, uint32_t* user);
 
-/// THE GUIDE PLAYER PAGE THE GUEST ASKED FOR (rexglue shadow xam_ui.cpp: Fable III's friends channel
+/// THE GUIDE PLAYER PAGE THE GUEST ASKED FOR (core/guide_host.h: Fable III's friends channel
 /// rows), as one record: `request \t kind \t user`. `request` counts the asks this run, so the shell acts
 /// on one it has not answered; 0 when the guest has asked for none. kind: 1 the game-invite picker
 /// (XamShowGameInviteUI), 2 the joinable sessions (XamShowCommunitySessionsUI), 3 the party
@@ -1012,7 +993,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetPlayerPage(char* out, uint32_t capacity) 
 /// Sends a friend request to a `REXN-…` code. The code carries the peer's own display name, so
 /// the shell can show who it is about to add before committing.
 REFII_HOST_ABI_EXPORT int RefiiNetAddFriendByCode(const char* code, const char* note) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr || code == nullptr) {
         return 0;
@@ -1063,7 +1044,7 @@ const char* PeerActionName(int action) {
 
 /// RefiiNetPeerAction's work; `why` names the outcome for its one log line.
 int PeerActionRun(const char* peer_text, int action, const char*& why) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     RexNetPeerId peer{};
     if (net == nullptr) {
@@ -1125,9 +1106,8 @@ int PeerActionRun(const char* peer_text, int action, const char*& why) {
                 presence.reset();
                 for (const rex::net::RexNet::ShardMember& member : net->SnapshotShardMembers()) {
                     if (SamePeerId(member.peer, peer) && member.has_session) {
-                        rex::system::KernelState* state = rex::system::kernel_state();
                         rex::net::RexNet::PresenceInfo shard;
-                        shard.title_id = state != nullptr ? state->title_id() : 0u;
+                        shard.title_id = RunningTitleId();
                         shard.has_session = true;
                         shard.session_id = member.session_id;
                         presence = shard;
@@ -1152,10 +1132,9 @@ int PeerActionRun(const char* peer_text, int action, const char*& why) {
                     return 1;
                 }
 
-                rex::system::KernelState* state = rex::system::kernel_state();
                 rex::net::RexNet::InviteInfo ask;
                 ask.peer = peer;
-                ask.title_id = state != nullptr ? state->title_id() : 0u;
+                ask.title_id = RunningTitleId();
                 ask.session_id = {};
                 net->AcceptInvite(ask);
                 net->SessionQuery(peer);
@@ -1232,7 +1211,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetPeerAction(const char* peer_text, int action) 
 /// Our session's 16-byte id as 32 hex digits, or 0 when we are not hosting one. With the peer
 /// id, it is the whole of what a joiner needs — the material an invite carries.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetOwnSession(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -1268,7 +1247,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetOwnSession(char* out, uint32_t capacity) 
 /// session is its own. Mutual consent then completes as for any request.
 REFII_HOST_ABI_EXPORT int RefiiNetJoinSession(const char* peer_text, uint32_t title_id,
                                               const char* session_hex) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     RexNetPeerId peer{};
     std::array<uint8_t, 16> session_id{};
@@ -1303,7 +1282,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetJoinSession(const char* peer_text, uint32_t ti
 /// An invitation to our game as text a player can send by any means: `REXI-` and the join material Discord
 /// carries (host, session, shard, the way in now, and the token that admits its holder). 0 with no session.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetInviteCode(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     const std::string material = net != nullptr ? net->JoinSecret() : std::string();
     return material.empty() ? 0 : Emit(kInviteCodePrefix + material, out, capacity);
@@ -1316,7 +1295,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetInviteCode(char* out, uint32_t capacity) 
 
 /// Joins the game an invitation code names. 0 when the text is not one, or names another title's game.
 REFII_HOST_ABI_EXPORT int RefiiNetJoinByCode(const char* code) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     const std::string_view text = code != nullptr ? code : "";
     if (net == nullptr || !text.starts_with(kInviteCodePrefix)) {
@@ -1334,7 +1313,7 @@ REFII_HOST_ABI_EXPORT int RefiiNetJoinByCode(const char* code) {
 /// the join secret; this only states the text.
 REFII_HOST_ABI_EXPORT void RefiiNetDiscordActivity(const char* details, const char* state,
                                                    int joinable) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return;
@@ -1351,7 +1330,7 @@ REFII_HOST_ABI_EXPORT void RefiiNetDiscordActivity(const char* details, const ch
 
 /// Rich Presence on or off, the player's setting. Off clears it at Discord.
 REFII_HOST_ABI_EXPORT void RefiiNetDiscordEnabled(int enabled) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     if (rex::net::RexNet* net = Net()) {
         net->SetDiscordEnabled(enabled != 0);
     }
@@ -1363,7 +1342,7 @@ REFII_HOST_ABI_EXPORT void RefiiNetDiscordEnabled(int enabled) {
 /// One record per Discord "ask to join" the node is holding for an answer: `userId \t userName`.
 /// Drained on read; a record the buffer could not hold is carried to the next call.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetJoinRequests(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr) {
         return 0;
@@ -1386,7 +1365,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiNetJoinRequests(char* out, uint32_t capacity
 
 /// Answers one join request by the Discord user id it named. 0 when the node is down.
 REFII_HOST_ABI_EXPORT int RefiiNetJoinRequestReply(const char* user_id, int accept) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     if (net == nullptr || user_id == nullptr || user_id[0] == '\0') {
         return 0;
@@ -1411,16 +1390,11 @@ REFII_HOST_ABI_EXPORT int RefiiNetJoinRequestReply(const char* user_id, int acce
 // events — "player two's body is X", restated while the screen is up. A lost datagram costs one
 // restatement, which is why this needs no acking, no sequencing and no reliability flag.
 //
-// The receive half lives in the shadowed XAM net layer, where the datagram sink already sees
-// every inbound packet; see `rexglue-net/shadow/rexglue-sdk/src/kernel/xam/xam_net.cpp`.
-extern "C" uint16_t RefiiCoopChannelPort(void);
-extern "C" uint32_t RefiiCoopChannelPeer(void);
-extern "C" uint32_t RefiiCoopChannelTake(char* out, uint32_t capacity);
-
+// The receive half is core/coop_transport.h.
 
 /// Sends one message to the co-op peer. Returns 0 when RexNet is down or no peer has been seen.
 REFII_HOST_ABI_EXPORT int RefiiNetCoopSend(const char* text) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
     rex::net::RexNet* net = Net();
     const uint32_t peer_vip = RefiiCoopChannelPeer();
     static std::atomic<int> last_outcome{-1};  // -1 never, 0 refused, 1 sent; logged on change
@@ -1447,74 +1421,39 @@ REFII_HOST_ABI_EXPORT int RefiiNetCoopSend(const char* text) {
 
 /// Takes the oldest queued message. Returns the byte count, 0 when nothing is waiting.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetCoopReceive(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
     return RefiiCoopChannelTake(out, capacity);
-#else
-    (void)out;
-    (void)capacity;
-    return 0;
-#endif
 }
 
 // Refii's mod sync stream (ABI 217): the guest TCP shim's reliable, ordered rexnet stream on a
 // port of our own, between the two co-op machines. Bulk bytes — a joiner downloading the host's
 // mod packages — which the datagram channel above is the wrong shape for. The framing, the
 // chunk window and the hash check are Godot's (Engine/mods/Engine_ModSync.cs); this is the pipe.
-// The port and the stream live in the shadowed XAM net layer beside the co-op channel.
-#if defined(REXGLUE_ENABLE_REXNET)
-extern "C" int RefiiSyncChannelConnect(void);
-extern "C" int RefiiSyncChannelState(void);
-extern "C" int RefiiSyncChannelSend(const uint8_t* data, uint32_t len);
-extern "C" uint32_t RefiiSyncChannelReceive(uint8_t* out, uint32_t capacity);
-extern "C" void RefiiSyncChannelClose(void);
-#endif
+// The port and the stream live beside the co-op channel, in core/coop_transport.h.
 
 /// Opens the stream to the co-op peer. 1 when requested (or already up), 0 when RexNet is down or
 /// no peer has been seen. Poll RefiiNetSyncState for the outcome.
 REFII_HOST_ABI_EXPORT int RefiiNetSyncConnect(void) {
-#if defined(REXGLUE_ENABLE_REXNET)
     return RefiiSyncChannelConnect();
-#else
-    return 0;
-#endif
 }
 
 /// 0 idle, 1 connecting, 2 open, 3 closed by the peer, 4 connect failed, 5 inbox overflowed.
 REFII_HOST_ABI_EXPORT int RefiiNetSyncState(void) {
-#if defined(REXGLUE_ENABLE_REXNET)
     return RefiiSyncChannelState();
-#else
-    return 0;
-#endif
 }
 
 /// Writes `len` bytes to the open stream. 0 when none is open.
 REFII_HOST_ABI_EXPORT int RefiiNetSyncSend(const uint8_t* data, uint32_t len) {
-#if defined(REXGLUE_ENABLE_REXNET)
     return RefiiSyncChannelSend(data, len);
-#else
-    (void)data;
-    (void)len;
-    return 0;
-#endif
 }
 
 /// Takes up to `capacity` received bytes, in order. Returns the byte count.
 REFII_HOST_ABI_EXPORT uint32_t RefiiNetSyncReceive(uint8_t* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
     return RefiiSyncChannelReceive(out, capacity);
-#else
-    (void)out;
-    (void)capacity;
-    return 0;
-#endif
 }
 
 /// Closes the stream if one is up; the state goes back to idle.
 REFII_HOST_ABI_EXPORT void RefiiNetSyncClose(void) {
-#if defined(REXGLUE_ENABLE_REXNET)
     RefiiSyncChannelClose();
-#endif
 }
 
 /// Host's own co-op/save availability for joinability (answered via TitleCallbacks; 0 when null).

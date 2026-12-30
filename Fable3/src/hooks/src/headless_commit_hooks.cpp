@@ -65,6 +65,7 @@
 #include <string>
 
 #include <rex/ppc/context.h>
+#include "core/hooked_frame.h"
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
 
@@ -92,10 +93,11 @@ void StateCommit(uint32_t element, uint32_t text) {
 /// The element and the text's LHString in registers.
 void RefiiF3StateCommit(PPCRegister& element, PPCRegister& text) { StateCommit(element.u32, text.u32); }
 
-// The element in a register, the text a stack LHString at r1 + the offset in the name.
+// The element in a register, the text a stack LHString at the hooked function's r1 + the offset
+// in the name.
 #define REFII_F3_STACK_COMMIT(offset)                                                 \
-  void RefiiF3StateCommitAt##offset(PPCRegister& element, PPCRegister& stack) {       \
-    StateCommit(element.u32, stack.u32 + 0x##offset##u);                              \
+  void RefiiF3StateCommitAt##offset(PPCRegister& element, PPCContext& ctx) {          \
+    StateCommit(element.u32, refii::HookedFrame(ctx) + 0x##offset##u);                \
   }
 REFII_F3_STACK_COMMIT(50)
 REFII_F3_STACK_COMMIT(54)

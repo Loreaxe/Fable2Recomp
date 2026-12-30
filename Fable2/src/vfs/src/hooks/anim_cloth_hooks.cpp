@@ -1,7 +1,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/entity_component.h"
 #include "core/guest_build.h"
@@ -27,11 +28,11 @@ bool PlausibleGuest(uint32_t address) { return address >= 0x10000u && address < 
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t raw = 0u;
-  std::memcpy(&raw, base + address, sizeof(raw));
+  std::memcpy(&raw, refii::GuestAt(base, address), sizeof(raw));
   return __builtin_bswap32(raw);
 }
 
-uint8_t LoadGuestU8(const uint8_t* base, uint32_t address) { return base[address]; }
+uint8_t LoadGuestU8(const uint8_t* base, uint32_t address) { return refii::GuestByte(base, address); }
 
 bool ShouldFoldPoseInModern(const uint8_t* base, uint32_t comp6) {
   const uint32_t entity = LoadGuestU32(base, comp6 + kCompEntityOffset);
@@ -78,7 +79,7 @@ REX_EXTERN(rex_lhSkeleton_FoldAndPublishPose) {
   const uint32_t comp6 = ctx.r3.u32;
   if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 &&
       base != nullptr && PlausibleGuest(comp6) && !ShouldFoldPoseInModern(base, comp6)) {
-    const_cast<uint8_t*>(base)[comp6 + kComp6FoldedFlagOffset] = 1u;
+    refii::GuestByte(const_cast<uint8_t*>(base), comp6 + kComp6FoldedFlagOffset) = 1u;
     return;
   }
   __imp__rex_lhSkeleton_FoldAndPublishPose(ctx, base);

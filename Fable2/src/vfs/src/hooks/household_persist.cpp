@@ -68,7 +68,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/guest_build.h"
@@ -139,9 +140,9 @@ struct Scratch {
   uint32_t Building() const { return area + 0x280u; }
 
   void Names(uint8_t* base) const {
-    std::memcpy(base + Top(), "RefiiHousehold", 15u);
-    std::memcpy(base + FamilyTag(), "C136", 5u);
-    std::memcpy(base + PropertiesTag(), "C69", 4u);
+    std::memcpy(refii::GuestAt(base, Top()), "RefiiHousehold", 15u);
+    std::memcpy(refii::GuestAt(base, FamilyTag()), "C136", 5u);
+    std::memcpy(refii::GuestAt(base, PropertiesTag()), "C69", 4u);
   }
 
   /// A guest call: r3 its result, or `failed` when the address is not a function.
@@ -219,7 +220,7 @@ std::vector<uint8_t> Stash(const PPCContext& ctx, uint8_t* base, uint32_t hero, 
       for (int shift = 56; shift >= 0; shift -= 8) {
         bytes.push_back(static_cast<uint8_t>(uid >> shift));
       }
-      bytes.insert(bytes.end(), base + data, base + data + size);
+      bytes.insert(bytes.end(), refii::GuestAt(base, data), refii::GuestAt(base, data) + size);
     }
   }
   s.Virtual(base, file, kRelease);
@@ -303,7 +304,7 @@ bool Restore(const PPCContext& ctx, uint8_t* base, uint32_t hero, const std::vec
     }
     return false;
   }
-  std::memcpy(base + data, bytes.data(), bytes.size());
+  std::memcpy(refii::GuestAt(base, data), bytes.data(), bytes.size());
   bool loaded = false;
   if (s.Open(base, file, 0x82C8BF70u)) {
     const uint32_t reader = s.Archive();
@@ -327,7 +328,7 @@ bool Restore(const PPCContext& ctx, uint8_t* base, uint32_t hero, const std::vec
     DropHeldByHeroOne(s, base, properties);
   }
   for (const uint32_t component : {family, properties}) {
-    if (loaded && after_load && component != 0u && base[component + 8u] == 0u) {
+    if (loaded && after_load && component != 0u && refii::GuestByte(base, component + 8u) == 0u) {
       s.Virtual(base, component, kAfterLoad);
     }
   }
@@ -410,7 +411,7 @@ void Reparent(const PPCContext& ctx, uint8_t* base, uint32_t child, uint64_t old
     if (((static_cast<uint64_t>(LoadU32(base, at)) << 32) | LoadU32(base, at + 4u)) != old_uid) {
       continue;
     }
-    std::memmove(base + at, base + at + 8u, uids_end - at - 8u);
+    std::memmove(refii::GuestAt(base, at), refii::GuestAt(base, at + 8u), uids_end - at - 8u);
     refii::mods::StoreU32(base, villager + 116u, uids_end - 8u);
     break;
   }
@@ -536,9 +537,9 @@ void EmptyFamily(const PPCContext& ctx, uint8_t* base, uint32_t hero) {
     refii::mods::StoreU32(base, family + word, 0u);
   }
   for (const uint32_t byte : {40u, 41u, 42u, 43u}) {
-    base[family + byte] = 0u;
+    refii::GuestByte(base, family + byte) = 0u;
   }
-  base[family + 44u] = 1u;
+  refii::GuestByte(base, family + 44u) = 1u;
 }
 
 }  // namespace
@@ -570,13 +571,13 @@ uint64_t HomeOf(uint8_t* base, uint32_t hero, int32_t* count) {
   uint32_t node = Heap(head) ? LoadU32(base, head) : 0u;
   for (uint32_t n = 0; Heap(node) && node != head && n < 256u; ++n, node = LoadU32(base, node)) {
     const uint32_t record = LoadU32(base, node + 8u);
-    if (!Heap(record) || base[record + 15u] == 0u) {
+    if (!Heap(record) || refii::GuestByte(base, record + 15u) == 0u) {
       continue;
     }
     const uint64_t uid = (static_cast<uint64_t>(LoadU32(base, record)) << 32) | LoadU32(base, record + 4u);
     ++homes;
     first = first != 0u ? first : uid;
-    marital = marital != 0u || base[record + 12u] == 0u ? marital : uid;
+    marital = marital != 0u || refii::GuestByte(base, record + 12u) == 0u ? marital : uid;
   }
   if (count != nullptr) {
     *count = homes;
@@ -620,7 +621,7 @@ void PublishFollowers(const PPCContext& ctx, uint8_t* base, uint32_t two) {
       }
     }
     for (int shift = 0; shift < 8; ++shift) {
-      list.push_back(base[follower + 20u + static_cast<uint32_t>(shift)]);
+      list.push_back(refii::GuestByte(base, follower + 20u + static_cast<uint32_t>(shift)));
     }
     list.push_back(flags);
   }
@@ -831,7 +832,7 @@ std::vector<uint8_t> GuestArchiveSave(const PPCContext& ctx, uint8_t* base, cons
   if (top_size > 0x20u) {
     return {};
   }
-  std::memcpy(base + s.Top(), top, top_size);
+  std::memcpy(GuestAt(base, s.Top()), top, top_size);
   s.Call(base, 0x82B4AF88u, s.File());  // an empty memory file, AddRef'd
   const uint32_t file = LoadU32(base, s.File());
   if (!Heap(file)) {
@@ -847,7 +848,7 @@ std::vector<uint8_t> GuestArchiveSave(const PPCContext& ctx, uint8_t* base, cons
     const uint32_t data = LoadU32(base, file + 20u);
     const uint32_t size = LoadU32(base, file + 32u);
     if (Heap(data) && size != 0u && size < (4u << 20)) {
-      bytes.assign(base + data, base + data + size);
+      bytes.assign(GuestAt(base, data), GuestAt(base, data) + size);
     }
   }
   s.Virtual(base, file, kRelease);
@@ -861,7 +862,7 @@ bool GuestArchiveLoad(const PPCContext& ctx, uint8_t* base, const char* top, con
     return false;
   }
   Scratch s(ctx);
-  std::memcpy(base + s.Top(), top, top_size);
+  std::memcpy(GuestAt(base, s.Top()), top, top_size);
   s.Call(base, 0x82B4AF20u, s.File(), static_cast<uint32_t>(bytes.size()), 0u);  // a file that size
   const uint32_t file = LoadU32(base, s.File());
   const uint32_t data = Heap(file) ? LoadU32(base, file + 20u) : 0u;
@@ -871,7 +872,7 @@ bool GuestArchiveLoad(const PPCContext& ctx, uint8_t* base, const char* top, con
     }
     return false;
   }
-  std::memcpy(base + data, bytes.data(), bytes.size());
+  std::memcpy(GuestAt(base, data), bytes.data(), bytes.size());
   bool found = false;
   if (s.Open(base, file, 0x82C8BF70u)) {
     const uint32_t reader = s.Archive();

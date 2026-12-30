@@ -66,7 +66,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/guest_build.h"
@@ -178,8 +179,8 @@ uint32_t Slot(const refii::vfs::GuestArchive& a, uint8_t* base, uint32_t object,
 uint32_t QuestsTag(const refii::vfs::GuestArchive& a) { return a.names; }
 uint32_t SalesTag(const refii::vfs::GuestArchive& a) { return a.names + 0x10u; }
 void Names(const refii::vfs::GuestArchive& a, uint8_t* base) {
-  std::memcpy(base + QuestsTag(a), "C102", 5u);
-  std::memcpy(base + SalesTag(a), "Sales", 6u);
+  std::memcpy(refii::GuestAt(base, QuestsTag(a)), "C102", 5u);
+  std::memcpy(refii::GuestAt(base, SalesTag(a)), "Sales", 6u);
 }
 
 /// The joiner's copy of hero one's tracker emptied by the guest's own clear of its quest vector
@@ -445,7 +446,7 @@ bool SessionTravelItemRefused(PPCContext& ctx, uint8_t* base, uint32_t user, uin
   char script[72] = {};
   const auto copy = [&](uint32_t text, uint32_t length) {
     for (uint32_t i = 0; Heap(text) && i < length && i + 1u < sizeof(script); ++i) {
-      script[i] = static_cast<char>(base[text + i]);
+      script[i] = static_cast<char>(GuestByte(base, text + i));
     }
   };
   const uint32_t body = Heap(script_at) ? LoadU32(base, script_at) : 0u;
@@ -461,8 +462,8 @@ bool SessionTravelItemRefused(PPCContext& ctx, uint8_t* base, uint32_t user, uin
     const uint32_t area = (frame.r1.u32 + 0x80u) & ~0xFu;
     refii::mods::StoreU32(base, area, LoadU32(base, item + 4u));
     refii::mods::StoreU32(base, area + 4u, LoadU32(base, item + 8u));
-    std::memcpy(base + area + 0x10u, "InventoryItemComponent", 23u);
-    std::memcpy(base + area + 0x30u, "OnCarriedActionUseScriptName", 29u);
+    std::memcpy(GuestAt(base, area + 0x10u), "InventoryItemComponent", 23u);
+    std::memcpy(GuestAt(base, area + 0x30u), "OnCarriedActionUseScriptName", 29u);
     const auto call = [&](uint32_t tu1, uint32_t r3, uint32_t r4) {
       PPCContext work = frame;
       work.r3.u64 = r3;

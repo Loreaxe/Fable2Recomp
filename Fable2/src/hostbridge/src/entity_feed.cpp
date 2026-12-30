@@ -40,7 +40,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetItemDyeState(uint32_t item, uint32_t*
 /// O(1) tracked companion dog address from `HeroDerivedSnapshot()` without walking the minimap merchant list.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCompanionEntity(void) {
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -157,7 +157,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityGender(uint32_t entity) {
 /// mesh constructor's zone, `sub_82AA2658` 0x82AA26D8) before the setter has run for the entity.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityLightZone(uint32_t entity) {
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr || entity < 0x10000u || entity >= 0xC0000000u) {
         return 1u;
     }
@@ -242,7 +242,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityComponents(uint32_t entity, uin
         return 0u;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }

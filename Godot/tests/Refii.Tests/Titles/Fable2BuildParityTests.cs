@@ -86,7 +86,6 @@ public class Fable2BuildParityTests
 			("src/payload", Native),
 			("src/abi", Native),
 			("src/achievement", Native),
-			("rexglue-net/shadow/rexglue-sdk", Native),
 			("Godot/src", new[] { ".cs" }),
 		},
 		Excluded = new[] { "/Fable3/" },

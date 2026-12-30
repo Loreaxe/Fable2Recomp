@@ -343,7 +343,7 @@ public static class StagePackageCommand
         Parallel.ForEach(copyPlan.Values, entry =>
         {
             // On Linux targets, bin/*.so and bin/<Title>/*.so are stripped below; handle them in the strip pass
-            // so we don't copy 444 MB unstripped librexruntime.so onto a stripped file on every build!
+            // so we don't copy hundreds of MB of unstripped libraries onto a stripped file on every build!
             if (isLinuxTarget && entry.SymlinkTarget is null && IsLinuxStrippableRelPath(entry.RelativePath))
             {
                 return;

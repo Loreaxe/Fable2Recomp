@@ -105,8 +105,8 @@ struct AnimReader : refii::hostcore::GuestReader {
 };
 
 const uint8_t* GuestBase() {
-    rex::memory::Memory* memory = SafeKernelMemory();
-    return memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    return memory == nullptr ? nullptr : memory->GetVirtualMembase();
 }
 
 }  // namespace

@@ -45,7 +45,9 @@ DOTNET_VERSIONS = [("10.0.16", "desktop", "dotnet-10.0-ThirdPartyNotices.txt"),
                    ("9.0.23", "Android", "dotnet-9.0-ThirdPartyNotices.txt")]
 
 ZSTD = "src/shader/thirdparty/XenosRecomp/thirdparty/zstd"
-SHADOW = "rexglue-net/shadow/rexglue-sdk"
+# What the SDK installs as docs/site/pages/appendix/third-party.md lists it; its licences/ folder in a
+# package says which of these a platform's build holds.
+SDK_TEXTS = "rexglue-net/rexglue-sdk/docs/licenses"
 
 # A file reference is a path, or (path, first_line, last_line) for a licence carried in a
 # source file's header comment. pin names a submodule of rexglue-sdk whose commit is printed.
@@ -53,25 +55,42 @@ NATIVE = [
     # --- rexglue: runtime, kernel and the code generator -------------------------------------
     dict(name="rexglue-sdk (includes code from Xenia)", url="https://github.com/Loreaxe/rexglue-sdk",
          spdx="BSD-3-Clause", files=["rexglue-net/rexglue-sdk/LICENSE"]),
-    # Its code is in the SDK's PPC headers (context.h, intrinsics.h, func.h), fpscr.h and parts of src/codegen.
     dict(name="XenonRecomp (parts of rexglue's code generator and PowerPC headers)",
-         url="https://github.com/hedge-dev/XenonRecomp", spdx="MIT", files=["tools/licenses/texts/XenonRecomp-LICENSE.md"]),
+         url="https://github.com/hedge-dev/XenonRecomp", spdx="MIT", files=[f"{SDK_TEXTS}/XenonRecomp/LICENSE"]),
     dict(name="PowerPC decoder of the code generator (Return to Albion; base opcodes from Xenia's tables)",
-         spdx="BSD-3-Clause", files=[f"{SHADOW}/src/codegen/ppc_decoder/LICENSE"]),
+         spdx="BSD-3-Clause", files=["rexglue-net/rexglue-sdk/src/codegen/ppc_decoder/LICENSE"]),
     dict(name="VIXL (AArch64 load/store decoding in the rexglue runtime)", url="https://github.com/Linaro/vixl",
-         spdx="BSD-3-Clause", files=[("rexglue-net/rexglue-sdk/src/core/exception_handler.cpp", 19, 43)]),
+         spdx="BSD-3-Clause", files=[("rexglue-net/rexglue-sdk/src/base/exception_handler.cpp", 16, 41)]),
     dict(name="freedreno (Xenos instruction definitions in the rexglue runtime)",
          url="https://github.com/freedreno/freedreno", spdx="MIT",
-         files=[("rexglue-net/rexglue-sdk/include/rex/graphics/format/ucode.h", 61, 83)]),
+         files=[("rexglue-net/rexglue-sdk/include/rex/xenos/ucode.h", 28, 48)]),
+    dict(name="Yamato register and PM4 headers of the Code Aurora Forum (register names in the rexglue runtime)",
+         url="https://github.com/freedreno/amd-gpu", spdx="BSD-3-Clause", files=[f"{SDK_TEXTS}/CodeAurora/LICENSE"]),
+    dict(name="Linux radeon headers (display register names in the rexglue runtime)",
+         url="https://github.com/torvalds/linux/tree/master/drivers/gpu/drm/radeon", spdx="MIT",
+         files=[f"{SDK_TEXTS}/radeon/LICENSE"]),
+    dict(name="UEViewer (texture tiling in the rexglue runtime)", url="https://github.com/gildor2/UEViewer", spdx="MIT",
+         files=[f"{SDK_TEXTS}/UEViewer/LICENSE"]),
+    dict(name="DirectXTex (small float conversions in the rexglue runtime)",
+         url="https://github.com/microsoft/DirectXTex", spdx="MIT", files=[f"{SDK_TEXTS}/DirectXTex/LICENSE"]),
+    dict(name="libp2p-stream 0.4.0-alpha (copied into rexnet)", url="https://github.com/libp2p/rust-libp2p", spdx="MIT",
+         files=[f"{SDK_TEXTS}/libp2p-stream/LICENSE"]),
+    dict(name="ExCrypt (the console's cryptography)", url="https://github.com/emoose/ExCrypt",
+         spdx="BSD-3-Clause", files=[f"{RX}/excrypt/LICENSE"]),
+    dict(name="SHA-2 by Brian Gladman (in ExCrypt)", spdx="see text",
+         files=[(f"{RX}/excrypt/src/excrypt_sha2.c", 3, 17)]),
+    dict(name="TinySHA1 (in ExCrypt)", url="https://github.com/mohaps/TinySHA1", spdx="ISC",
+         files=["tools/licenses/texts/TinySHA1-LICENSE.txt"]),
+    dict(name="cppDES (in ExCrypt)", url="https://github.com/fffaraz/cppDES", spdx="MIT",
+         files=["tools/licenses/texts/cppDES-LICENSE.txt"]),
+    dict(name="TLSF memory allocator", url="https://github.com/mattconte/tlsf", spdx="BSD-3-Clause",
+         files=[f"{SDK_TEXTS}/tlsf/LICENSE"]),
+    dict(name="smol-v", url="https://github.com/aras-p/smol-v", spdx="MIT OR Unlicense", files=[f"{RX}/smol-v/license.txt"]),
     # Only the two API headers: no DirectX compiler library or tool is shipped.
-    dict(name="DirectX Shader Compiler API headers (dxcapi.h, DxbcConverter.h; in the rexglue runtime and "
-              "bin/recompile/include, Windows only)", url="https://github.com/microsoft/DirectXShaderCompiler", spdx="NCSA",
-         files=[(f"{RX}/dxc/include/dxcapi.h", 2, 11), ("tools/licenses/texts/DirectXShaderCompiler-LICENSE.TXT", 1, 43)]),
-    dict(name="DirectXTex (float conversions in the rexglue runtime)", url="https://github.com/microsoft/DirectXTex",
-         spdx="MIT", files=["tools/licenses/texts/DirectXTex-LICENSE.txt"]),
-    dict(name="Boost.Context 1.89.0 (rexglue runtime, Android only)", url="https://github.com/boostorg/context",
-         spdx="BSL-1.0", files=[(f"{SHADOW}/thirdparty/boost_context_android/make_arm64_aapcs_elf_gas.S", 1, 6),
-                               f"{SHADOW}/thirdparty/boost_context_android/LICENSE_1_0.txt"]),
+    dict(name="DirectX Shader Compiler API headers (dxcapi.h, DxbcConverter.h; in rexgpu-xenos-d3d12, Windows only)",
+         url="https://github.com/microsoft/DirectXShaderCompiler", spdx="NCSA", files=[f"{SDK_TEXTS}/dxc/LICENSE.TXT"]),
+    dict(name="NVIDIA FXAA 3.11 (in the rexglue graphics drivers)", spdx="BSD-3-Clause",
+         files=[f"{SDK_TEXTS}/fxaa/LICENSE"]),
     dict(name="FFmpeg 4.4 (libavcodec, libavutil)", url="https://github.com/wmarti/FFmpeg", pin="thirdparty/FFmpeg",
          spdx="LGPL-2.1-or-later", files=[f"{RX}/FFmpeg/LICENSE.md", f"{RX}/FFmpeg/COPYING.LGPLv2.1"]),
     dict(name="Independent JPEG Group DCT (in FFmpeg)", url="https://www.ijg.org", spdx="IJG",
@@ -86,20 +105,17 @@ NATIVE = [
     dict(name="libmspack (LZX decoder)", url="https://github.com/kyz/libmspack", pin="thirdparty/libmspack",
          spdx="LGPL-2.1-only",
          files=[(f"{RX}/libmspack/libmspack/mspack/lzxd.c", 1, 11), f"{RX}/libmspack/libmspack/COPYING.LIB"]),
-    dict(name="{fmt}", url="https://github.com/fmtlib/fmt", spdx="MIT", files=[f"{RX}/fmt/LICENSE"]),
     dict(name="spdlog", url="https://github.com/gabime/spdlog", spdx="MIT", files=[f"{RX}/spdlog/LICENSE"]),
     dict(name="Dear ImGui", url="https://github.com/ocornut/imgui", spdx="MIT", files=[f"{RX}/imgui/LICENSE.txt"]),
+    dict(name="ProggyTiny font (in the rexglue overlays)", url="https://github.com/bluescan/proggyfonts", spdx="MIT",
+         files=[f"{SDK_TEXTS}/ProggyFonts/LICENSE"]),
     dict(name="toml++", url="https://github.com/marzer/tomlplusplus", spdx="MIT", files=[f"{RX}/tomlplusplus/LICENSE"]),
     dict(name="inja", url="https://github.com/pantor/inja", spdx="MIT", files=[f"{RX}/inja/LICENSE"]),
     dict(name="JSON for Modern C++ (via inja; with MIT code by Bj\u00f6rn Hoehrmann, 2008-2009, Florian Loitsch, 2009, "
               "and The Abseil Authors, 2018)", url="https://github.com/nlohmann/json", spdx="MIT",
-         files=["tools/licenses/texts/nlohmann-json-LICENSE.MIT"]),
+         files=[f"{RX}/inja/third_party/include/nlohmann/LICENSE.MIT"]),
     dict(name="CLI11", url="https://github.com/CLIUtils/CLI11", spdx="BSD-3-Clause", files=[f"{RX}/cli11/LICENSE"]),
-    dict(name="UTF8-CPP", url="https://github.com/nemtrif/utfcpp", spdx="BSL-1.0", files=[f"{RX}/utfcpp/LICENSE"]),
-    dict(name="o1heap", url="https://github.com/pavel-kirienko/o1heap", spdx="MIT", files=[f"{RX}/o1heap/LICENSE"]),
     dict(name="SIMDe", url="https://github.com/simd-everywhere/simde", spdx="MIT", files=[f"{RX}/simde/COPYING"]),
-    dict(name="munit (test headers of SIMDe, in bin/recompile/include)", url="https://github.com/nemequ/munit",
-         spdx="MIT", files=[(f"{RX}/simde/test/munit/munit.h", 1, 23)]),
     dict(name="xxHash", url="https://github.com/Cyan4973/xxHash", spdx="BSD-2-Clause", files=[f"{RX}/xxHash/LICENSE"]),
     dict(name="SDL 3", url="https://github.com/libsdl-org/SDL", spdx="Zlib", files=[f"{RX}/sdl3/LICENSE.txt"]),
     dict(name="Steam controller list (in SDL 3)", spdx="Zlib", files=[(f"{RX}/sdl3/src/joystick/controller_list.h", 1, 19)]),
@@ -132,46 +148,32 @@ NATIVE = [
     # In the Tracy library: the in-game Worker disassembles the code a capture transfers.
     dict(name="Capstone (x86 and AArch64, in the Tracy library)", url="https://github.com/capstone-engine/capstone",
          spdx="BSD-3-Clause AND NCSA",
-         files=["rexglue-net/shadow/rexglue-sdk/thirdparty/capstone/LICENSES/LICENSE.TXT",
-                "rexglue-net/shadow/rexglue-sdk/thirdparty/capstone/LICENSES/LICENSE_LLVM.TXT"]),
-    dict(name="disruptorplus", url="https://github.com/lewissbaker/disruptorplus", spdx="MIT",
-         files=["tools/licenses/texts/disruptorplus-LICENSE.txt"]),
-    dict(name="tiny-AES-c", url="https://github.com/kokke/tiny-AES-c", spdx="Unlicense",
-         files=["tools/licenses/texts/tiny-AES-c-unlicense.txt"]),
-    dict(name="aes_128", url="https://github.com/openluopworld/aes_128", spdx="MIT", files=[f"{RX}/aes_128/LICENSE"]),
-    dict(name="DES implementation", spdx="see text", files=[f"{RX}/crypto/des/LICENSE"]),
-    dict(name="RC4 implementation (Whistle Communications)", spdx="see text", files=[(f"{RX}/crypto/rc4.c", 1, 35)]),
-    dict(name="Rijndael reference implementation", spdx="public domain",
-         files=[(f"{RX}/crypto/rijndael-alg-fst.c", 1, 25)]),
-    dict(name="SHA-256 (Stephan Brumme)", spdx="Zlib", files=[(f"{RX}/crypto/sha256.cpp", 1, 6)]),
-    dict(name="TinySHA1", url="https://github.com/mohaps/TinySHA1", spdx="ISC",
-         files=[(f"{RX}/crypto/TinySHA1.hpp", 1, 24)]),
+         files=["src/thirdparty/capstone/LICENSES/LICENSE.TXT",
+                "src/thirdparty/capstone/LICENSES/LICENSE_LLVM.TXT"]),
     dict(name="stb_image", url="https://github.com/nothings/stb", spdx="MIT OR Unlicense",
-         files=[(f"{RX}/stb/stb_image.h", 7946, 7984)]),
+         files=[f"{SDK_TEXTS}/stb/LICENSE"]),
     dict(name="RenderDoc in-application API header", url="https://github.com/baldurk/renderdoc", spdx="MIT",
-         files=[(f"{RX}/renderdoc/renderdoc_app.h", 1, 23)]),
-    dict(name="DXBC checksum (AMD, derived from RSA MD5)", spdx="see text",
-         files=[(f"{RX}/dxbc/DXBCChecksum.cpp", 1, 72)]),
-    dict(name="Vulkan-Headers", url="https://github.com/KhronosGroup/Vulkan-Headers", spdx="Apache-2.0 OR MIT",
-         files=[f"{RX}/vulkan-headers/LICENSE.md"]),
+         files=[f"{SDK_TEXTS}/renderdoc/LICENSE"]),
+    dict(name="DXBC checksum (AMD, derived from RSA MD5; in rexgpu-xenos-d3d12, Windows only)",
+         url="https://github.com/GPUOpen-Archive/common-src-ShaderUtils", spdx="MIT AND RSA-MD, see text",
+         files=[f"{SDK_TEXTS}/dxbc/LICENSE", (f"{RX}/dxbc/DXBCChecksum.cpp", 1, 72)]),
+    dict(name="Vulkan-Headers", url="https://github.com/KhronosGroup/Vulkan-Headers", spdx="Apache-2.0 AND MIT",
+         files=[f"{RX}/Vulkan-Headers/LICENSE.md", f"{RX}/Vulkan-Headers/LICENSES/Apache-2.0.txt",
+                f"{RX}/Vulkan-Headers/LICENSES/MIT.txt"]),
     dict(name="Vulkan Memory Allocator", url="https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
-         spdx="MIT", files=[f"{RX}/vulkan-memory-allocator/LICENSE.txt"]),
-    dict(name="SPIRV-Headers", url="https://github.com/KhronosGroup/SPIRV-Headers", spdx="MIT",
-         files=[f"{RX}/spirv-headers/LICENSE"]),
-    dict(name="SPIRV-Tools", url="https://github.com/KhronosGroup/SPIRV-Tools", spdx="Apache-2.0",
-         files=[f"{RX}/spirv-tools/LICENSE"]),
+         spdx="MIT", files=[f"{RX}/VulkanMemoryAllocator/LICENSE.txt"]),
     dict(name="glslang", url="https://github.com/KhronosGroup/glslang", spdx="BSD-3-Clause AND others, see text",
          files=[f"{RX}/glslang/LICENSE.txt"]),
     # --- refii ---------------------------------------------------------------------------------
     dict(name="Lua 5.1", url="https://www.lua.org", spdx="MIT", files=["Fable2/src/lua/thirdparty/lua512/COPYRIGHT"]),
     dict(name="zlib", url="https://github.com/madler/zlib", spdx="Zlib", files=["src/extractor/thirdparty/zlib/LICENSE"]),
-    dict(name="XenosRecomp", url="https://github.com/hedge-dev/XenosRecomp", spdx="MIT",
+    dict(name="XenosRecomp (also parts of rexglue)", url="https://github.com/hedge-dev/XenosRecomp", spdx="MIT",
          files=["src/shader/thirdparty/XenosRecomp/LICENSE.md"]),
     dict(name="{fmt} (via XenosRecomp)", url="https://github.com/fmtlib/fmt", spdx="MIT",
          files=["src/shader/thirdparty/XenosRecomp/thirdparty/fmt/LICENSE"]),
     dict(name="xxHash (via XenosRecomp)", url="https://github.com/Cyan4973/xxHash", spdx="BSD-2-Clause",
          files=["src/shader/thirdparty/XenosRecomp/thirdparty/xxHash/LICENSE"]),
-    dict(name="Zstandard (via XenosRecomp; also in the Tracy library)", url="https://github.com/facebook/zstd", spdx="BSD-3-Clause",
+    dict(name="Zstandard (via XenosRecomp, in rexglue and in the Tracy library)", url="https://github.com/facebook/zstd", spdx="BSD-3-Clause",
          files=[f"{ZSTD}/LICENSE"]),
     dict(name="libdivsufsort-lite (in Zstandard)", url="https://github.com/y-256/libdivsufsort", spdx="MIT",
          files=[(f"{ZSTD}/lib/dictBuilder/divsufsort.c", 1, 25)]),
@@ -191,7 +193,7 @@ NATIVE = [
     # --- the macOS export template -----------------------------------------------------------------
     # Linked into Godot's official macOS binary, but not in the licence data the engine reports.
     dict(name="MoltenVK (in the Godot binary, macOS only)", url="https://github.com/KhronosGroup/MoltenVK",
-         spdx="Apache-2.0", files=[f"{RX}/moltenvk/LICENSE"]),
+         spdx="Apache-2.0", files=[f"{SDK_TEXTS}/MoltenVK/LICENSE"]),
     dict(name="cereal (in MoltenVK, macOS only)", url="https://github.com/USCiLab/cereal", spdx="BSD-3-Clause",
          files=["tools/licenses/texts/cereal-LICENSE.txt"]),
     # --- the Windows export template ---------------------------------------------------------------
@@ -268,6 +270,10 @@ TERMS THAT GO BEYOND KEEPING A NOTICE
 * The GNU libstdc++ headers in bin/recompile/stdcxx are licensed under the GPL, version 3, with
   the GCC Runtime Library Exception, version 3.1. They are used to compile the game code on your
   machine; the exception lets the result be distributed under any terms.
+
+* Crates marked MPL-2.0 in section 2 (attohttpc, in rexnet) are licensed under the Mozilla Public
+  License, version 2.0, and are used unchanged. Their source, at the version that ships, is at the
+  address given with each.
 
 * The Zig toolchain in bin/recompile/zig ships with its own LICENSE file and the licence files of
   the libraries it bundles, in that directory.
@@ -419,6 +425,10 @@ def cargo_entries():
         label = f"{p['name']} {p['version']} -- {spdx}"
         if p.get("repository"):
             label = f"{p['name']} {p['version']} <{p['repository']}> -- {spdx}"
+        if re.search(r"\bMPL-", spdx):
+            # The licence asks that whoever gets the binary is told where the source is.
+            label += (f"\n    Source, unchanged: https://static.crates.io/crates/{p['name']}/"
+                      f"{p['name']}-{p['version']}.crate")
         if files:
             entries.append((label, "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip("\n")
                                              for f in files)))

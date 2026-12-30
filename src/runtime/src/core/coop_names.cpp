@@ -13,14 +13,15 @@
 #include <string>
 
 #include "core/payload_bridge.h"
+#include "core/rex_log.h"
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 #include <rex/net/pseudonym.h>
 #include <rex/net/rexnet.h>
 #endif
 
 extern "C" int32_t refii_bridge_safe_name_for_xuid(uint64_t xuid, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
   rex::net::RexNet* net = rex::net::RexNet::shared();
   if (net == nullptr || xuid == 0u || out == nullptr || capacity == 0u) {
     return 0;
@@ -82,7 +83,7 @@ extern "C" int32_t refii_bridge_safe_name_for_xuid(uint64_t xuid, char* out, uin
 // pseudonym (a friend's display name for a friend, the pseudonym otherwise) or this player's own;
 // 0 when it names no known player — an asserted name, never shown as sent.
 extern "C" int32_t refii_bridge_safe_name_for_sent(const char* sent, char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
   rex::net::RexNet* net = rex::net::RexNet::shared();
   if (net == nullptr || sent == nullptr || sent[0] == '\0' || out == nullptr || capacity == 0u) {
     return 0;
@@ -126,7 +127,7 @@ extern "C" int32_t refii_bridge_safe_name_for_sent(const char* sent, char* out, 
 // This machine's own player's pseudonym — the name the game's profile carries and sends (its XamUserGetName),
 // which another machine shows by RexNet's rule (refii_bridge_safe_name_for_sent). 1 when RexNet is up.
 extern "C" int32_t refii_bridge_own_pseudonym(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
   rex::net::RexNet* net = rex::net::RexNet::shared();
   if (net == nullptr || out == nullptr || capacity == 0u) {
     return 0;
@@ -144,7 +145,7 @@ extern "C" int32_t refii_bridge_own_pseudonym(char* out, uint32_t capacity) {
 // pseudonym. The game's profile name is the pseudonym (it travels); this is for the game's own
 // screens that name the local player. 1 when RexNet is up.
 extern "C" int32_t refii_bridge_own_name(char* out, uint32_t capacity) {
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
   rex::net::RexNet* net = rex::net::RexNet::shared();
   if (net == nullptr || out == nullptr || capacity == 0u) {
     return 0;

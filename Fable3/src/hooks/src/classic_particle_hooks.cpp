@@ -37,7 +37,7 @@
 #include <cstring>
 #include <vector>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_memory.h"
 #include "core/payload_bridge.h"

@@ -51,9 +51,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_state.h"
 
@@ -87,7 +88,7 @@ std::atomic<bool> g_said{false};
 /// v = the 16 guest bytes at `at`, as lvx128 loads them (the whole vector byte-reversed).
 void LoadVector(PPCVRegister& v, const uint8_t* base, uint32_t at) {
   for (uint32_t i = 0; i < 16u; ++i) {
-    v.u8[15u - i] = base[at + i];
+    v.u8[15u - i] = refii::GuestByte(base, at + i);
   }
 }
 
@@ -100,7 +101,7 @@ float LoadF32(uint8_t* base, uint32_t at) {
 
 /// One more reference on a guest reference count (its word at `count`), as the guest's own lwarx loop.
 void AddReference(uint8_t* base, uint32_t count) {
-  auto* word = reinterpret_cast<uint32_t*>(base + count);
+  auto* word = reinterpret_cast<uint32_t*>(refii::GuestAt(base, count));
   uint32_t seen = __atomic_load_n(word, __ATOMIC_ACQUIRE);
   while (!__atomic_compare_exchange_n(word, &seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u), true,
                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -153,7 +154,7 @@ REX_EXTERN(rex_ParticleView_SetCamera) {
   __imp__rex_lhCamera_ScreenBlock(call, base);
 
   const uint32_t second = slot + kViewAt;
-  std::memcpy(base + second, base + view, kViewBytes);
+  std::memcpy(refii::GuestAt(base, second), refii::GuestAt(base, view), kViewBytes);
   PPCContext set = entry;
   set.r3.u32 = second;
   LoadVector(set.v1, base, block + 0x00u);

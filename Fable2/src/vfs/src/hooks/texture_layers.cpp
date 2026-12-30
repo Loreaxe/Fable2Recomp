@@ -7,6 +7,7 @@
 #include "core/fable2_entity_walk.h"
 #include "core/guest_build.h"
 #include "core/guest_span.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge.h"
 
 extern "C" uint8_t* RefiiGuestBase(void);
@@ -263,20 +264,42 @@ REX_EXTERN(rex_lhTextureMorph_StateWildcard) {
 // layers, resolves them (`bl D3D::ResolveColor` 0x82A7DC94 / disc 0x82A6A1CC) and then works on the
 // result itself: `XGUntileTextureLevel` and `XGCompressSurface` (0x82A7DEBC), or
 // `D3DXLoadSurfaceFromSurface`, and `XGTileTextureLevel` into the character's texture. Without the
-// resolve in guest memory it compresses zeroes, and the hero is black. r3 is the holder; its
-// texture (+4) names the base in the fetch constant's second word (+32, bits 12-31). That base is
-// the CPU's address: from 0xE0000000 up, the physical one the resolve writes is a page further.
-void RefiiCompositeResolve(PPCRegister& r3) {
+// resolve in guest memory it compresses zeroes, and the hero is black. The read is stated before the
+// draws of each mip level (TU1 0x82A7D9D0 / disc 0x82A69F08): the picture is drawn once, and until
+// its resolve the driver then leaves out no draw whose pipeline is still being made. A layer left
+// out stays in the character's texture, as a red body. The frame holds the texture's holder (+0xF0)
+// and a flag that is set when the composer does not resolve (+0x160). The holder's texture (+4)
+// names the base in the fetch constant's second word (+32, bits 12-31). That base is the CPU's
+// address: from 0xE0000000 up, the physical one the resolve writes is a page further.
+//
+// The driver runs behind the game by thousands of draws, so the statement also names the command
+// it counts from: the device keeps the last command it wrote at +48. r16 is the page of the device
+// pointer, which the composer loads next (TU1 +868 / disc +412).
+static uint32_t PhysicalAddress(uint32_t address) {
+  return (address + (address >= 0xE0000000u ? 0x1000u : 0u)) & 0x1FFFFFFFu;
+}
+
+void RefiiCompositeDraws(PPCContext& ctx) {
   uint8_t* base = RefiiGuestBase();
-  if (base == nullptr || refii_bridge_guest_gpu_present() == 0 ||
-      !refii::fable2::walk::Plausible(r3.u32)) {
+  if (base == nullptr || refii_bridge_guest_gpu_present() == 0) {
     return;
   }
-  const uint32_t texture = refii::vfs::LoadGuestU32(base, r3.u32 + 4u);
+  const uint32_t frame = refii::HookedFrame(ctx);
+  const uint32_t holder = refii::vfs::LoadGuestU32(base, frame + 0xF0u);
+  if (refii::vfs::LoadGuestU32(base, frame + 0x160u) != 0u ||
+      !refii::fable2::walk::Plausible(holder)) {
+    return;
+  }
+  const uint32_t texture = refii::vfs::LoadGuestU32(base, holder + 4u);
   if (refii::fable2::walk::Plausible(texture)) {
     const uint32_t address = refii::vfs::LoadGuestU32(base, texture + 32u) & 0xFFFFF000u;
+    const uint32_t device =
+        refii::vfs::LoadGuestU32(base, ctx.r16.u32 + refii::guest::Pick(868u, 412u));
+    const uint32_t last_command = refii::fable2::walk::Plausible(device)
+                                      ? refii::vfs::LoadGuestU32(base, device + 48u)
+                                      : 0u;
     refii_bridge_guest_cpu_reads_resolve(
-        (address + (address >= 0xE0000000u ? 0x1000u : 0u)) & 0x1FFFFFFFu);
+        PhysicalAddress(address), last_command != 0u ? PhysicalAddress(last_command + 4u) : 0u);
   }
 }
 

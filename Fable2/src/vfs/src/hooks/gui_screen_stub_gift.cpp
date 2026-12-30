@@ -13,7 +13,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -373,7 +374,7 @@ REX_EXTERN(rex_lhGuiGiftGivingScreen_OnModalAnswer) {
       return;
     }
     const uint32_t picker = LoadU32(base, qm + 64u);
-    base[picker] = 0u;
+    refii::GuestByte(base, picker) = 0u;
     Call(ctx, base, s.frame, 0x826C5258u, {h, LoadU32(base, picker + 44u)});
     REXLOG_INFO("Refii screen stub: gift (25) — the gold was given (sub_826C5258)");
   } else if (mode == 3u) {

@@ -24,7 +24,7 @@ std::filesystem::path RefiiVfsRuntimeHashDirectory(
 }
 
 std::string RefiiVfsRuntimeAliasShardName(uint16_t shard) {
-  return fmt::format("{:03x}.tsv", static_cast<unsigned>(shard & 0x0FFFu));
+  return std::format("{:03x}.tsv", static_cast<unsigned>(shard & 0x0FFFu));
 }
 
 uint16_t RefiiVfsRuntimeAliasShardForHash(uint32_t hash) {

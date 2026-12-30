@@ -67,7 +67,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetHeroVitals(uint32_t* words, uint32_t 
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -87,7 +87,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetHeroVitals(uint32_t* words, uint32_t 
 /// the guest's own local-player rule names (ResolvePlayerHero). One word; no vitals copied.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetLocalHero(void) {
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     return base != nullptr ? ResolvePlayerHero(base) : 0u;
 }
 
@@ -164,7 +164,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPlayerInventory(int32_t player, uint3
 /// getter `sub_82523500` answers. Returns the quest count.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetQuestLog(uint32_t* words, uint32_t word_capacity) {
     auto* memory = SafeKernelMemory();
-    uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     if (base == nullptr) {
         return 0;
     }

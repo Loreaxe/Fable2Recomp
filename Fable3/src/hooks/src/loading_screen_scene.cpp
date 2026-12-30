@@ -130,8 +130,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "gui_statements.h"
@@ -189,7 +190,7 @@ std::atomic<uint64_t> g_reported_empty{~0ull};
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
@@ -205,7 +206,7 @@ uint32_t SceneSlot(const uint8_t* base, uint32_t id) {
 
 void StateUpdate(const uint8_t* base, uint32_t screen) {
   refii_bridge_loading_screen_updated(screen, refii::fable3::LoadGuestF32(base, screen + kLsFade),
-                                      base[screen + kLsRequested] != 0u ? 1 : 0, base[screen + kLsDone] != 0u ? 1 : 0);
+                                      refii::GuestByte(base, screen + kLsRequested) != 0u ? 1 : 0, refii::GuestByte(base, screen + kLsDone) != 0u ? 1 : 0);
 }
 
 /// A create made a screen when mgr+4 changed across it.
@@ -217,7 +218,7 @@ void StateCreated(const uint8_t* base, uint32_t manager, uint32_t before, uint32
   refii_bridge_loading_screen_created(manager, screen, kind);
   // `@LoadingScreen.Still(screen hex, still)`: ls+0x1A5 as the constructor stored it (TU3 0x82304DAC,
   // disc 0x82300494), sub_8230CB30's answer (disc sub_82308160): kind 9, or kind 10 under the game's flag.
-  const bool still = base[screen + kLsStill] != 0u;
+  const bool still = refii::GuestByte(base, screen + kLsStill) != 0u;
   refii::fable3::Statement("@LoadingScreen.Still")
       .Add(refii::fable3::Text(refii::fable3::Hex(screen)))
       .Add(refii::fable3::Boolean(still))
@@ -408,7 +409,7 @@ void RefiiF3LoadingCogSheet(PPCRegister& handle) {
 
 REX_EXTERN(rex_LoadingScreen_Update) {
   const uint32_t screen = ctx.r3.u32;
-  if (screen != 0u && base[screen + kLsDone] == 0u) {
+  if (screen != 0u && refii::GuestByte(base, screen + kLsDone) == 0u) {
     const uint32_t scene = LoadGuestU32(base, screen + kLsScene);
     const uint32_t slot = SceneSlot(base, scene);
     const uint64_t key = (static_cast<uint64_t>(screen) << 32) | scene;
@@ -416,7 +417,7 @@ REX_EXTERN(rex_LoadingScreen_Update) {
         g_reported_empty.exchange(key, std::memory_order_relaxed) != key) {
       REXLOG_WARN("[ls-scene] loading screen 0x{:08X} holds scene {} (borrowed={}) and its slot is "
                   "EMPTY; its quads are cut, nothing reads it",
-                  screen, static_cast<int32_t>(scene), base[screen + kLsBorrowed]);
+                  screen, static_cast<int32_t>(scene), refii::GuestByte(base, screen + kLsBorrowed));
     }
   }
   __imp__rex_LoadingScreen_Update(ctx, base);
@@ -501,11 +502,11 @@ REX_EXTERN(rex_LoadingScreen_BuildTextQuads) {
     }
     line.horizontal = ctx.r9.u32;
     line.vertical = ctx.r10.u32;
-    line.outline = base[sp + 0x57u] != 0u;
+    line.outline = refii::GuestByte(base, sp + 0x57u) != 0u;
     line.font = refii::guest::ToTu3(LoadGuestU32(base, sp + 0x6Cu));
     std::lock_guard<std::mutex> lock(g_text_mutex);
     std::vector<TextLine>& lines = g_text[screen].now[group];
-    if (base[sp + 0x67u] != 0u) {
+    if (refii::GuestByte(base, sp + 0x67u) != 0u) {
       lines.clear();
     }
     if (!line.text.empty()) {

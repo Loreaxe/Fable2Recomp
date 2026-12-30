@@ -78,7 +78,8 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -169,7 +170,7 @@ void ErasePeerPlayer(PPCContext& ctx, uint8_t* base, uint32_t players) {
   PPCContext frame = Frame(ctx, 0x200u);
   const uint32_t name = (frame.r1.u32 + 0x100u) & ~0xFu;
   const uint32_t chars = name + 0x10u;
-  base[chars] = 0u;
+  refii::GuestByte(base, chars) = 0u;
   PPCContext make = frame;
   make.r3.u64 = name;
   make.r4.u64 = chars;
@@ -392,7 +393,7 @@ bool PlayerRulesFromHost(PPCContext& ctx, uint8_t* base, const std::string& text
   } else {
     const uint32_t string = (frame.r1.u32 + 0x100u) & ~0xFu;
     const uint32_t chars = string + 0x10u;
-    std::memcpy(base + chars, name.c_str(), name.size() + 1u);
+    std::memcpy(GuestAt(base, chars), name.c_str(), name.size() + 1u);
     refii::mods::StoreU32(base, string, 0u);
     PPCContext make = frame;
     make.r3.u64 = string;

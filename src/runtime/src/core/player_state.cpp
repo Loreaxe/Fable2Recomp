@@ -16,6 +16,7 @@
 //       the owner's blob keys for player p, with each restatement: a blob not listed is gone.
 
 #include "core/player_state.h"
+#include "core/save_guard.h"
 
 #include <algorithm>
 #include <atomic>
@@ -37,7 +38,7 @@
 #include <tuple>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/payload_bridge.h"
 
@@ -993,6 +994,12 @@ extern "C" int32_t refii_bridge_player_write_saved(int32_t player, const char* s
                 save_name, s.root, player);
     return 0;
   }
+  if (!refii::saves::MayWrite(folder)) {
+    REXLOG_ERROR("Refii player state: '{}' is not a trial save folder and this build may not write to real saves "
+                 "(REFII_TRIAL_SAVES is on); player {}'s saved values NOT written",
+                 folder.string(), player);
+    return 0;
+  }
   std::ostringstream text;
   text << "# Refii: this save's hero's mod values (refii_mod_player_*), key=value (a text: key=t:<base64>)\n";
   size_t count = 0;
@@ -1160,6 +1167,28 @@ void SetSaveRootResolver(SaveRootResolver resolver) {
   std::lock_guard lock(s.mutex);
   s.resolver = resolver;
   s.root.clear();
+}
+
+std::string TitleFolder(std::string_view pairs, uint32_t title_id) {
+  char id[9];
+  std::snprintf(id, sizeof id, "%08X", title_id);
+  std::string found = id;
+  while (!pairs.empty()) {
+    const size_t end = std::min(pairs.find(';'), pairs.size());
+    const std::string_view pair = pairs.substr(0, end);
+    pairs.remove_prefix(std::min(end + 1, pairs.size()));
+    const size_t equals = pair.find('=');
+    if (equals == std::string_view::npos || equals + 1 == pair.size()) {
+      continue;
+    }
+    uint32_t named = 0;
+    const char* const last = pair.data() + equals;
+    const auto parsed = std::from_chars(pair.data(), last, named, 16);
+    if (parsed.ec == std::errc{} && parsed.ptr == last && named == title_id) {
+      found = pair.substr(equals + 1);
+    }
+  }
+  return found;
 }
 
 size_t TakeOutgoing(char* out, size_t capacity) {

@@ -249,7 +249,7 @@ public sealed class AndroidCompileCacheTests
         // A header nothing reads, and a rebuilt library exporting all it did.
         build.ChangeBundleFile("include/unread.h");
         build.AddBundleFile("include/new/unrelated.h");
-        build.RebuildLibrary("librefii_core.so", "guest_call", "extra_export");
+        build.RebuildLibrary("librefii_runtime.so", "guest_call", "extra_export");
         AssertThat(build.StillCurrent(result)).IsTrue();
     }
 
@@ -277,7 +277,7 @@ public sealed class AndroidCompileCacheTests
         await Stale(b => b.Manifest.Hooks = b.Manifest.Hooks.Append("src/hooks/other.cpp").ToArray());
         await Stale(b => b.Manifest.Includes = new[] { "include/first" }.Concat(b.Manifest.Includes).ToArray());
         // The library stopped exporting what the module binds: RTLD_NOW would refuse it at load.
-        await Stale(b => b.RebuildLibrary("librefii_core.so", "extra_export"));
+        await Stale(b => b.RebuildLibrary("librefii_runtime.so", "extra_export"));
         await Stale(b => File.Delete(Path.Combine(b.Request.NativeDirectory, "librefii_lua.so")));
     }
 
@@ -527,7 +527,7 @@ public sealed class AndroidCompileCacheTests
             foreach (string path in new[] { "include/pch.h", "include/hook.h", "include/unread.h" }) AddBundleFile(path);
             foreach (string name in _fixture.Manifest.NativeFiles.Keys.ToList())
                 if (name is not ("librefii_clang.so" or "librefii_lld.so" or "librefii_codegen.so"))
-                    RebuildLibrary(name, name == "librefii_core.so" ? new[] { "guest_call" } : new[] { "export_of_" + name });
+                    RebuildLibrary(name, name == "librefii_runtime.so" ? new[] { "guest_call" } : new[] { "export_of_" + name });
             _fixture.SaveManifest();
         }
 
@@ -630,7 +630,7 @@ public sealed class AndroidCompileCacheTests
         }
 
         private static string Registration(int count) =>
-            "#include \"refii_pch.h\"\nvoid refii_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n" +
+            "#include \"refii_pch.h\"\nvoid refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
             string.Concat(Enumerable.Range(0, count).Select(i => $"  registrar->SetFunction(0x{i:x8}, sub_{i});\n")) + "}\n";
 
         private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();

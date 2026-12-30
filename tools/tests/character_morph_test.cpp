@@ -10,7 +10,7 @@
 #define REXLOG_INFO(...) ((void)0)
 #endif
 
-// Build: clang++ -std=c++23 -I Fable2/src/vfs/include -I src/runtime/include -I tools/tests/stub -I rexglue-net/rexglue-sdk/include tools/tests/character_morph_test.cpp && ./a.out
+// Build: clang++ -std=c++23 -DREX_PHYSICAL_OFFSET_IN_CODE=0 -I Fable2/src/vfs/include -I src/runtime/include -I tools/tests/stub -I rexglue-net/rexglue-sdk/include tools/tests/character_morph_test.cpp && ./a.out
 #include "../../Fable2/src/hooks/src/character_morph_hooks.cpp"
 
 namespace {

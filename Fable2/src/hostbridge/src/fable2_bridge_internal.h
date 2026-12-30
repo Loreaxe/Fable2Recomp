@@ -47,11 +47,10 @@
 #include <xmmintrin.h>
 #endif
 
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
+#include "core/rex_log.h"
+#include "core/title_access.h"
 
-#include <rex/system/kernel_state.h>
+#include <rex/memory/endian.h>
 
 #include "anim_batch_cache.h"
 #include "appearance_sublist.h"
@@ -60,14 +59,6 @@
 #include "core/payload_bridge_fable2.h"
 #include "core/property_condition.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/runtime.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <utility>
@@ -185,7 +176,7 @@ uint32_t Fable2GetHudPulserStates(uint32_t* out_hashes, float* out_phases, uint3
 int Fable2GetOptionsSliders(float* out_gamma, float* out_sfx, float* out_music, float* out_speech,
                             uint32_t* out_speaker);
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 bool GuestJoinedSession(const uint8_t* base);
 uint32_t Fable2NetHostState(char* out, uint32_t capacity);
 int Fable2NetSetJoinable(int on);

@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 #include "core/refii_mod.h"
 #include "core/refii_mod_bus.h"
 #include "core/refii_mod_events.h"

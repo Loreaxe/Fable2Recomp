@@ -50,29 +50,19 @@
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/rex_log.h"
+#include "core/title_access.h"
+
+#include <format>
+
+#include <rex/path_settings.h>
+#include <rex/settings_registry.h>
 
 #include "core/told_statements.h"
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -105,6 +95,21 @@
 #include "core/movie_state.h"
 
 using namespace refii::hostcore;
+
+namespace {
+
+/// Turns `count` words at `words`, which may stand on any byte, from big to little endian or back.
+void SwapWords(void* words, std::size_t count) {
+    auto* const bytes = static_cast<uint8_t*>(words);
+    for (std::size_t i = 0; i < count; ++i) {
+        uint32_t word = 0;
+        std::memcpy(&word, bytes + i * sizeof(word), sizeof(word));
+        word = __builtin_bswap32(word);
+        std::memcpy(bytes + i * sizeof(word), &word, sizeof(word));
+    }
+}
+
+}  // namespace
 
 extern "C" {
 /// ABI version. Bump on any breaking change so a stale library is detected rather than
@@ -241,7 +246,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetDecals(uint32_t* out, uint32_t capaci
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const bool classic = refii_bridge_is_classic_renderer() != 0;
     const bool stated_twin_matrix = Title().stated_twin_matrix;
     uint32_t written = 0u;
@@ -261,8 +266,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetDecals(uint32_t* out, uint32_t capaci
             }
         } else if (wants_owner && base != nullptr) {
             CopyGuest(base, owner + 336u, row + REFII_WORLD_DECAL_WORDS, 12u * sizeof(uint32_t));
-            rex::memory::copy_and_swap_32_unaligned(
-                row + REFII_WORLD_DECAL_WORDS, row + REFII_WORLD_DECAL_WORDS, 12u);
+            SwapWords(row + REFII_WORLD_DECAL_WORDS, 12u);
         } else {
             std::memset(row + REFII_WORLD_DECAL_WORDS, 0, 12u * sizeof(uint32_t));
         }
@@ -626,9 +630,8 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostPresentationsGeneration(void) {
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostStatedScreen(void) { return refii_bridge_stated_screen_now(); }
 
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetSaveRoot(char* output, uint32_t capacity) {
-    auto* state = rex::system::kernel_state();
-    if (!output || capacity == 0 || !state || !state->emulator()) return 0;
-    const auto path = state->emulator()->user_data_root().u8string();
+    if (!output || capacity == 0 || refii::LoadedTitle() == nullptr) return 0;
+    const auto path = REX_PATHS().user_root.Get().u8string();
     if (path.empty() || path.size() >= capacity) return 0;
     std::memcpy(output, path.data(), path.size());
     output[path.size()] = 0;
@@ -639,19 +642,39 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetSaveRoot(char* output, uint32_t capac
 
 namespace {
 
+/// One of the SDK's settings as text, empty when nothing registered it.
+std::string SdkSetting(std::string_view name) {
+    for (const rex::SettingBase* const setting : REX_SETTINGS().Enumerate()) {
+        if (setting->GetName() == name) {
+            return setting->GetText();
+        }
+    }
+    return {};
+}
+
 /// The running title's savegame folder of the signed-in profile, for the player state's save
-/// files: the content manager's own path for savegame content (type 1), so it is the folder the
-/// guest's saves are created in.
+/// files: <user root>/<title>/00000001 (savegame content), so it is the folder the guest's saves
+/// are created in. The SDK keeps the way it builds this path to itself
+/// (ContentManager::ResolveTitleRoot in src/xam/content_manager.cpp), so it is built again here
+/// from the same settings. Without kernel.single_profile the profile's id is a folder between the
+/// two (src/xam/user_profile.cpp).
+///
+/// The writer behind it asks the save guard (core/save_guard.h) before it touches the folder.
 std::string PlayerStateSaveRoot() {
-    auto* state = rex::system::kernel_state();
-    if (!state || !state->emulator() || state->emulator()->user_data_root().empty() ||
-        !state->content_manager() || !state->user_profile()) {
+    constexpr uint64_t kProfileXuid = 0xB13EBABEBABEBABEull;
+    rex::kernel::TitleRuntime* const title = refii::LoadedTitle();
+    std::filesystem::path root = REX_PATHS().user_root.Get();
+    if (title == nullptr || title->GetTitleID() == 0 || root.empty()) {
         return {};
     }
-    const auto path = (state->content_manager()->ResolveTitleRoot(
-                           state->user_profile()->xuid(), rex::system::xam::kCurrentlyRunningTitleId) /
-                       "00000001")
-                          .u8string();
+    std::string folder = std::format("{:08X}", title->GetTitleID());
+    if (SdkSetting("kernel.single_profile") != "true") {
+        root /= std::format("{:016X}", kProfileXuid);
+    } else {
+        folder = refii::players::TitleFolder(SdkSetting("kernel.content_title_folders"),
+                                             title->GetTitleID());
+    }
+    const auto path = (root / folder / "00000001").u8string();
     return std::string(path.begin(), path.end());
 }
 
@@ -865,7 +888,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetRequestedVideo(unsigned char* out, uint32_
         return 0;
     }
 
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -876,7 +899,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetRequestedVideo(unsigned char* out, uint32_
     // partial dword keeps its order, as it was never a whole word to swap.
     CopyGuest(base, address, out, size);
     if (swapped != 0) {
-        rex::memory::copy_and_swap_32_unaligned(out, out, size / 4u);
+        SwapWords(out, size / 4u);
     }
     return 1;
 }
@@ -987,7 +1010,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostTakeGuiNativeCalls(char* out_utf8, uint3
             if (!ok) break;
             switch (argument.kind) {
                 case refii::vfs::GuiNativeArgument::Kind::kNumber:
-                    ok = put(fmt::format("{}", argument.number));
+                    ok = put(std::format("{}", argument.number));
                     break;
                 case refii::vfs::GuiNativeArgument::Kind::kBoolean:
                     ok = put(argument.boolean ? "1" : "0");
@@ -998,14 +1021,14 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostTakeGuiNativeCalls(char* out_utf8, uint3
                 case refii::vfs::GuiNativeArgument::Kind::kTable:
                     // The field COUNT as a text field, then name/kind/value per field — the
                     // same flat two-buffer shape the rest of the record uses.
-                    ok = put(fmt::format("{}", argument.fields.size()));
+                    ok = put(std::format("{}", argument.fields.size()));
                     for (const refii::vfs::GuiNativeArgument::Field& field : argument.fields) {
                         if (!ok) break;
                         ok = put(field.name) && put_kind(field.kind);
                         if (!ok) break;
                         switch (field.kind) {
                             case refii::vfs::GuiNativeArgument::Kind::kNumber:
-                                ok = put(fmt::format("{}", field.number));
+                                ok = put(std::format("{}", field.number));
                                 break;
                             case refii::vfs::GuiNativeArgument::Kind::kBoolean:
                                 ok = put(field.boolean ? "1" : "0");
@@ -1437,7 +1460,7 @@ REFII_HOST_ABI_EXPORT void RefiiHostSetControllerState(uint32_t user_index, int 
                                  int32_t thumb_ry) {
     refii::host::PublishControllerState(user_index, HostControllerState(connected, buttons,
         left_trigger, right_trigger, thumb_lx, thumb_ly, thumb_rx, thumb_ry));
-    // A user signed in to the shared profile is signed out once its pad has gone (shadow xam_user.cpp).
+    // A user signed in to the shared profile is signed out once its pad has gone (core/guide_host.h).
     RefiiXamNotePad(user_index, connected);
 }
 

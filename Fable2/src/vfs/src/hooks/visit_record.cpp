@@ -32,7 +32,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/coop_hero_seed_rule.h"
@@ -114,9 +115,9 @@ struct Names {
 };
 Names Write(const refii::vfs::GuestArchive& a, uint8_t* base) {
   const Names names{a.names, a.names + 0x20u, a.names + 0x28u, a.names + 0x30u};
-  std::memcpy(base + names.components, "EntityComponents", 17u);
-  std::memcpy(base + names.ec, "EC", 3u);
-  std::memcpy(base + names.hash, "Hash", 5u);
+  std::memcpy(GuestAt(base, names.components), "EntityComponents", 17u);
+  std::memcpy(GuestAt(base, names.ec), "EC", 3u);
+  std::memcpy(GuestAt(base, names.hash), "Hash", 5u);
   return names;
 }
 

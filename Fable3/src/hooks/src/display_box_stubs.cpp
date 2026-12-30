@@ -114,8 +114,9 @@
 #include <cstring>
 #include <initializer_list>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -236,7 +237,7 @@ REX_EXTERN(rex_IntermissionBox_Show) {
   if (!is_paused) {
     SlideHudGroup(ctx, base, true);
   }
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   PPCContext work = refii::fable3::seam::Frame(ctx);
   work.r3.u64 = box;
   rex_DisplayBox_Shown(work, base);
@@ -246,7 +247,7 @@ REX_EXTERN(rex_IntermissionBox_Show) {
 /// CIntermissionBox::Hide(box) without its presentation and root state.
 REX_EXTERN(rex_IntermissionBox_Hide) {
   const uint32_t box = ctx.r3.u32;
-  base[box + kBoxShown] = 0u;
+  refii::GuestByte(base, box + kBoxShown) = 0u;
   StoreF32(base, box + kBoxTimer, kHideSeconds);
   PPCContext work = refii::fable3::seam::Frame(ctx);
   work.r3.u64 = box;
@@ -258,15 +259,15 @@ REX_EXTERN(rex_IntermissionBox_Hide) {
 REX_EXTERN(rex_IntermissionBox_Update) {
   const uint32_t box = ctx.r3.u32;
   const uint32_t answer = BaseUpdate(ctx, base, box, rex_InfoBox_Update);
-  if (base[box + kBoxShown] != 0u) {
+  if (refii::GuestByte(base, box + kBoxShown) != 0u) {
     const uint32_t gui = LoadGuestU32(base, kGuiManager);
     const uint32_t hud = Plausible(gui) ? LoadGuestU32(base, gui + kGuiHud) : 0u;
     const uint32_t first = Plausible(hud) ? LoadGuestU32(base, hud + 0x40u) : 0u;
     const uint32_t second = Plausible(hud) ? LoadGuestU32(base, hud + 0x30u) : 0u;
-    bool close = Plausible(first) && base[first + 9u] != 0u;
+    bool close = Plausible(first) && refii::GuestByte(base, first + 9u) != 0u;
     if (!close && Plausible(second)) {
       const uint32_t state = LoadGuestU32(base, second + 0x18u);
-      close = (state == 1u || state == 2u) && base[second + 0x2Bu] != 0u;
+      close = (state == 1u || state == 2u) && refii::GuestByte(base, second + 0x2Bu) != 0u;
     }
     if (close) {
       Hide(ctx, base, box);
@@ -302,7 +303,7 @@ REX_EXTERN(rex_ScreenPreload_IntermissionRow) {
 /// CAcceptHoldBox::Update(box): its lifetime and base update; the hold is Godot's.
 REX_EXTERN(rex_AcceptHoldBox_Update) {
   const uint32_t box = ctx.r3.u32;
-  if (base[box + kBoxShown] != 0u && base[box + kCardInfinite] == 0u) {
+  if (refii::GuestByte(base, box + kBoxShown) != 0u && refii::GuestByte(base, box + kCardInfinite) == 0u) {
     const uint32_t gui = LoadGuestU32(base, kGuiManager);
     const float frame = Plausible(gui) ? LoadGuestF32(base, gui + kGuiFrameSeconds) : 0.0f;
     const float left = LoadGuestF32(base, box + kBoxTimer) - frame;
@@ -372,7 +373,7 @@ REX_EXTERN(rex_KingsSchedule_Show) {
     }
   }
 
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   PPCContext work = refii::fable3::seam::Frame(ctx);
   work.r3.u64 = box;
   rex_DisplayBox_Shown(work, base);
@@ -389,7 +390,7 @@ REX_EXTERN(rex_OrbChatBox_Show) {
   if (!said.exchange(true)) {
     REXLOG_INFO("[fable3-boxes] chat channel: its Show and Update are replaced (stated, no presentation made)");
   }
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   {
     PPCContext work = refii::fable3::seam::Frame(ctx);
     work.r3.u64 = box;
@@ -397,8 +398,8 @@ REX_EXTERN(rex_OrbChatBox_Show) {
   }
   const uint32_t network = LoadGuestU32(base, kNetwork);
   const uint32_t voice = LoadGuestU32(base, LoadGuestU32(base, network + 0x30u) + 0x10u);
-  const uint8_t saved = base[voice + 40u * LoadGuestU32(base, kActiveUser) + 0x20u];
-  base[box + kChatWorking] = saved;
+  const uint8_t saved = refii::GuestByte(base, voice + 40u * LoadGuestU32(base, kActiveUser) + 0x20u);
+  refii::GuestByte(base, box + kChatWorking) = saved;
   Statement("@Screen.Chat")
       .Add(Text(Hex(box)))
       .Add(Boolean(saved != 0u))
@@ -429,11 +430,11 @@ REX_EXTERN(rex_OrbChatBox_Show) {
     work.r3.u64 = LoadGuestU32(base, LoadGuestU32(base, kGuiManager) + kGuiHud);
     rex_Hud_Hide(work, base);
   }
-  base[box + kChatOpen] = 1u;
+  refii::GuestByte(base, box + kChatOpen) = 1u;
   ctx.r3.u64 = 1u;
 }
 
 /// COrbChatBox::Update(box) without its picture: the answer `+0x25`.
 REX_EXTERN(rex_OrbChatBox_Update) {
-  ctx.r3.u64 = base[ctx.r3.u32 + kChatOpen];
+  ctx.r3.u64 = refii::GuestByte(base, ctx.r3.u32 + kChatOpen);
 }

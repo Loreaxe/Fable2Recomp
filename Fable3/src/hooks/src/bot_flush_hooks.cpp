@@ -48,8 +48,8 @@
 #include <chrono>
 #include <cstdint>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include <rex/ppc/context.h>
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"

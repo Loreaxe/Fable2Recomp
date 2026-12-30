@@ -3,8 +3,9 @@
 
 #include <cstdint>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
@@ -32,8 +33,8 @@ REX_EXTERN(rex_D3DDevice_InitializeRingBuffer) {
   // The ring is initialised more than once per boot (device create, its resize, the first frame's
   // resize). The latch is set on every call and logged once, when it is first set.
   if (device != 0u) {
-    const uint8_t before = base[device + kDeviceNoGpuByte];
-    base[device + kDeviceNoGpuByte] = static_cast<uint8_t>(before | kDeviceNoGpuBit);
+    const uint8_t before = refii::GuestByte(base, device + kDeviceNoGpuByte);
+    refii::GuestByte(base, device + kDeviceNoGpuByte) = static_cast<uint8_t>(before | kDeviceNoGpuBit);
     if ((before & kDeviceNoGpuBit) != 0u) {
       return;
     }
@@ -49,7 +50,7 @@ REX_EXTERN(rex_D3DDevice_InsertCallback) {
   const uint32_t data = ctx.r7.u32;
   __imp__rex_D3DDevice_InsertCallback(ctx, base);
 
-  if (device == 0u || (base[device + kDeviceNoGpuByte] & kDeviceNoGpuBit) == 0u) {
+  if (device == 0u || (refii::GuestByte(base, device + kDeviceNoGpuByte) & kDeviceNoGpuBit) == 0u) {
     return;
   }
 

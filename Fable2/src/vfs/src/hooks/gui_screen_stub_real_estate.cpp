@@ -9,7 +9,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/estate_owner_rule.h"
 #include "core/guest_build.h"
@@ -237,8 +238,8 @@ void RealEstateScreenOnMenuEvent(PPCContext& ctx, uint8_t* base) {
       break;
     case 113u:
     case 114u: {
-      const uint32_t flag = base[building + 0x55u] == 0u ? 1u : 0u;
-      base[building + 0x55u] = static_cast<uint8_t>(flag);
+      const uint32_t flag = GuestByte(base, building + 0x55u) == 0u ? 1u : 0u;
+      GuestByte(base, building + 0x55u) = static_cast<uint8_t>(flag);
       Call(ctx, base, s.frame, 0x8282DFC0u, {building, flag});
       Call(ctx, base, s.frame, 0x8236ED98u, {LoadU32(base, Gui(base) + 28u), 1u});
       break;
@@ -364,13 +365,13 @@ void RealEstateScreenOnModalAnswer(PPCContext& ctx, uint8_t* base) {
       break;
     case 35u: {
       const uint32_t box = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 64u);
-      base[box] = 0u;
+      GuestByte(base, box) = 0u;
       Call(ctx, base, s.frame, 0x826B2B20u, {h, LoadU32(base, box + 44u)});
       break;
     }
     default: {  // 36, 37
       const uint32_t box = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 64u);
-      base[box] = 0u;
+      GuestByte(base, box) = 0u;
       const uint32_t target = LoadU32(base, h + 0xA8u);
       const int32_t v = static_cast<int32_t>(LoadU32(base, box + 44u));
       const int32_t t = v + ((LoadU32(base, target + 28u) & 0xEFEu) == 0u ? 100 : 60);

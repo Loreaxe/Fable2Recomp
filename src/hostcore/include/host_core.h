@@ -23,29 +23,20 @@
 #include <thread>
 #include <vector>
 
-#include <rex/system/kernel_state.h>
-#include <rex/system/xmemory.h>
-#include <rex/ui/windowed_app.h>
-
-#include "hosted_app_context.h"
+#include "core/title_access.h"
+#include "refii_host.h"
 
 #ifndef _WIN32
 #include <setjmp.h>
 #endif
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 #include <array>
 #include <optional>
 
 #include <rex/net/rexnet.h>
 #include <rex/net/rexnet_ffi.h>
 #endif
-
-namespace rex {
-/// Defined in the runtime's logging.cpp and not declared by its header; the crash reporters
-/// need it, since a record left in spdlog's queue when the process dies is never written.
-void FlushLogging();
-}  // namespace rex
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(hidden)
@@ -152,14 +143,13 @@ AnimWalkCounters& SharedAnimWalkCounters();
 void RegisterTitle(const TitleCallbacks& callbacks);
 const TitleCallbacks& Title();
 
-/// Guest memory, or nullptr when there is no guest — the check `rex::system::kernel_memory`
-/// does not make. Its accessor is `kernel_state()->memory()` with no null test, so with no
-/// kernel state the arrow faults inside the accessor, before any `memory == nullptr` guard in
-/// the bridge can run. Every call in the bridge goes through here.
-inline rex::memory::Memory* SafeKernelMemory() {
-    rex::system::KernelState* state = rex::system::kernel_state();
-    return state != nullptr ? state->memory() : nullptr;
-}
+/// Guest memory, or nullptr when there is no guest. Every use in the bridge goes through here and
+/// tests it: the host asks before the title is loaded and after it is gone.
+inline rex::kernel::GuestAddressSpace* SafeKernelMemory() { return refii::GuestSpace(); }
+
+/// Writes out what the runtime's log still holds; the crash reporters need it, since a record left
+/// in a queue when the process dies is never written.
+void FlushLogging();
 
 /// Copies into the caller's buffer and returns the length that WOULD have been written, so a
 /// caller can size a buffer with a null probe. Mirrors the convention the launcher ops ABI
@@ -193,11 +183,10 @@ GuestSession& Session();
 
 /// The guest when GODOT drives it, rather than the guest driving itself.
 ///
-/// The difference matters. RunRefiiEmbedded owns a blocking SDL loop — on netplay,
-/// SDL_WaitEvent — so hosting it means handing a thread over and getting it back when
-/// the guest decides. Here the host keeps its thread: it initialises the guest once,
-/// then pumps it a slice at a time from its own frame loop, and the guest's context is
-/// that queue alone (HostedAppContext), with no SDL under it.
+/// The difference matters. RunRefiiEmbedded owns a blocking loop, so hosting it means
+/// handing a thread over and getting it back when the guest decides. Here the host keeps
+/// its thread: it initialises the guest once, then pumps it a slice at a time from its own
+/// frame loop. There is no window and no SDL under it.
 
 /// How long shutdown pumps the UI thread waiting for the guest to stop.
 ///
@@ -206,8 +195,7 @@ GuestSession& Session();
 constexpr std::chrono::seconds kShutdownPumpBudget{15};
 
 struct HostedGuest {
-    std::unique_ptr<HostedAppContext> context;
-    std::unique_ptr<rex::ui::WindowedApp> app;
+    std::unique_ptr<RefiiHostedApp> app;
     bool initialized = false;
     bool finished = false;
 
@@ -283,17 +271,16 @@ void InstallEmbeddedFailureHandlers();
 /// before shader warmup and guest initialization.
 void ArmEarlyCrashHandlers();
 
-/// Applies the switches that make the guest a simulation server rather than an app.
-/// Shared by both entry points so they cannot drift.
-void ApplyEmbeddedEnvironment();
-
 /// Newline-separated arguments: an argument can contain spaces (a path).
 std::vector<std::string> SplitArguments(const char* packed);
 
-#if defined(REXGLUE_ENABLE_REXNET)
 /// Appends one field, stripped of anything that could forge a delimiter.
 void Field(std::string& row, const std::string& value, char terminator);
 void FieldNum(std::string& row, uint64_t value, char terminator);
+/// The whole text NUL-terminated in `out`, or 0 when it does not fit.
+uint32_t Emit(const std::string& text, char* out, uint32_t capacity);
+
+#ifdef REXGLUE_ENABLE_REXNET
 std::string PeerText(const RexNetPeerId& peer);
 std::string HexOf(const std::array<uint8_t, 16>& id);
 /// Are these the same peer? `RexNetPeerId` is a length-prefixed multihash.
@@ -307,8 +294,6 @@ bool NetPlausible(uint32_t a);
 /// 32 hex digits to a 16-byte id; false on any other input.
 bool ParseHex16(const char* text, std::array<uint8_t, 16>& out);
 bool ParsePeer(const char* text, RexNetPeerId& out);
-/// The whole text NUL-terminated in `out`, or 0 when it does not fit.
-uint32_t Emit(const std::string& text, char* out, uint32_t capacity);
 #endif
 
 }  // namespace refii::hostcore

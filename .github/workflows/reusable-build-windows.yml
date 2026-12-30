@@ -98,6 +98,11 @@ jobs:
           key: cargo-windows-${{ inputs.arch }}-${{ hashFiles('rexglue-net/rexglue-sdk/src/rexnet/core/Cargo.lock') }}
           restore-keys: cargo-windows-${{ inputs.arch }}-
 
+      # The SDK is a package our build finds (cmake/refii_rexglue.cmake). The checkout is shallow and
+      # the SDK names its version by its tags, so they are fetched.
+      - name: Build the ReXGlue SDK
+        run: cmake -DFETCH_TAGS=ON -P cmake/refii_build_sdk.cmake
+
       - name: Configure
         run: cmake --preset ${{ inputs.preset }}
 

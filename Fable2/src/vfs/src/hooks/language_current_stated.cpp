@@ -21,8 +21,9 @@
 // profile with no language stored. Nothing is written; the setting stays as the game last wrote it.
 #include <cstdint>
 
-#include <rex/cvar.h>
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_payload_bridge.h"
+#include "core/rex_log.h"
 
 #include "vfs_hooks_private.h"
 #include "core/payload_bridge.h"
@@ -31,9 +32,6 @@
 
 PPC_EXTERN_FUNC(__imp__rex_XLip_GetLanguageCode);
 PPC_EXTERN_FUNC(__imp__rex_Languages_ApplyStored);
-
-REXCVAR_DEFINE_BOOL(language_over_profile, false, "Language",
-                    "Start in the console's language even when the profile stores another. Stated by the host.");
 
 namespace {
 
@@ -61,14 +59,14 @@ REX_EXTERN(rex_XLip_GetLanguageCode) {
     const uint32_t code = ctx.r5.u32;
     __imp__rex_XLip_GetLanguageCode(ctx, base);
     if (root == 0u && code != 0u && static_cast<int32_t>(ctx.r3.u32) > 0) {
-        refii_bridge_culture_code_stated(index, reinterpret_cast<const char*>(base + code));
+        refii_bridge_culture_code_stated(index, reinterpret_cast<const char*>(refii::GuestAt(base, code)));
     }
 }
 
 // (user): 1 when the profile stored a language and XLip took it.
 REX_EXTERN(rex_Languages_ApplyStored) {
     REX_FUNC_PROLOGUE();
-    if (REXCVAR_GET(language_over_profile)) {
+    if (refii_bridge_setting_language_over_profile() != 0) {
         REXLOG_INFO("[language] the language stored with the profile is passed over: the player's setting names one");
         ctx.r3.u64 = 0u;
         return;

@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -64,7 +65,7 @@ REX_EXTERN(rex_lhGuiCreditsScreen_OnMenuEvent) {
   const uint32_t name = LoadU32(base, event);
   const uint32_t chars = Plausible(name) ? LoadU32(base, name) : 0u;
   const bool ret = LoadU32(base, event + 4u) == 201u && Plausible(chars) &&
-                   std::strstr(reinterpret_cast<const char*>(base + chars), "ReturnToGame") != nullptr;
+                   std::strstr(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), "ReturnToGame") != nullptr;
   Said("credits (29)", "OnMenuEvent", ctx.r3.u32, LoadU32(base, event + 4u), ret ? 1u : 0u);
   if (ret) {
     const Scratch s = Claim(ctx);
@@ -97,7 +98,7 @@ REX_EXTERN(rex_lhGuiCreditsScreen_OnScreenAction) {
   }
   Call(ctx, base, s.frame, 0x82370178u, {qm});
   StoreU32(base, s.data, Address(0x820A6600u));
-  base[s.data + 4u] = 0u;
+  refii::GuestByte(base, s.data + 4u) = 0u;
   Call(ctx, base, s.frame, 0x8255C0D8u, {net, s.data, 0u});
 }
 

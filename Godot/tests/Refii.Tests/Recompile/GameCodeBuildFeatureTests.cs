@@ -67,9 +67,7 @@ public sealed class GameCodeBuildFeatureTests
         // Macro prefix map flags keep __FILE__ cacheable across locations.
         AssertThat(fixture.UnitArgs["fable2_hook_a.cpp"].Any(a => a.StartsWith("-fmacro-prefix-map=", StringComparison.Ordinal))).IsTrue();
 
-        // Post-codegen transforms upgraded refii_pch.h and chunked refii_register.cpp.
-        string pchHeaderText = File.ReadAllText(Path.Combine(GameCodeBuild.GetGeneratedDirectory(Engine_Title.Fable2), "refii_pch.h"));
-        AssertThat(pchHeaderText.Contains("ppc_global_lock_depth_()", StringComparison.Ordinal)).IsTrue();
+        // The post-codegen transform chunked refii_register.cpp.
         string regText = File.ReadAllText(Path.Combine(GameCodeBuild.GetGeneratedDirectory(Engine_Title.Fable2), "refii_register.cpp"));
         AssertThat(regText.Contains("refii_RegisterFunctions_PhonePart_0(registrar);", StringComparison.Ordinal)).IsTrue();
 
@@ -388,7 +386,7 @@ public sealed class GameCodeBuildFeatureTests
 
     /// <summary>
     /// Verifies cold game-code builds upgrade legacy <c>{prefix}_register.cpp</c> into a compact PCH-backed
-    /// <c>PPCFuncMappings</c> loop when sibling <c>{prefix}_init.cpp</c> matches, and flush buffered build logs cleanly.
+    /// <c>kPPCFuncMappings</c> loop when sibling <c>{prefix}_init.cpp</c> matches, and flush buffered build logs cleanly.
     /// </summary>
     [TestCase]
     public async Task ColdBuildUpgradesTableDrivenRegistrationAndFlushesBufferedLogs()
@@ -402,7 +400,7 @@ public sealed class GameCodeBuildFeatureTests
         string genDir = GameCodeBuild.GetGeneratedDirectory(Engine_Title.Fable2);
         string regText = File.ReadAllText(Path.Combine(genDir, "refii_register.cpp"));
         AssertThat(regText.Contains("#include \"refii_pch.h\"", StringComparison.Ordinal)).IsTrue();
-        AssertThat(regText.Contains("for (const PPCFuncMapping* m = PPCFuncMappings;", StringComparison.Ordinal)).IsTrue();
+        AssertThat(regText.Contains("for (const PPCFuncMapping* m = kPPCFuncMappings;", StringComparison.Ordinal)).IsTrue();
         AssertThat(regText.Contains("_PhonePart_", StringComparison.Ordinal)).IsFalse();
         AssertThat(fixture.UnitUsedPch["refii_init.cpp"]).IsTrue();
         AssertThat(fixture.UnitUsedPch["refii_register.cpp"]).IsTrue();
@@ -508,7 +506,6 @@ public sealed class GameCodeBuildFeatureTests
 
             string recompileSrcDir = Path.Combine(RecompileDir, "src");
             Directory.CreateDirectory(recompileSrcDir);
-            File.WriteAllText(Path.Combine(recompileSrcDir, "libcxx_chrono_shim.h"), "#pragma once\n");
             File.WriteAllText(Path.Combine(recompileSrcDir, "payload_export.cpp"), "// payload_export\n");
 
             string payloadCoreDir = Path.Combine(RecompileDir, "payload_core");
@@ -632,7 +629,7 @@ public sealed class GameCodeBuildFeatureTests
                 Path.Combine(BinDir, Engine_NativeLibraries.FileNameFor("refii_recompiler")),
                 "recompiler-v1");
 
-            foreach (string shared in new[] { "rexruntime", "refii_core", "refii_runtime" })
+            foreach (string shared in new[] { "rexkernel", "rexxam", "rexppc", "rexbase", "refii_runtime" })
             {
                 WriteFakeShippedLibrary(BinDir, shared);
             }
@@ -676,10 +673,7 @@ public sealed class GameCodeBuildFeatureTests
             onProgress("emitting C++");
             onLog("synthetic codegen into " + outDir);
 
-            // Emit refii_pch.h containing the legacy ProcessWideGuestLock so post-codegen transform is exercised.
-            File.WriteAllText(
-                Path.Combine(outDir, "refii_pch.h"),
-                "#pragma once\n" + CodegenTransforms.ProcessWideGuestLock.ReplaceLineEndings("\n"));
+            File.WriteAllText(Path.Combine(outDir, "refii_pch.h"), "#pragma once\n// synthetic header\n");
 
             // Emit declared functions in <prefix>_init.h so hard-mod validation sees them.
             var initBuilder = new StringBuilder("#pragma once\n");
@@ -704,10 +698,10 @@ public sealed class GameCodeBuildFeatureTests
             // EmitMatchingInitCpp is true) is exercised for both refii and refiii.
             var regBuilder = new StringBuilder();
             regBuilder.Append("#include \"").Append(prefix).Append("_init.h\"\n");
-            regBuilder.Append("void ").Append(prefix).Append("_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n");
+            regBuilder.Append("void ").Append(prefix).Append("_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n");
             var initCppBuilder = new StringBuilder();
             initCppBuilder.Append("#include \"").Append(prefix).Append("_pch.h\"\n");
-            initCppBuilder.Append("PPCFuncMapping PPCFuncMappings[] = {\n");
+            initCppBuilder.Append("const PPCFuncMapping kPPCFuncMappings[] = {\n");
             for (int i = 0; i < 600; i++)
             {
                 uint addr = 0x82000000u + (uint)(i * 4);
@@ -767,13 +761,12 @@ public sealed class GameCodeBuildFeatureTests
                 string headerPath = expanded[xIdx + 2];
                 string pchOut = expanded[IndexOfArg(expanded, "-o") + 1];
                 string depOut = expanded[IndexOfArg(expanded, "-MF") + 1];
-                string shimPath = Path.Combine(RecompileDir, "src", "libcxx_chrono_shim.h");
                 string sdkHeader = Path.Combine(Include01Dir, "sdk.h");
                 string stdintHeader = Path.Combine(RecompileDir, "zig", "lib", "stdint.h");
 
                 Directory.CreateDirectory(Path.GetDirectoryName(pchOut)!);
                 File.WriteAllText(pchOut, "PCH-BINARY:" + CompileCache.HashFileMemoized(headerPath));
-                WriteDepfile(depOut, pchOut, new[] { headerPath, shimPath, sdkHeader, stdintHeader });
+                WriteDepfile(depOut, pchOut, new[] { headerPath, sdkHeader, stdintHeader });
 
                 lock (_stateLock)
                 {
@@ -796,7 +789,6 @@ public sealed class GameCodeBuildFeatureTests
                 var deps = new List<string>
                 {
                     sourcePath,
-                    Path.Combine(RecompileDir, "src", "libcxx_chrono_shim.h"),
                     Path.Combine(Include01Dir, "sdk.h"),
                     Path.Combine(RecompileDir, "zig", "lib", "stdint.h"),
                 };

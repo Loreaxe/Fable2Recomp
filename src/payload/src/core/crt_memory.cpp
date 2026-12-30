@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
-#include <rex/system/xmemory.h>
+#include "core/rex_ppc.h"
+#include <rex/memory/mapped_ptr.h>
 
 namespace {
 

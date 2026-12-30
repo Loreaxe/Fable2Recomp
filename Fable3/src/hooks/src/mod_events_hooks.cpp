@@ -16,8 +16,9 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "core/mod_values.h"
@@ -32,7 +33,7 @@
 #include "save_writer_player.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
-// The per-character achievement seam, in rexruntime (achievement/achievement_runtime.h).
+// The per-character achievement seam, in refii_runtime (achievement/achievement_runtime.h).
 extern "C" uint64_t RefiiAchievementBindUser(uint32_t user_index, const char* save);
 
 REX_EXTERN(__imp__rex_CECCreature_Die);
@@ -82,10 +83,10 @@ std::string Text(const uint8_t* base, uint32_t chars) {
     return {};
   }
   size_t n = 0;
-  while (n < 256u && base[chars + n] != 0) {
+  while (n < 256u && refii::GuestByte(base, chars + n) != 0) {
     ++n;
   }
-  return modlua::Quoted(std::string_view(reinterpret_cast<const char*>(base + chars), n));
+  return modlua::Quoted(std::string_view(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), n));
 }
 
 /// A CCharString's text: the string is one word, its rep's +0 the characters (sub_82225850's copy).
@@ -141,7 +142,7 @@ thread_local uint32_t t_dispatch_health = 0u;
 REX_EXTERN(rex_CECCreature_Die) {
   const uint32_t creature = ctx.r3.u32;
   const uint32_t killer = ctx.r4.u32;
-  const bool dies = Plausible(creature) && base[creature + 0x18u] != 0u && Word(base, creature + 0x28u) != 8u;
+  const bool dies = Plausible(creature) && refii::GuestByte(base, creature + 0x18u) != 0u && Word(base, creature + 0x28u) != 8u;
   const uint32_t entity = dies ? Word(base, creature + 4u) : 0u;
   if (dies && modlua::Wants(kEntityDied)) {
     const std::string fields = Fields("entity=%u,player=%d,killer=%u,killer_player=%d", Handle(base, entity),
@@ -177,7 +178,7 @@ REX_EXTERN(__imp__rex_CECHealth_CheckDeath);
 // knockdown runs; the next hit at zero asks again.
 REX_EXTERN(rex_CECHealth_CheckDeath) {
   const uint32_t health = ctx.r3.u32;
-  if (Plausible(health) && !(Float(base, health + 0x14u) > 1e-4f) && base[health + 0x51u] == 0u &&
+  if (Plausible(health) && !(Float(base, health + 0x14u) > 1e-4f) && refii::GuestByte(base, health + 0x51u) == 0u &&
       modlua::Wants(kHeroDowned)) {
     const uint32_t hero = Word(base, health + 4u);
     const int32_t player = modlua::PlayerOf(base, hero);
@@ -268,7 +269,7 @@ REX_EXTERN(rex_CECStats_ApplyRenown) {
   const double delta = ctx.f1.f64;
   const uint32_t entity = Plausible(stats) ? Word(base, stats + 4u) : 0u;
   const uint32_t world = Word(base, Word(base, entity + 8u) + 4u);
-  if (delta != 0.0 && Plausible(entity) && Plausible(world) && base[world + 263u] != 0u && modlua::Wants(kRenown)) {
+  if (delta != 0.0 && Plausible(entity) && Plausible(world) && refii::GuestByte(base, world + 263u) != 0u && modlua::Wants(kRenown)) {
     const modlua::Verdict verdict = modlua::Decide(
         ctx, base, kRenown,
         Fields("entity=%u,player=%d,delta=%.9g", Handle(base, entity), modlua::PlayerOf(base, entity), delta));
@@ -441,8 +442,8 @@ REX_EXTERN(rex_CECQuestTracker_SetObjectiveTagSilently) {
 REX_EXTERN(rex_CECQuestTracker_OnQuestEnded) {
   const uint32_t record = ctx.r4.u32;
   const std::string quest = Plausible(record) ? CharString(base, record) : std::string();
-  const bool completed = Plausible(record) && base[record + 0x15u] != 0u;
-  const bool failed = Plausible(record) && base[record + 0x16u] != 0u;
+  const bool completed = Plausible(record) && refii::GuestByte(base, record + 0x15u) != 0u;
+  const bool failed = Plausible(record) && refii::GuestByte(base, record + 0x16u) != 0u;
   __imp__rex_CECQuestTracker_OnQuestEnded(ctx, base);
   if (!quest.empty() && modlua::Wants(kQuestEnded)) {
     modlua::QueueEvent(kQuestEnded, Fields("quest='%s',%s,completed=%s,failed=%s", quest.c_str(),
@@ -735,7 +736,7 @@ REX_EXTERN(rex_CGameModeLoadLevel_Start) {
   modlua::QueueEvent(kTravel, Fields("world='%s',level='%s',entrance='%s',type=%d,full_load=%s,player=%d",
                                      CharString(base, mode + 0x14u).c_str(), CharString(base, mode + 0x18u).c_str(),
                                      CharString(base, mode + 0x1Cu).c_str(), static_cast<int32_t>(Word(base, mode + 0x24u)),
-                                     base[mode + 0x3Au] != 0u ? "true" : "false", 1));
+                                     refii::GuestByte(base, mode + 0x3Au) != 0u ? "true" : "false", 1));
 }
 
 // crime. CECCrime_Add (r3 the crime component; r4 the criminal, r5 the victim, r6 the type; returns 1
@@ -1294,7 +1295,7 @@ REX_EXTERN(rex_PlayerFamily_RemoveMember) {
   const uint32_t hero = Plausible(family) ? Word(base, family + 4u) : 0u;
   bool spouse = false;
   uint64_t uid = 0u;
-  if (Live(base, hero) && Plausible(key) && base[family + 0x35u] == 0u && modlua::Wants(kWidowed)) {
+  if (Live(base, hero) && Plausible(key) && refii::GuestByte(base, family + 0x35u) == 0u && modlua::Wants(kWidowed)) {
     uid = (static_cast<uint64_t>(Word(base, key)) << 32) | Word(base, key + 4u);
     PPCContext work = Frame(ctx);
     work.r3.u32 = family;
@@ -1810,7 +1811,7 @@ REX_EXTERN(rex_FrontEnd_PickSave) {
     return;
   }
   const uint32_t flags = Word(base, Word(base, kProfiles) + 0x10u);
-  const bool main = Plausible(flags) && base[flags + 0x1Cu] != 0u && base[flags + 0x1Du] != 0u;
+  const bool main = Plausible(flags) && refii::GuestByte(base, flags + 0x1Cu) != 0u && refii::GuestByte(base, flags + 0x1Du) != 0u;
   const std::string save = CharString(base, main ? kInitialSave : kInitialClientSave);
   if (save.empty()) {
     return;

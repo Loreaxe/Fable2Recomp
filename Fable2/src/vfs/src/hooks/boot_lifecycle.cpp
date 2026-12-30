@@ -6,6 +6,8 @@
 #include <thread>
 #include "vfs_hooks_private.h"
 #include "core/fable2_entity_walk.h"
+#include "core/guest_address.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/precise_sleep.h"
 #include "core/rex_payload_bridge.h"
@@ -113,7 +115,7 @@ bool TakeMark(uint32_t& mark, uint32_t value) {
 }
 } // namespace
 
-void RefiiStartupFrameWaitCall(PPCRegister& r1) { t_startup_frame_wait_call = r1.u32; }
+void RefiiStartupFrameWaitCall(PPCContext& ctx) { t_startup_frame_wait_call = refii::HookedFrame(ctx); }
 
 void RefiiGameDataFinalClose(PPCRegister& r3) { t_game_data_final_close = r3.u32; }
 
@@ -340,7 +342,7 @@ REX_EXTERN(rex_lhBinkPlayer_Draw) {
   const uint32_t player = ctx.r3.u32;
   __imp__rex_lhBinkPlayer_Draw(ctx, base);
   if (refii_bridge_movie_host_finished(player) != 0) {
-    base[player + kDone] = 1u;
+    refii::GuestByte(base, player + kDone) = 1u;
   }
 }
 
@@ -558,7 +560,7 @@ REX_EXTERN(rex_lhFrontEndState_LoadAudioBanks) {
   REX_FUNC_PROLOGUE();
   const auto load32 = [base](uint32_t at) {
     uint32_t raw;
-    std::memcpy(&raw, base + at, sizeof(raw));
+    std::memcpy(&raw, refii::GuestAt(base, at), sizeof(raw));
     return __builtin_bswap32(raw);
   };
 
@@ -569,7 +571,7 @@ REX_EXTERN(rex_lhFrontEndState_LoadAudioBanks) {
   const PPCContext saved = ctx;
   uint32_t queued = 0;
   for (uint32_t entry = load32(list_begin); entry != load32(list_end); entry += 16u) {
-    if (base[entry + 12u] == 0u || load32(entry + 8u) != 0u) {
+    if (refii::GuestByte(base, entry + 12u) == 0u || load32(entry + 8u) != 0u) {
       continue;
     }
     ctx = saved;

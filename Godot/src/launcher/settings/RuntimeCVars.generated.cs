@@ -5,7 +5,7 @@ namespace Refii.Launcher.Core;
 /// <summary>The native runtime's cvars the launcher offers, from its registry.</summary>
 /// <remarks>
 /// The last column is the owning title (<see cref="RuntimeCVarDefinition.OwnerTitle"/>), taken from
-/// where each cvar is DEFINED: a <c>REXCVAR_DEFINE_*</c> under <c>&lt;Folder&gt;/src</c> is that title's,
+/// where each cvar is DEFINED: a <c>REX_SETTING</c> under <c>&lt;Folder&gt;/src</c> is that title's,
 /// one in the shared SDK or host is null (every title's). A name defined nowhere natively is owned by
 /// whatever reads it. <c>RuntimeCVarOwnerTests</c> re-derives the column from the source tree.
 /// </remarks>

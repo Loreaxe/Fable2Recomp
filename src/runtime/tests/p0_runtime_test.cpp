@@ -18,18 +18,24 @@
 #include <thread>
 #include <vector>
 
-#include <rex/cvar.h>
-#include <rex/string/utf8.h>
+#include <rex/setting.h>
+#include <rex/settings_registry.h>
+#include <rex/string/path.h>
+#include <rex/string/text.h>
 
 #include "anim_batch_cache.h"
 #include "core/audio_state.h"
-#include "core/config_file.h"
+#include "core/coop_transport.h"
 #include "core/door_pose_guard.h"
 #include "core/entity_walk_common.h"
 #include "core/gui_native_calls.h"
+#include "core/locked_settings.h"
 #include "core/mod_values.h"
 #include "core/mouse_look_state.h"
+#include "core/config_file.h"
+#include "core/old_settings.h"
 #include "core/payload_bridge.h"
+#include "core/player_state.h"
 #include "core/rex_payload_bridge.h"
 #include "core/refii_mod_bus.h"
 #include "core/stated_entities.h"
@@ -1761,29 +1767,33 @@ void TestRexPayloadBridgeNullSafe() {
 
 void TestUtf8ConversionInvalidBytesNoThrow() {
   // Valid UTF-8 round-trips cleanly.
-  const std::u16string valid_u16 = rex::string::to_utf16("Albion \xC3\xA9");
+  const std::u16string valid_u16 = rex::string::ToUTF16("Albion \xC3\xA9");
   assert(valid_u16 == u"Albion \u00E9");
-  assert(rex::string::to_utf8(valid_u16) == "Albion \xC3\xA9");
+  assert(rex::string::ToUTF8(valid_u16) == "Albion \xC3\xA9");
 
-  // Malformed/truncated UTF-8 sequences must never throw utf8::invalid_utf8.
-  const std::u16string truncated = rex::string::to_utf16("\xC3");
-  assert(truncated == u"\uFFFD");
-  const std::u16string latin1 = rex::string::to_utf16("Caf\xE9");
-  assert(latin1 == u"Caf\uFFFD");
-  const std::u16string invalid_pair = rex::string::to_utf16("\xFF\xFE");
-  assert(invalid_pair == u"\uFFFD\uFFFD");
+  // Malformed/truncated UTF-8 must never throw. The SDK carries a byte it cannot read through as
+  // U+DC00 + byte, so a guest name comes back out as it went in.
+  const std::u16string truncated = rex::string::ToUTF16("\xC3");
+  assert(truncated == std::u16string(1, static_cast<char16_t>(0xDCC3u)));
+  const std::u16string latin1 = rex::string::ToUTF16("Caf\xE9");
+  assert(latin1 == u"Caf" + std::u16string(1, static_cast<char16_t>(0xDCE9u)));
+  const std::u16string invalid_pair = rex::string::ToUTF16("\xFF\xFE");
+  assert(invalid_pair.size() == 2u && invalid_pair[0] == 0xDCFFu && invalid_pair[1] == 0xDCFEu);
+  assert(rex::string::ToUTF8(truncated) == "\xC3");
+  assert(rex::string::ToUTF8(latin1) == "Caf\xE9");
+  assert(rex::string::ToUTF8(invalid_pair) == "\xFF\xFE");
 
   // Valid UTF-16 including surrogate pair vs unpaired surrogates.
-  const std::string emoji = rex::string::to_utf8(u"Hero\xD83D\xDE00");
+  const std::string emoji = rex::string::ToUTF8(u"Hero\xD83D\xDE00");
   assert(emoji == "Hero\xF0\x9F\x98\x80");
   const char16_t unpaired_high[] = {'A', static_cast<char16_t>(0xD800u), 'B', 0};
-  assert(rex::string::to_utf8(unpaired_high) == "A\xEF\xBF\xBD" "B");
-  assert(rex::string::to_utf8(std::u16string(1, static_cast<char16_t>(0xDC00u))) == "\xEF\xBF\xBD");
+  assert(rex::string::ToUTF8(unpaired_high) == "A\xEF\xBF\xBD" "B");
+  assert(rex::string::ToUTF8(std::u16string(1, static_cast<char16_t>(0xDC00u))) == "\xEF\xBF\xBD");
 
   // String helpers on malformed UTF-8 must not throw and split slices must stay inside the input.
   const std::string dirty = "dir/Caf\xE9.sav";
   assert(rex::string::utf8_count(dirty) == 12u);
-  assert(rex::string::utf8_lower_ascii(dirty) == "dir/caf\xEF\xBF\xBD.sav");
+  assert(rex::string::utf8_lower_ascii(dirty) == "dir/caf\xE9.sav");
   (void)rex::string::utf8_hash_fnv1a(dirty);
   const auto parts = rex::string::utf8_split(dirty, "/", true);
   assert(parts.size() == 2u);
@@ -1791,7 +1801,7 @@ void TestUtf8ConversionInvalidBytesNoThrow() {
          parts[0].data() + parts[0].size() <= dirty.data() + dirty.size());
   assert(parts[1] == "Caf\xE9.sav");
   assert(rex::string::utf8_find_first_of(dirty, "Caf") == 4u);
-  assert(rex::string::utf8_find_name_from_path(dirty, U'/') == "Caf\xEF\xBF\xBD.sav");
+  assert(rex::string::utf8_find_name_from_path(dirty, U'/') == "Caf\xE9.sav");
 }
 
 void TestDoorPoseGuardNullAndInvalidHandles() {
@@ -1889,63 +1899,325 @@ void TestWorldLookGate() {
   assert(!idle.Holds(false, 40 * kSecond + 1));
 }
 
-/// Whether RexNet runs after a start with this config file (null: no file), taken the way
-/// ReXApp::SetupEnvironment takes it, with the SDK's own loader and its own `rexnet` setting.
-bool RexNetAfterStartWith(const char* text, bool want_unreadable, const char* file_name = "refii_config_file_test.toml") {
-  const std::filesystem::path file = std::filesystem::current_path() / file_name;
+}  // namespace
+
+// The lines the launcher writes, and what a player may have added by hand.
+void TestTheTitlesSaveFolder() {
+  using refii::players::TitleFolder;
+  assert(TitleFolder("4D5307F1=Fable 2;4D5308D6=Fable 3", 0x4D5307F1) == "Fable 2");
+  assert(TitleFolder("4D5307F1=Fable 2;4D5308D6=Fable 3", 0x4D5308D6) == "Fable 3");
+  assert(TitleFolder("4d5307f1=Fable 2;", 0x4D5307F1) == "Fable 2");
+  assert(TitleFolder("", 0x4D5307F1) == "4D5307F1");
+  assert(TitleFolder("4D5307F1=;x;4D5307F1Z=a", 0x4D5307F1) == "4D5307F1");
+}
+
+void TestOldSettingsAreRead() {
+  const auto values = refii::settings::ReadFlatSettings(std::string_view(
+      "# Override game data path.\r\n"
+      "game_data_root = \"C:\\\\Games\\\\Fable\"\r\n"
+      "resolution_scale = 2 # both axes\n"
+      "log_file='/a # b/log.txt'\n"
+      "vsync = false\n"
+      "empty = \"\"\n"
+      "open = \"no end\n"
+      "list = [1, 2]\n"
+      "[table]\n"
+      "vsync = true\n"));
+  assert(values.at("game_data_root") == "C:\\Games\\Fable");
+  assert(values.at("resolution_scale") == "2");
+  assert(values.at("log_file") == "/a # b/log.txt");
+  assert(values.at("vsync") == "false");
+  assert(values.at("empty").empty());
+  assert(!values.contains("open") && !values.contains("list"));
+  assert(refii::settings::ReadFlatSettings(std::filesystem::path("no-such-file.toml")).empty());
+}
+
+/// The same file through the registry, as the SDK reads it after the app's OnConfigure.
+void TestOldSettingsReachTheirNewNames() {
+  const std::filesystem::path file =
+      std::filesystem::current_path() / "refii_old_settings_test.toml";
+  {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << "headless = true\nresolution_scale = 2\ndraw_resolution_scale_x = 1\n"
+           "log_max_files = 3\nlog_max_file_size_mb = 2\n";
+  }
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  assert(refii::settings::CarryOverOldSettings(settings, file).has_value());
+  assert(settings.IsAlias("vsync") && settings.IsAlias("user_language"));
+  assert(settings.Load(file, rex::SettingLayer::kFile).has_value());
+
+  struct Kernel final : rex::SettingOwner {
+    Kernel() : rex::SettingOwner("kernel") {}
+    REX_SETTING(bool, headless, false, "test");
+  };
+  struct Gpu final : rex::SettingOwner {
+    Gpu() : rex::SettingOwner("gpu") {}
+    REX_SETTING(int32_t, resolution_scale_x, 1, "test");
+    REX_SETTING(int32_t, resolution_scale_y, 1, "test");
+  };
+  // Values for an owner that comes later wait in the registry.
+  {
+    Kernel kernel;
+    Gpu gpu;
+    assert(settings.Register(kernel).has_value() && settings.Register(gpu).has_value());
+    assert(kernel.headless.Get());
+    assert(gpu.resolution_scale_x.Get() == 2 && gpu.resolution_scale_y.Get() == 2);
+  }
+  std::filesystem::remove(file);
+}
+
+/// Without kernel.single_profile the saves lie in a folder named after the player's XUID, which RexNet
+/// changes: a player would find no saves after the first online start.
+void TestSavesNeverMoveWithTheXuid() {
+  using rex::SettingLayer;
+  struct Kernel final : rex::SettingOwner {
+    Kernel() : rex::SettingOwner("kernel") {}
+    REX_SETTING(bool, single_profile, false, "test");
+    REX_SETTING(std::string, content_title_folders, "", "test");
+    REX_SETTING(std::filesystem::path, dlc_root, "", "test");
+  };
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  // The game does not start when the setting is missing or merely has the right value.
+  assert(!refii::settings::AreSaveFoldersLocked(settings));
+  Kernel kernel;
+  assert(settings.Register(kernel).has_value());
+  assert(!refii::settings::AreSaveFoldersLocked(settings));
+  assert(settings.SetText(SettingLayer::kFile, "kernel.single_profile", "true").has_value());
+  assert(!refii::settings::AreSaveFoldersLocked(settings));
+  assert(settings.SetText(SettingLayer::kCommandLine, "kernel.single_profile", "false").has_value());
+
+  assert(refii::settings::LockSaveFolders(settings, {.title_folders = "4D5307F1=Fable2"}).has_value());
+  assert(kernel.single_profile.Get());
+  assert(refii::settings::AreSaveFoldersLocked(settings));
+  assert(kernel.content_title_folders.Get() == "4D5307F1=Fable2");
+  assert(kernel.dlc_root.Get().empty());
+  for (const SettingLayer layer : {SettingLayer::kFile, SettingLayer::kEnvironment,
+                                   SettingLayer::kCommandLine, SettingLayer::kRuntime}) {
+    (void)settings.SetText(layer, "kernel.single_profile", "false");
+    assert(kernel.single_profile.Get());
+  }
+  assert(refii::settings::AreSaveFoldersLocked(settings));
+}
+
+/// One switch: online open, offline closed, and net.open_ports in a config file decides nothing.
+void TestPortsFollowTheOnlineSwitch() {
+  using rex::SettingLayer;
+  struct Net final : rex::SettingOwner {
+    Net() : rex::SettingOwner("net") {}
+    REX_SETTING(bool, open_ports, false, "test");
+  };
+  struct RexNet final : rex::SettingOwner {
+    RexNet() : rex::SettingOwner("rexnet") {}
+    REX_SETTING(bool, enabled, true, "test");
+    REX_SETTING(std::string, display_name, "", "test");
+    REX_SETTING(uint32_t, listen_port, 0, "test");
+  };
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  // The old names in the player's file reach the new ones (TestOldSettingsReachTheirNewNames set them).
+  assert(settings.IsAlias("rexnet") && settings.IsAlias("rexnet_idle_wait_ms"));
+  {
+    Net net;
+    RexNet online;
+    assert(settings.Register(net).has_value() && settings.Register(online).has_value());
+    assert(settings.SetText(SettingLayer::kFile, "rexnet", "false").has_value());
+    assert(settings.SetText(SettingLayer::kFile, "rexnet_display_name", "Sparrow").has_value());
+    assert(settings.SetText(SettingLayer::kFile, "rexnet_listen_port", "4000").has_value());
+    assert(settings.SetText(SettingLayer::kFile, "net.open_ports", "true").has_value());
+    assert(!online.enabled.Get() && online.display_name.Get() == "Sparrow");
+    assert(online.listen_port.Get() == 4000u);
+    assert(refii::settings::LockPortsToRexNet(settings).has_value());
+    assert(!net.open_ports.Get());
+    (void)settings.SetText(SettingLayer::kRuntime, "net.open_ports", "true");
+    (void)settings.SetText(SettingLayer::kRuntime, "rexnet.enabled", "true");
+    assert(!net.open_ports.Get() && !online.enabled.Get());
+  }
+  {
+    Net net;
+    RexNet online;
+    assert(settings.Register(net).has_value() && settings.Register(online).has_value());
+    assert(settings.SetText(SettingLayer::kCommandLine, "rexnet.enabled", "true").has_value());
+    assert(refii::settings::LockPortsToRexNet(settings).has_value());
+    assert(net.open_ports.Get() && online.enabled.Get());
+  }
+  {
+    // An SDK without RexNet.
+    Net net;
+    assert(settings.Register(net).has_value());
+    assert(refii::settings::LockPortsToRexNet(settings).has_value());
+    assert(!net.open_ports.Get());
+  }
+}
+
+/// One file per case, taken the way the host takes it: looked at, carried over, loaded, locked.
+struct StartedWith {
+  bool online = false;
+  bool ports = false;
+  bool vsync = true;
+  refii::settings::ConfigFile file = refii::settings::ConfigFile::kMissing;
+  std::string text;
+};
+
+StartedWith StartWith(const char* text) {
+  using rex::SettingLayer;
+  struct Net final : rex::SettingOwner {
+    Net() : rex::SettingOwner("net") {}
+    REX_SETTING(bool, open_ports, false, "test");
+  };
+  struct RexNet final : rex::SettingOwner {
+    RexNet() : rex::SettingOwner("rexnet") {}
+    REX_SETTING(bool, enabled, true, "test");
+    REX_SETTING(std::string, display_name, "", "test");
+    REX_SETTING(std::string, bootstrap, "amino", "test");
+  };
+  struct Gpu final : rex::SettingOwner {
+    Gpu() : rex::SettingOwner("gpu") {}
+    REX_SETTING(bool, vsync, true, "test");
+  };
+  const std::filesystem::path file = std::filesystem::current_path() / "refii_config_file_test.toml";
   std::filesystem::remove(file);
   if (text != nullptr) {
     std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
   }
-  rex::cvar::ResetToDefault("rexnet");
-  if (std::filesystem::exists(file)) {
-    rex::cvar::LoadConfig(file);
+  StartedWith started;
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  Net net;
+  RexNet online;
+  Gpu gpu;
+  assert(settings.Register(net).has_value() && settings.Register(online).has_value());
+  assert(settings.Register(gpu).has_value());
+  std::string problem;
+  started.file = refii::settings::PrepareConfigFile(file, problem);
+  const bool unsure = started.file == refii::settings::ConfigFile::kBroken ||
+                      started.file == refii::settings::ConfigFile::kUnclearSwitch;
+  assert(problem.empty() == !unsure);
+  if (unsure) {
+    assert(refii::settings::KeepRexNetOff(settings).has_value());
   }
-  assert(refii::settings::KeepRexNetOffIfUnreadable(file) == want_unreadable);
-  // The player's file keeps its bytes, and none is made.
-  assert(std::filesystem::exists(file) == (text != nullptr));
+  assert(refii::settings::CarryOverOldSettings(settings, file).has_value());
   if (text != nullptr) {
-    std::ifstream in(file, std::ios::binary);
-    assert(std::string(std::istreambuf_iterator<char>(in), {}) == text);
+    assert(settings.Load(file, SettingLayer::kFile).has_value() ==
+           (started.file != refii::settings::ConfigFile::kBroken));
+  }
+  assert(refii::settings::LockPortsToRexNet(settings).has_value());
+  started.online = online.enabled.Get();
+  started.ports = net.open_ports.Get();
+  started.vsync = gpu.vsync.Get();
+  if (std::ifstream in(file, std::ios::binary); in.is_open()) {
+    started.text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   }
   std::filesystem::remove(file);
-  return rex::cvar::Query<bool>("rexnet");
+  assert(started.online == started.ports);
+  return started;
 }
 
-void TestUnreadableConfigKeepsRexNetOff() {
-  if (rex::cvar::GetFlagInfo("rexnet") == nullptr) {
-    return;  // A build without RexNet.
+/// Every case also sets vsync, to see that the rest of the file is still used.
+void TestTheOnlineSwitchInEveryFile() {
+  using refii::settings::ConfigFile;
+  const auto is = [](const char* text, bool online, ConfigFile file = ConfigFile::kReadable) {
+    const StartedWith started = StartWith(text);
+    assert(started.online == online);
+    assert(started.file == file);
+    assert(started.vsync == (file == ConfigFile::kBroken || file == ConfigFile::kMissing));
+    return started.text;
+  };
+  // One spelling: the file is not written again.
+  for (const auto& [text, online] : {
+           std::pair{"rexnet = false\nvsync = false\n", false},
+           std::pair{"rexnet = true\nvsync = false\n", true},
+           std::pair{"rexnet.enabled = false\nvsync = false\n", false},
+           std::pair{"rexnet.enabled = true\nvsync = false\n", true},
+           std::pair{"vsync = false\n[rexnet]\nenabled = false\n", false},
+           std::pair{"vsync = false\n[rexnet]\nenabled = true\n", true},
+           std::pair{"rexnet = { enabled = false }\nvsync = false\n", false},
+           std::pair{"vsync = false\n", true},
+       }) {
+    assert(is(text, online) == text);
   }
-  for (const char* file : {"refii_config_file_test.toml", "refiii_config_file_test.toml"}) {
-    // Broken: off, whatever it says and wherever the bad line is.
-    assert(!RexNetAfterStartWith("rexnet = false\nvsync = tru\n", true, file));
-    assert(!RexNetAfterStartWith("rexnet = true\nvsync = tru\n", true, file));
-    assert(!RexNetAfterStartWith("bad line\nrexnet = false\n", true, file));
-    assert(!RexNetAfterStartWith("rexnet = true\nrexnet = true\n", true, file));
-    assert(!RexNetAfterStartWith("rexnet = true\nname = \"no end\n", true, file));
-    // Good: what it says.
-    assert(!RexNetAfterStartWith("rexnet = false\n", false, file));
-    assert(RexNetAfterStartWith("rexnet = true\n", false, file));
-    // Nothing said, or no file: the default, which is on.
-    assert(RexNetAfterStartWith("", false, file));
-    assert(RexNetAfterStartWith("# nothing\n", false, file));
-    assert(RexNetAfterStartWith(nullptr, false, file));
+  // TOML, and no plain on or off: that is no "on".
+  for (const char* text : {"rexnet = \"maybe\"\nvsync = false\n", "rexnet = 2\nvsync = false\n",
+                           "vsync = false\n[rexnet]\nenabled = \"yes please\"\n", "rexnet = []\nvsync = false\n"}) {
+    assert(is(text, false, ConfigFile::kUnclearSwitch) == text);
   }
-  // A launch flag that says on does not outrank the fault.
-  const std::filesystem::path file = std::filesystem::current_path() / "refii_config_file_test.toml";
-  std::ofstream(file, std::ios::binary | std::ios::trunc) << "bad line\n";
-  rex::cvar::ResetToDefault("rexnet");
-  assert(rex::cvar::SetFlagFromCommandLine("rexnet", "true"));
-  assert(refii::settings::KeepRexNetOffIfUnreadable(file));
-  assert(!rex::cvar::Query<bool>("rexnet"));
-  std::filesystem::remove(file);
-  rex::cvar::ResetToDefault("rexnet");
+  // Both spellings: any "off" wins, whichever comes first, and the old one stays.
+  for (const char* old_value : {"false", "true"}) {
+    for (const char* new_value : {"false", "true"}) {
+      const bool online = std::string_view(old_value) == "true" && std::string_view(new_value) == "true";
+      const std::string old_line = std::string("rexnet = ") + old_value + "\n";
+      const std::string dotted = std::string("rexnet.enabled = ") + new_value + "\n";
+      const std::string table = std::string("[rexnet]\nenabled = ") + new_value + "\n";
+      const std::string wanted = std::string("rexnet = ") + (online ? "true\n" : "false\n");
+      assert(is((old_line + "vsync = false\n" + dotted).c_str(), online) == wanted + "vsync = false\n");
+      assert(is((dotted + "vsync = false\n" + old_line).c_str(), online) == "vsync = false\n" + wanted);
+      assert(is((old_line + "vsync = false\n" + table).c_str(), online) == wanted + "vsync = false\n");
+      assert(is((old_line + "vsync = false\n" + old_line).c_str(), std::string_view(old_value) == "true") ==
+             old_line + "vsync = false\n");
+      assert(is((dotted + "vsync = false\n" + table).c_str(), std::string_view(new_value) == "true") ==
+             std::string("rexnet = ") + new_value + "\nvsync = false\n");
+    }
+  }
+  // The other settings of RexNet come along, and every other line keeps its bytes.
+  assert(is("# mine\r\nrexnet = true # play\r\nvsync =  false\t# keep\r\n\r\n[rexnet]\r\n"
+            "enabled = false\r\nbootstrap = \"none\" # nobody\r\n[mods]\r\nrexnet = true\r\n",
+            false) ==
+         "# mine\r\nrexnet = false # play\r\nvsync =  false\t# keep\r\n\r\n"
+         "rexnet_bootstrap = \"none\" # nobody\r\n[mods]\r\nrexnet = true\r\n");
+  assert(is("rexnet = false\nrexnet_bootstrap = \"none\"\nrexnet.bootstrap = \"amino\"\nvsync = false", false) ==
+         "rexnet = false\nrexnet_bootstrap = \"none\"\nvsync = false");
+  // A file that cannot be read is left as it is, and RexNet is off whatever it says.
+  for (const char* text : {
+           "rexnet = true\nvsync = false\nbad line\n",
+           "rexnet = false\nvsync = false\nopen = \"no end\n",
+           "rexnet = tru\nvsync = false\n",
+           "vsync = false\nvsync = false\n",
+           "rexnet = true\nrexnet.enabled = true\nvsync = false\n[\n",
+           "rexnet = true\nvsync = false\n[rexnet.more]\nx = 1\n",
+           "rexnet = true\nvsync = false\nrexnet = { enabled = true }\n",
+           "\x01\x02\xff",
+       }) {
+    assert(is(text, false, ConfigFile::kBroken) == text);
+  }
+  // Nothing stated is the default.
+  assert(is(nullptr, true, ConfigFile::kMissing).empty());
+  {
+    const StartedWith empty = StartWith("");
+    assert(empty.online && empty.file == ConfigFile::kReadable && empty.text.empty());
+  }
+  // Something is there, and it is no file.
+  const std::filesystem::path folder = std::filesystem::current_path() / "refii_config_folder_test.toml";
+  std::filesystem::create_directory(folder);
+  std::string problem;
+  assert(refii::settings::PrepareConfigFile(folder, problem) == ConfigFile::kBroken && !problem.empty());
+  std::filesystem::remove(folder);
 }
 
-}  // namespace
+/// Without RexNet running the transport answers that there is nobody. The two port rules are what every
+/// player's game speaks.
+void TestCoopTransportWithNobody() {
+  assert(RefiiCoopChannelPort() == 0xEF11u);
+  assert(refii::coop::kRichKeyPlayerAchievements == 0xFF04u);
+  assert(refii::coop::NamesThePartner(1000) && refii::coop::NamesThePartner(1001));
+  assert(!refii::coop::NamesThePartner(1002));
+  assert(RefiiCoopChannelPeer() == 0u);
+  RefiiCoopChannelForget();
+  char text[8] = {'x'};
+  assert(RefiiCoopChannelTake(text, sizeof(text)) == 0u);
+  assert(RefiiSyncChannelConnect() == 0 && RefiiSyncChannelState() == 0);
+  const uint8_t byte = 1;
+  assert(RefiiSyncChannelSend(&byte, 1) == 0);
+  uint8_t out[4];
+  assert(RefiiSyncChannelReceive(out, sizeof(out)) == 0u);
+  RefiiSyncChannelClose();
+  assert(RefiiSyncChannelState() == 0);
+}
 
 int main() {
-  TestUnreadableConfigKeepsRexNetOff();
+  TestTheTitlesSaveFolder();
+  TestOldSettingsAreRead();
+  TestOldSettingsReachTheirNewNames();
+  TestSavesNeverMoveWithTheXuid();
+  TestPortsFollowTheOnlineSwitch();
+  TestTheOnlineSwitchInEveryFile();
+  TestCoopTransportWithNobody();
   TestRendererMode();
   TestStatedLightingWorld();
   TestAppearanceForgetAndRecyclePastCap();

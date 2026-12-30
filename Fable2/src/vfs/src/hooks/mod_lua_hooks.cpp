@@ -27,7 +27,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "vfs_hooks_private.h"
 #include "hooks/ppc_externs.h"
@@ -84,15 +85,15 @@ bool RunComposedChunk(PPCContext& ctx, uint8_t* base, uint32_t state, const char
     return false;
   }
 
-  std::memcpy(base + buffer, text.data(), size);
-  base[buffer + size] = 0;
+  std::memcpy(refii::GuestAt(base, buffer), text.data(), size);
+  refii::GuestByte(base, buffer + size) = 0;
 
   // The chunk name, as a CCharString on our own frame below the caller's stack pointer.
   const uint32_t frame = (ctx.r1.u32 - 0x100u) & ~0xFu;
   const uint32_t name = frame + 0x20u;
   const uint32_t nameHandle = frame + 0x80u;
   const std::string label = std::string("=") + key;
-  std::memcpy(base + name, label.c_str(), label.size() + 1u);
+  std::memcpy(refii::GuestAt(base, name), label.c_str(), label.size() + 1u);
   refii::vfs::StoreGuestU32(base, nameHandle, 0u);
 
   PPCContext work = ctx;

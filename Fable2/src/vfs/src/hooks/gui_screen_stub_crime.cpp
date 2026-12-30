@@ -9,7 +9,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -102,10 +103,10 @@ REX_EXTERN(rex_lhGuiCrimeScreen_OnEnter) {
   RunMenuLua(ctx, base, s.frame, s.data + 0x100u, "g_MenuFormatter:FadeOutTopItemEarly()", pres);
   const uint32_t screen = refii::guest::ScreenId(21u);
   MakeString(ctx, base, s.frame, name, s.data + 0x40u, "PayFine");
-  Call(ctx, base, s.frame, 0x823DF660u, {screen, name, base[h + 44u] == 0u ? 1u : 0u, 0u});
+  Call(ctx, base, s.frame, 0x823DF660u, {screen, name, refii::GuestByte(base, h + 44u) == 0u ? 1u : 0u, 0u});
   DropString(ctx, base, s.frame, name);
   MakeString(ctx, base, s.frame, name, s.data + 0x40u, "CommunityService");
-  Call(ctx, base, s.frame, 0x823DF660u, {screen, name, base[h + 45u] == 0u ? 1u : 0u, 0u});
+  Call(ctx, base, s.frame, 0x823DF660u, {screen, name, refii::GuestByte(base, h + 45u) == 0u ? 1u : 0u, 0u});
   DropString(ctx, base, s.frame, name);
 
   for (uint32_t i = 0; i < 16u; i += 4u) {
@@ -116,14 +117,14 @@ REX_EXTERN(rex_lhGuiCrimeScreen_OnEnter) {
     Call(ctx, base, s.frame, 0x82B49750u, {pages, item});
   }
   Call(ctx, base, s.frame, 0x82990610u, {h + 0x44u, pages, Address(0x8349AD00u), pres, 1u});
-  base[h + 0x6Du] = 0u;
-  base[h + 0x2Eu] = 1u;
+  refii::GuestByte(base, h + 0x6Du) = 0u;
+  refii::GuestByte(base, h + 0x2Eu) = 1u;
   StoreU32(base, h + 0xC4u, 9999999u);
   const uint32_t storage = LoadU32(base, pages + 4u);
   if (storage != 0u) {
     Call(ctx, base, s.frame, 0x8221BD38u, {storage});  // Render_FreeD3DObject
   }
-  Said("crime (21)", "OnEnter", h, base[h + 44u], base[h + 45u]);
+  Said("crime (21)", "OnEnter", h, refii::GuestByte(base, h + 44u), refii::GuestByte(base, h + 45u));
 }
 
 // Update TU1 0x826A8E28 / disc 0x825916A0. Kept: the guard's arrest line on the first tick — h+46 set
@@ -139,12 +140,12 @@ REX_EXTERN(rex_lhGuiCrimeScreen_Update) {
   REX_FUNC_PROLOGUE();
   const uint32_t h = ctx.r3.u32;
   const Scratch s = Claim(ctx);
-  if (base[h + 0x2Eu] != 0u) {
-    base[h + 0x2Eu] = 0u;
+  if (refii::GuestByte(base, h + 0x2Eu) != 0u) {
+    refii::GuestByte(base, h + 0x2Eu) = 0u;
     const uint32_t holder = LoadU32(base, h + 0x1Cu);
     const uint32_t guard = Plausible(holder) ? LoadU32(base, holder) : 0u;
     const uint32_t speech =
-        Plausible(guard) && (base[guard + 0x90u] & 0x40u) != 0u ? refii_mod_component(base, guard, 100u) : 0u;
+        Plausible(guard) && (refii::GuestByte(base, guard + 0x90u) & 0x40u) != 0u ? refii_mod_component(base, guard, 100u) : 0u;
     if (speech != 0u) {
       Call(ctx, base, s.frame, 0x825D7060u, {speech, Address(0x8349AD18u), 2u, 0u, 0u, 0u, 0u, 0xFFFFFFFFu});
       const uint32_t line = LoadU32(base, speech + 0x38u);
@@ -192,7 +193,7 @@ REX_EXTERN(rex_lhGuiCrimeScreen_OnMenuEvent) {
     return;
   }
   if (type == 50u || type == 51u || type == 52u) {
-    if ((type == 50u && base[h + 0x2Cu] == 0u) || (type == 52u && base[h + 0x2Du] == 0u)) {
+    if ((type == 50u && refii::GuestByte(base, h + 0x2Cu) == 0u) || (type == 52u && refii::GuestByte(base, h + 0x2Du) == 0u)) {
       return;
     }
     // THE ARRESTED PLAYER'S SAFETY. The guest turns safety on for the local player's hero, the one it
@@ -262,7 +263,7 @@ bool DispatchCrime(PPCContext& ctx, uint8_t* base, uint32_t player, const std::s
                 h == 0u ? "no crime handler, dropped" : "not pay, resist or service, dropped");
     return true;
   }
-  const bool allowed = type == 51u || base[h + (type == 50u ? 0x2Cu : 0x2Du)] != 0u;
+  const bool allowed = type == 51u || GuestByte(base, h + (type == 50u ? 0x2Cu : 0x2Du)) != 0u;
   const uint32_t event = s.data;
   MakeString(ctx, base, s.frame, event, s.data + 0x40u, "");
   StoreU32(base, event + 4u, type);

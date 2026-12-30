@@ -393,7 +393,7 @@ bool TryOpenLooseAssetResourceWrapper(
             : std::string{"suppressed"};
     RecordRefiiMainMenuBlockerEvent(
         "texture_selection",
-        fmt::format("open provider={} wrapper=0x{:08X} stream=0x{:08X} "
+        std::format("open provider={} wrapper=0x{:08X} stream=0x{:08X} "
                     "request=0x{:08X} buffer=0x{:08X} offset={} size={} words={}",
                     NormalizeLooseAssetKey(provider_relative_path),
                     wrapper_guest,

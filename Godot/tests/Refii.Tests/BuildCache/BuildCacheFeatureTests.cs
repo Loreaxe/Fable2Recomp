@@ -65,7 +65,7 @@ public sealed class BuildCacheFeatureTests
             string extraModFile = Path.Combine(repoRoot, "Fable2", "mods-src", "hotbar", "extra.lua");
             File.WriteAllText(extraModFile, "return true\n");
 
-            string coreSo = Path.Combine(stagingRoot, "bin", "librefii_core.so");
+            string coreSo = Path.Combine(stagingRoot, "bin", "librefii_runtime.so");
             string bridgeSo = Path.Combine(stagingRoot, "bin", "Fable2", "librefii_hostbridge.so");
             File.WriteAllText(coreSo, string.Concat(System.Linq.Enumerable.Repeat("CORE_V1_", 400)));
             File.WriteAllText(bridgeSo, string.Concat(System.Linq.Enumerable.Repeat("BRIDGE_V1_", 400)));

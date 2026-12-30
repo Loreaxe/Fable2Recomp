@@ -75,7 +75,7 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/estate_owner_rule.h"
 #include "core/guest_build.h"

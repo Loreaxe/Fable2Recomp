@@ -19,7 +19,8 @@
 #include <mutex>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/movie_state.h"
 #include "core/payload_bridge.h"
@@ -292,7 +293,7 @@ extern "C" void refii_bridge_movie_requested(uint8_t* base, uint32_t data_guest)
     g_stopped_closed = false;
   }
 
-  const uint8_t* data = base + data_guest;
+  const uint8_t* data = refii::GuestAt(base, data_guest);
 
   // What the pointer holds. A .bik starts 'BIK' + a revision byte; a loader that byte-swaps every
   // dword on the way in (a big-endian console reading a little-endian container) leaves it

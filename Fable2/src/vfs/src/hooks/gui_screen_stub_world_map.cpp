@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/entity_component.h"
 #include "core/guest_build.h"
@@ -116,7 +117,7 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_OnEnter) {
     Call(ctx, base, s.frame, 0x82B49750u, {pages, item});
   }
   for (uint32_t flag : {0x104u, 0x120u, 0x13Cu, 0x158u}) {
-    base[h + flag] = 0u;
+    refii::GuestByte(base, h + flag) = 0u;
   }
   Call(ctx, base, s.frame, 0x82990610u, {h + 0x2Cu, pages, Address(0x8349B0E0u), pres, 1u});
 
@@ -134,7 +135,7 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_OnEnter) {
   // Component 250 of the hero standing in the world, as the OnEnter's inline lookup takes it (`lbz r10,0x90` /
   // `rlwinm` 0x826C5C24, presence `extrwi r9,r10,1,5` on +0x40 0x826C5C50, the table / lower_bound 0x826C5C5C..
   // 0x826C5D34; disc 0x825A1BBC..), then `bl sub_827FD9D8` 0x826C5D68.
-  if (hero != 0u && (base[hero + 0x90u] & 0x40u) != 0u) {
+  if (hero != 0u && (refii::GuestByte(base, hero + 0x90u) & 0x40u) != 0u) {
     if (const uint32_t component = refii::fable2::EntityComponentAt(base, hero, 250u); component != 0u) {
       Call(ctx, base, s.frame, 0x827FD9D8u, {component});
     }
@@ -151,7 +152,7 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_OnEnter) {
   StoreU32(base, h + 0x190u, 0u);
   const uint32_t tutorials = Tutorials(base);
   const uint32_t state = Plausible(tutorials) ? LoadU32(base, tutorials + 4u) : 0u;
-  if (Plausible(state) && base[state + 0x39u] != 0u) {
+  if (Plausible(state) && refii::GuestByte(base, state + 0x39u) != 0u) {
     Call(ctx, base, s.frame, 0x821B5260u, {state, 147u});
   }
   Call(ctx, base, s.frame, 0x8246B5E8u, {pres, Address(0x8349B0E4u), 1u});
@@ -229,7 +230,7 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_Update) {
   if (type == 42u) {
     const uint32_t tutorials = Tutorials(base);
     const uint32_t state = Plausible(tutorials) ? LoadU32(base, tutorials + 4u) : 0u;
-    if (Plausible(state) && base[state + 0x39u] != 0u) {
+    if (Plausible(state) && refii::GuestByte(base, state + 0x39u) != 0u) {
       Call(ctx, base, s.frame, 0x821B5260u, {state, 148u});
     }
   }
@@ -273,11 +274,11 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_Update) {
     const uint32_t qm = LoadU32(base, Gui(base) + 28u);
     const uint32_t box = LoadU32(base, qm + 56u);
     const bool standing =
-        !Plausible(box) || base[box + 12u] != 0u || refii::mods::LoadF32(base, box + 4u) > 0.0f;
+        !Plausible(box) || refii::GuestByte(base, box + 12u) != 0u || refii::mods::LoadF32(base, box + 4u) > 0.0f;
     if (!standing) {
       StoreU32(base, h + 0x188u, 0u);
       AnswerBox(ctx, base, s.frame, qm, 4u);
-      if (base[box + 13u] != 0u) {
+      if (refii::GuestByte(base, box + 13u) != 0u) {
         REXLOG_INFO("Refii screen stub: world map (23) — the stop chooser was cancelled");
       } else {
         Call(ctx, base, s.frame, 0x826C8C98u, {h, box});

@@ -448,27 +448,6 @@ public sealed class AndroidPhoneCompilerTests
             .IsEqual(Path.Combine(user, "Fable3"));
     }
 
-    /// <summary>An older generator's process-wide interrupt lock becomes the template's thread-local depth, once.</summary>
-    [TestCase]
-    public void InterruptLockBecomesTheTemplatesThreadLocalDepth()
-    {
-        string old = AndroidPhoneCompiler.ProcessWideGuestLock.ReplaceLineEndings("\n");
-        string header = "// head\n" + old + "// tail\n";
-        string rewritten = AndroidPhoneCompiler.ThreadLocalLockDepth(header);
-        AssertThat(rewritten).IsEqual("// head\n" + AndroidPhoneCompiler.ThreadLocalGuestLock.ReplaceLineEndings("\n") + "// tail\n");
-        AssertThat(rewritten.Contains("AcquireDirect")).IsFalse();
-        AssertThat(AndroidPhoneCompiler.ThreadLocalLockDepth(rewritten)).IsEqual(rewritten);
-        AssertThat(AndroidPhoneCompiler.ThreadLocalLockDepth("synthetic header")).IsEqual("synthetic header");
-        AssertThat(AndroidPhoneCompiler.ThreadLocalLockDepth(old + old)).IsEqual(old + old);
-        AssertThat(TemplateSource().ReplaceLineEndings("\n")
-            .Contains(AndroidPhoneCompiler.ThreadLocalGuestLock.ReplaceLineEndings("\n"))).IsTrue();
-    }
-
-    /// <summary>The SDK shadow's generator template, located relative to this test.</summary>
-    private static string TemplateSource([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
-        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!,
-            "../../../rexglue-net/shadow/rexglue-sdk/resources/templates/codegen/pch_h.inja")));
-
     /// <summary>Bounded helpers preserve all calls, including duplicates, in exact registration order.</summary>
     [TestCase]
     public void RegistrationHelpersPreserveOrderedCallsAndBoundaries()
@@ -504,7 +483,7 @@ public sealed class AndroidPhoneCompilerTests
 
     /// <summary>Builds synthetic duplicate registration calls to test order without game-derived source.</summary>
     private static string Registration(int count) => "// synthetic generator output\n#include \"refii_init.h\"\n" +
-        "void refii_RegisterFunctions(rex::runtime::IModuleRegistrar* registrar) {\n" +
+        "void refii_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {\n" +
         string.Concat(Enumerable.Range(0, count).Select(index =>
             $"  registrar->SetFunction(0x{0x82170000L + index % 17 * 4:X8}, sub_{0x82170000L + index % 17 * 4:X8});\n")) + "}\n";
 
@@ -597,8 +576,8 @@ public sealed class AndroidPhoneCompilerTests
         public AndroidPhoneCompiler.Request Request { get; }
         /// <summary>Mutable synthetic manifest for rejection tests.</summary>
         public AndroidPhoneCompiler.BundleManifest Manifest { get; } = new()
-        { Schema = 1, Abi = "arm64-v8a", Api = 31, Ndk = "28.2.13676358", SdkPin = "bc812c08ab2efd4ed8d7f306bd1911c703771732",
-          Includes = new[] { "include" }, Hooks = new[] { "src/hooks/fixture.cpp" } };
+        { Schema = 1, Abi = "arm64-v8a", Api = 31, Ndk = "29.0.14206865", SdkPin = "bc812c08ab2efd4ed8d7f306bd1911c703771732",
+          Includes = new[] { "include" }, Definitions = new[] { "REX_PHYSICAL_OFFSET_IN_CODE=0" }, Hooks = new[] { "src/hooks/fixture.cpp" } };
 
         /// <summary>Constructs small public and private stand-ins, never game-derived bytes.</summary>
         public Fixture()
@@ -608,7 +587,7 @@ public sealed class AndroidPhoneCompilerTests
             foreach (string path in new[] { Request.BundleDirectory, Request.NativeDirectory, Request.GameDirectory,
                          Request.PrivateDirectory, Path.Combine(Request.BundleDirectory, "include") }) Directory.CreateDirectory(path);
             foreach (string path in new[] { "src/hooks/fixture.cpp", "src/payload/src/payload_export.cpp",
-                         "tools/android/payload_abi_guard.h", "src/payload/src/libcxx_chrono_shim.h",
+                         "tools/android/payload_abi_guard.h",
                          "versions/Fable2/refii_manifest.toml", "versions/Fable2TU1/refii_manifest.toml",
                          "versions/Fable2/refii_config.toml", "versions/Fable2TU1/refii_config.toml" })
             {
@@ -618,8 +597,8 @@ public sealed class AndroidPhoneCompilerTests
                     ? "file_path = \"old\"\nout_directory_path = \"old\"\n" : "synthetic");
                 Manifest.Files[path] = Hash(file);
             }
-            foreach (string name in new[] { "librefii_clang.so", "librefii_lld.so", "librefii_codegen.so", "librefii_core.so",
-                         "librefii_runtime.so", "librefii_hostbridge.so", "librexruntime.so", "librefii_lua.so", "librefii_vfs.so", "libc++_shared.so" })
+            foreach (string name in new[] { "librefii_clang.so", "librefii_lld.so", "librefii_codegen.so", "librexkernel.so",
+                         "librexxam.so", "librexppc.so", "librexbase.so", "librefii_runtime.so", "librefii_hostbridge.so", "librefii_lua.so", "librefii_vfs.so", "libc++_shared.so" })
             {
                 string file = Path.Combine(Request.NativeDirectory, name);
                 File.WriteAllText(file, "synthetic tool");

@@ -25,10 +25,9 @@
 #include <thread>
 #include <vector>
 
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/ui/windowed_app.h>
-#include <rex/ui/windowed_app_context_sdl.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/title_access.h"
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -46,10 +45,9 @@
 // Naming the guest side of a crash record: the payload's function table owns every host pc
 // inside the recompiled module, the kernel's memory owns every host address inside the arena,
 // and the faulting thread's PPC context carries the guest stack.
-#include <rex/exception_handler.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xmemory.h>
+#include <rex/kernel/guest_fault.h>
+#include <rex/kernel/thread_state.h>
+#include <rex/platform/exception_handler.h>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -62,9 +60,8 @@
 
 namespace {
 
-int RunHostMainLoop(rex::ui::SDLWindowedAppContext& appContext) {
-    return appContext.RunMainMessageLoop();
-}
+/// How long one wait for the UI thread's next task lasts when the guest drives itself.
+constexpr uint32_t kUiWaitMs = 16;
 
 #if !defined(_WIN32)
 std::atomic_bool g_posix_external_shutdown_requested{false};
@@ -121,33 +118,6 @@ void MarkPosixExternalShutdownInProgress() {
 }
 #endif
 
-std::vector<char*> BuildArgvPointers(std::vector<std::string>& ownedArguments) {
-    std::vector<char*> argvPointers;
-    argvPointers.reserve(ownedArguments.size());
-    for (std::string& argument : ownedArguments) {
-        argvPointers.push_back(argument.data());
-    }
-    return argvPointers;
-}
-
-void ApplyPositionalArguments(
-    rex::ui::WindowedApp& app,
-    const std::vector<std::string>& remainingArguments) {
-    const auto& optionNames = app.GetPositionalOptions();
-    std::map<std::string, std::string> parsedArguments;
-    const std::size_t count = std::min(remainingArguments.size(), optionNames.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        parsedArguments[optionNames[i]] = remainingArguments[i];
-    }
-    app.SetParsedArguments(std::move(parsedArguments));
-}
-
-std::function<void()> MakeShutdownCallback(rex::ui::WindowedApp& app) {
-    return [&app]() {
-        app.RequestExternalShutdown();
-    };
-}
-
 #if !defined(_WIN32)
 class PosixTerminationSignalBridge {
 public:
@@ -187,13 +157,11 @@ public:
         InstallHandlers();
     }
 
-    void Start(
-        rex::ui::WindowedAppContext& appContext,
-        std::function<void()> shutdownCallback) {
+    void Start(std::function<void()> shutdownCallback) {
         if (!installed_ || waiter_.joinable()) {
             return;
         }
-        appContext_.store(&appContext, std::memory_order_release);
+        active_.store(true, std::memory_order_release);
         shutdownCallback_ = std::move(shutdownCallback);
         waiter_ = std::thread([this]() {
             while (!stop_.load(std::memory_order_acquire)) {
@@ -210,7 +178,7 @@ public:
                 }
                 std::fputs("Received termination signal; requesting graceful shutdown\n", stderr);
                 MarkPosixExternalShutdownInProgress();
-                if (appContext_.load(std::memory_order_acquire)) {
+                if (active_.load(std::memory_order_acquire)) {
                     try {
                         shutdownCallback_();
                     } catch (const std::system_error& e) {
@@ -231,7 +199,7 @@ public:
 
     void Stop() {
         stop_.store(true, std::memory_order_release);
-        appContext_.store(nullptr, std::memory_order_release);
+        active_.store(false, std::memory_order_release);
         if (waiter_.joinable()) {
             WakeSignalThread();
             waiter_.join();
@@ -279,7 +247,7 @@ private:
         (void)ignored;
     }
 
-    std::atomic<rex::ui::WindowedAppContext*> appContext_{nullptr};
+    std::atomic<bool> active_{false};
     struct sigaction previousSigintAction_ {};
     struct sigaction previousSigtermAction_ {};
     std::atomic<bool> stop_{false};
@@ -319,7 +287,7 @@ bool DescribeGuestFunction(uintptr_t pc, char* out, size_t capacity) {
     uintptr_t bestHost = 0;
     size_t bestGuest = 0;
     uintptr_t nextHost = UINTPTR_MAX;
-    for (size_t i = 0; mappings[i].guest != 0; ++i) {
+    for (size_t i = 0; mappings[i].address != 0; ++i) {
         const uintptr_t host = reinterpret_cast<uintptr_t>(mappings[i].host);
         if (host == 0) {
             continue;
@@ -327,7 +295,7 @@ bool DescribeGuestFunction(uintptr_t pc, char* out, size_t capacity) {
         if (host <= pc) {
             if (host > bestHost) {
                 bestHost = host;
-                bestGuest = mappings[i].guest;
+                bestGuest = mappings[i].address;
             }
         } else if (host < nextHost) {
             nextHost = host;
@@ -358,10 +326,9 @@ bool DescribeGuestFunction(uintptr_t pc, char* out, size_t capacity) {
 /// virtual view first, the physical views above it (`Memory::MapViews`). A faulting access
 /// address reported this way is the pointer the guest actually dereferenced.
 bool GuestAddressOf(uintptr_t host, uint32_t* out, bool* physical) {
-    rex::system::KernelState* kernel = rex::system::kernel_state();
-    rex::memory::Memory* memory = kernel != nullptr ? kernel->memory() : nullptr;
+    rex::kernel::GuestAddressSpace* memory = refii::GuestSpace();
     const uintptr_t base =
-        memory != nullptr ? reinterpret_cast<uintptr_t>(memory->virtual_membase()) : 0;
+        memory != nullptr ? reinterpret_cast<uintptr_t>(memory->GetVirtualMembase()) : 0;
     if (base == 0 || host < base) {
         return false;
     }
@@ -381,7 +348,7 @@ bool GuestAddressOf(uintptr_t host, uint32_t* out, bool* physical) {
 bool TryReadGuestWord(const uint8_t* base, uint32_t address, uint32_t* out) {
     __try {
         uint32_t raw = 0;
-        std::memcpy(&raw, base + address, sizeof(raw));
+        std::memcpy(&raw, refii::GuestAt(base, address), sizeof(raw));
         *out = _byteswap_ulong(raw);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -394,20 +361,19 @@ bool TryReadGuestWord(const uint8_t* base, uint32_t address, uint32_t* out) {
 /// back-chain - 8 — the same walk the Linux recorder does. Each frame is a guest return
 /// address, which IDA takes as is.
 void WriteGuestThread(FILE* crashLog) {
-    rex::runtime::ThreadState* state = rex::runtime::ThreadState::Get();
-    rex::system::KernelState* kernel = rex::system::kernel_state();
-    rex::memory::Memory* memory = kernel != nullptr ? kernel->memory() : nullptr;
-    if (state == nullptr || state->context() == nullptr || memory == nullptr) {
+    rex::kernel::ThreadState* state = rex::kernel::ThreadState::Get();
+    rex::kernel::GuestAddressSpace* memory = refii::GuestSpace();
+    if (state == nullptr || state->GetContext() == nullptr || memory == nullptr) {
         return;
     }
-    const uint8_t* base = memory->virtual_membase();
+    const uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) {
         return;
     }
 
-    PPCContext* context = state->context();
+    PPCContext* context = state->GetContext();
     std::fprintf(crashLog, "guest_thread\ttid=%u r1=%08X lr=%08X\n",
-                 static_cast<unsigned>(state->thread_id()), context->r1.u32,
+                 static_cast<unsigned>(state->GetThreadID()), context->r1.u32,
                  static_cast<uint32_t>(context->lr));
     std::fprintf(crashLog, "guest_stack\n");
     uint32_t frames[32];
@@ -528,7 +494,7 @@ void WriteWindowsCrashRecord(const char* source,
     //
     // This used to report `GetModuleHandleA(nullptr)` — the EXE — and subtract that from the
     // instruction pointer. Embedded, the exe is Godot, while every interesting fault is inside
-    // refii_hostbridge.dll or rexruntime.dll, so the "rva" was a difference between two
+    // refii_hostbridge.dll or rexkernel.dll, so the "rva" was a difference between two
     // unrelated modules: a large number that resolves to nothing and cannot be looked up in any
     // map. Name the owning module and give an RVA relative to IT, which is what
     // refii_hostbridge.map is keyed by (the /MAP: link option of a title's host bridge).
@@ -720,9 +686,8 @@ LONG WINAPI RefiiWindowsUnhandledExceptionFilter(
 /// thread 0x19E4" (2026-10-24) and nothing named the reader. This writes the record from the
 /// one place that sees every such fault.
 void RecordUnhandledGuestFault(uint32_t /*guestAddress*/, bool /*isWrite*/,
-                               rex::arch::Exception* exception) {
-    auto* exceptionPointers =
-        static_cast<EXCEPTION_POINTERS*>(exception != nullptr ? exception->native_info() : nullptr);
+                               const rex::platform::Exception& exception) {
+    auto* exceptionPointers = static_cast<EXCEPTION_POINTERS*>(exception.GetNativeInfo());
     if (exceptionPointers == nullptr) {
         return;
     }
@@ -738,26 +703,24 @@ void InstallWindowsCrashRecorder() {
         // handler runs before those handlers, so walking and logging every fault here
         // turns normal reads into synchronous crash reports. Record only unhandled faults:
         // the runtime names them in its own vectored handler, and the filter takes the rest.
-        rex::runtime::SetUnhandledGuestFaultObserver(RecordUnhandledGuestFault);
+        rex::kernel::SetUnhandledGuestFaultObserver(RecordUnhandledGuestFault);
         g_windows_previous_filter = SetUnhandledExceptionFilter(RefiiWindowsUnhandledExceptionFilter);
     });
 }
 
 class WindowsConsoleControlBridge {
 public:
-    WindowsConsoleControlBridge(
-        rex::ui::WindowedAppContext& appContext,
-        std::function<void()> shutdownCallback)
-        : appContext_(&appContext), shutdownCallback_(std::move(shutdownCallback)) {
+    explicit WindowsConsoleControlBridge(std::function<void()> shutdownCallback)
+        : shutdownCallback_(std::move(shutdownCallback)) {
         {
             std::lock_guard<std::mutex> lock(activeContextMutex_);
-            activeContext_ = appContext_;
+            activeContext_ = this;
             activeShutdownCallback_ = &shutdownCallback_;
         }
         installed_ = SetConsoleCtrlHandler(&ConsoleControlHandler, TRUE) != FALSE;
         if (!installed_) {
             std::lock_guard<std::mutex> lock(activeContextMutex_);
-            if (activeContext_ == appContext_) {
+            if (activeContext_ == this) {
                 activeContext_ = nullptr;
                 activeShutdownCallback_ = nullptr;
             }
@@ -769,7 +732,7 @@ public:
             SetConsoleCtrlHandler(&ConsoleControlHandler, FALSE);
         }
         std::lock_guard<std::mutex> lock(activeContextMutex_);
-        if (activeContext_ == appContext_) {
+        if (activeContext_ == this) {
             activeContext_ = nullptr;
             activeShutdownCallback_ = nullptr;
         }
@@ -803,78 +766,57 @@ private:
         return TRUE;
     }
 
-    rex::ui::WindowedAppContext* appContext_ = nullptr;
     std::function<void()> shutdownCallback_;
     bool installed_ = false;
 
     static std::mutex activeContextMutex_;
-    static rex::ui::WindowedAppContext* activeContext_;
+    static const WindowsConsoleControlBridge* activeContext_;
     static std::function<void()>* activeShutdownCallback_;
 };
 
 std::mutex WindowsConsoleControlBridge::activeContextMutex_;
-rex::ui::WindowedAppContext* WindowsConsoleControlBridge::activeContext_ = nullptr;
+const WindowsConsoleControlBridge* WindowsConsoleControlBridge::activeContext_ = nullptr;
 std::function<void()>* WindowsConsoleControlBridge::activeShutdownCallback_ = nullptr;
 
-int RunEmbeddedOnWindows(std::vector<std::string> ownedArguments) {
+int RunEmbeddedOnWindows(const std::vector<std::string>& arguments) {
     InstallWindowsCrashRecorder();
 
-    std::vector<char*> argvPointers = BuildArgvPointers(ownedArguments);
-    auto remaining = rex::cvar::Init(static_cast<int>(argvPointers.size()), argvPointers.data());
-    rex::cvar::ApplyEnvironment();
+    std::unique_ptr<RefiiHostedApp> app = CreateRefiiApp();
+    WindowsConsoleControlBridge consoleControlBridge([] { rex::app::RequestShutdown(0); });
 
-    rex::ui::SDLWindowedAppContext appContext;
-    if (!appContext.Initialize()) {
+    std::string error;
+    if (!app->Start(arguments, error)) {
+        std::fprintf(stderr, "Refii: the title did not start: %s\n", error.c_str());
+        app->Close();
         return EXIT_FAILURE;
     }
-    std::unique_ptr<rex::ui::WindowedApp> app = CreateRefiiApp(appContext);
-    ApplyPositionalArguments(*app, remaining);
-    WindowsConsoleControlBridge consoleControlBridge(appContext, MakeShutdownCallback(*app));
-
-    const HRESULT coInitializeResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (FAILED(coInitializeResult)) {
-        return EXIT_FAILURE;
+    while (app->Pump(kUiWaitMs)) {
     }
-
-    const int result = app->OnInitialize() ? RunHostMainLoop(appContext) : EXIT_FAILURE;
-
-    app->InvokeOnDestroy();
-    rex::ShutdownLogging();
-    CoUninitialize();
-    return result;
+    return app->Close();
 }
 #else
-int RunEmbeddedOnPosix(std::vector<std::string> ownedArguments) {
+int RunEmbeddedOnPosix(const std::vector<std::string>& arguments) {
     InstallPosixExternalShutdownTerminateHandler();
-
-    std::vector<char*> argvPointers = BuildArgvPointers(ownedArguments);
     PosixTerminationSignalBridge signalBridge;
 
-    auto remaining = rex::cvar::Init(
-        static_cast<int>(argvPointers.size()),
-        argvPointers.data());
-    rex::cvar::ApplyEnvironment();
-
-    rex::ui::SDLWindowedAppContext appContext;
-    if (!appContext.Initialize()) {
-        std::fputs("Failed to initialize SDL3 video\n", stderr);
-        return EXIT_FAILURE;
-    }
-    std::unique_ptr<rex::ui::WindowedApp> app = CreateRefiiApp(appContext);
-    ApplyPositionalArguments(*app, remaining);
-    signalBridge.Start(appContext, MakeShutdownCallback(*app));
+    std::unique_ptr<RefiiHostedApp> app = CreateRefiiApp();
+    signalBridge.Start([] { rex::app::RequestShutdown(0); });
 
     int result = EXIT_FAILURE;
-    if (app->OnInitialize()) {
+    std::string error;
+    if (app->Start(arguments, error)) {
+        // The runtime installed its own on the way up.
         signalBridge.RefreshHandlers();
-        RunHostMainLoop(appContext);
+        while (app->Pump(kUiWaitMs)) {
+        }
         MarkPosixExternalShutdownInProgress();
         result = EXIT_SUCCESS;
+    } else {
+        std::fprintf(stderr, "Refii: the title did not start: %s\n", error.c_str());
     }
 
     signalBridge.Stop();
-    app->InvokeOnDestroy();
-    rex::ShutdownLogging();
+    app->Close();
     return result;
 }
 #endif
@@ -1065,25 +1007,27 @@ void RefiiVisitEngineErrors(void (*visit)(void* context, const char* line), void
     }
 }
 
-std::unique_ptr<rex::ui::WindowedApp> CreateRefiiApp(rex::ui::WindowedAppContext& app_context) {
+std::unique_ptr<RefiiHostedApp> CreateRefiiApp() {
 #if defined(_WIN32)
     InstallWindowsCrashRecorder();
 #endif
-    return RefiiApp::Create(app_context);
+    std::string name = RefiiGetConfigPath().stem().string();
+    if (name.empty()) {
+        name = "refii";
+    }
+    return std::make_unique<RefiiApp>(name);
 }
 
 int RunRefiiEmbedded(
     const std::filesystem::path& game_directory,
     const std::vector<std::string>& launch_arguments) {
-    std::vector<std::string> ownedArguments;
-    ownedArguments.reserve(launch_arguments.size() + 2);
-    ownedArguments.emplace_back("refii");
-    ownedArguments.insert(ownedArguments.end(), launch_arguments.begin(), launch_arguments.end());
-    ownedArguments.push_back(game_directory.string());
+    // The game directory last, as the one argument without a name.
+    std::vector<std::string> arguments = launch_arguments;
+    arguments.push_back(game_directory.string());
 
 #if defined(_WIN32)
-    return RunEmbeddedOnWindows(std::move(ownedArguments));
+    return RunEmbeddedOnWindows(arguments);
 #else
-    return RunEmbeddedOnPosix(std::move(ownedArguments));
+    return RunEmbeddedOnPosix(arguments);
 #endif
 }

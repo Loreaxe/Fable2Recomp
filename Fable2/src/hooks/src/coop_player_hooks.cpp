@@ -33,12 +33,14 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/entity_component.h"
 #include "core/guest_state.h"
+#include "core/hooked_frame.h"
 #include "core/refii_coop_role.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/guest_build.h"
@@ -296,10 +298,10 @@ REX_EXTERN(rex_lhNetManager_GetHenchmanCreatureName) {
 
   const char* at = creature;
   for (uint32_t i = 0; *at != '\0'; ++i, ++at) {
-    base[text + i] = static_cast<uint8_t>(*at);
+    refii::GuestByte(base, text + i) = static_cast<uint8_t>(*at);
   }
 
-  base[text + std::strlen(creature)] = 0;
+  refii::GuestByte(base, text + std::strlen(creature)) = 0;
 
   PPCContext work = ctx;
   work.r1.u32 = frame;
@@ -334,10 +336,10 @@ REX_EXTERN(rex_lhCoopScreen_GetMannequinDefName) {
   const uint32_t text = frame + 0x60u;  // above the callee's argument-save area
   const char* at = creature;
   for (uint32_t i = 0; *at != '\0'; ++i, ++at) {
-    base[text + i] = static_cast<uint8_t>(*at);
+    refii::GuestByte(base, text + i) = static_cast<uint8_t>(*at);
   }
 
-  base[text + std::strlen(creature)] = 0;
+  refii::GuestByte(base, text + std::strlen(creature)) = 0;
 
   PPCContext work = ctx;
   work.r1.u32 = frame;
@@ -445,10 +447,10 @@ void AnswerWeaponName(PPCContext& ctx, uint8_t* base, const char* name) {
   const uint32_t text = frame + 0x60u;  // above the callee's argument-save area; 0x81 bytes fit
   const std::size_t length = std::strlen(name);
   for (std::size_t i = 0; i < length && i < 0x80u; ++i) {
-    base[text + i] = static_cast<uint8_t>(name[i]);
+    refii::GuestByte(base, text + i) = static_cast<uint8_t>(name[i]);
   }
 
-  base[text + (length < 0x80u ? length : 0x80u)] = 0;
+  refii::GuestByte(base, text + (length < 0x80u ? length : 0x80u)) = 0;
 
   PPCContext work = ctx;
   work.r1.u32 = frame;
@@ -974,9 +976,9 @@ REX_EXTERN(rex_CECHeldItems_OnNetMessage) {
   const uint32_t owner = LoadGuestU32(base, carrying + 4u);
   const uint32_t network = Plausible(owner) && type != 1u ? ComponentOf(base, owner, 91u) : 0u;
   const uint8_t controlled = network != 0u ? LoadGuestU8(base, network + 104u) : 0u;
-  if (network != 0u) base[network + 104u] = 0u;
+  if (network != 0u) refii::GuestByte(base, network + 104u) = 0u;
   __imp__rex_CECHeldItems_OnNetMessage(ctx, base);
-  if (network != 0u) base[network + 104u] = controlled;
+  if (network != 0u) refii::GuestByte(base, network + 104u) = controlled;
 
   std::array<uint32_t, 16> after{};
   const std::size_t has = HeldItems(base, carrying, after);
@@ -1093,14 +1095,14 @@ REX_EXTERN(rex_CECNetwork_SendTransform) {
 // does every tick. Here: the key and the temp's c/d into the node, its own ptr/size kept for
 // `sub_8255B7D0` to free once; then the temp's own destruction at 0x823359F8.
 
-bool RefiiNetQueueReplaceOnce(PPCRegister& r1, PPCRegister& r31) {
+bool RefiiNetQueueReplaceOnce(PPCContext& ctx, PPCRegister& r31) {
   using refii::vfs::LoadGuestU32;
   using refii::vfs::StoreGuestU32;
   uint8_t* base = RefiiGuestBase();
   if (base == nullptr) return false;
   const uint32_t node = r31.u32;
-  const uint32_t key = r1.u32 + 0x80u;
-  const uint32_t temp = r1.u32 + 0x8Cu;
+  const uint32_t key = refii::HookedFrame(ctx) + 0x80u;
+  const uint32_t temp = key + 0xCu;
   for (uint32_t i = 0; i < 3u; ++i) StoreGuestU32(base, node + 8u + 4u * i, LoadGuestU32(base, key + 4u * i));
   StoreGuestU32(base, node + 0x1Cu, LoadGuestU32(base, temp + 8u));
   StoreGuestU32(base, node + 0x20u, LoadGuestU32(base, temp + 12u));

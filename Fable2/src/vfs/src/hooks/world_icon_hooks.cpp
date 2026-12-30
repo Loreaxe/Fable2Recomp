@@ -64,7 +64,8 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/payload_bridge_fable2.h"
@@ -136,7 +137,7 @@ std::string CharString(const uint8_t* base, uint32_t string) {
   if (!Plausible(chars) || length > 512u) {
     return std::string();
   }
-  return std::string(reinterpret_cast<const char*>(base + chars), length);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), length);
 }
 
 /// A wide LHString (`rep = *string`, `*rep` the UTF-16BE units, `rep+4` the length, at most 256)

@@ -18,7 +18,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/guest_build.h"
@@ -49,7 +50,7 @@ extern "C" uint32_t RefiiGdbRecordId(PPCContext* ctx, uint8_t* base, const char*
   PPCContext work = *ctx;
   work.r1.u32 = (ctx->r1.u32 - 0x200u) & ~0xFu;
   const uint32_t text = work.r1.u32 + 0x60u;
-  std::memcpy(base + text, name, length + 1u);
+  std::memcpy(refii::GuestAt(base, text), name, length + 1u);
   work.r3.u32 = gdb;
   work.r4.u32 = text;
   work.r5.u64 = 0u;

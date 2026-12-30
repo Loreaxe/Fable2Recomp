@@ -2,7 +2,7 @@
 #
 # Script mode: cmake -DBIN=<dir> -DSTEM=<library stem> -DKEEP=<file name> -P <this file>
 #
-# The SDK's libraries carry a configuration postfix (rexruntime, rexruntimed, rexruntimerd),
+# Some libraries carry a configuration postfix (TracyClient, and up to 0.10 the SDK's rexruntime),
 # and the staging into Godot/build/<arch>/bin only ever adds, so a tree built Debug and then
 # RelWithDebInfo held both runtimes. The host loaded the one it was linked against while the
 # launcher took the newest by mtime for the payload link and logged "more than one rexruntime".

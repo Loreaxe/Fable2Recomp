@@ -95,9 +95,10 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_payload_bridge.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "mod_lua.h"
 #include "box_answers.h"
@@ -116,9 +117,6 @@ REX_EXTERN(__imp__rex_Cultures_Build);
 REX_EXTERN(__imp__rex_Cultures_Refresh);
 REX_EXTERN(__imp__rex_Culture_Select);
 REX_EXTERN(__imp__rex_Cultures_ApplyStored);
-
-REXCVAR_DEFINE_BOOL(language_over_profile, false, "Language",
-                    "Start in the console's language even when the profile stores another. Stated by the host.");
 
 namespace {
 
@@ -231,8 +229,8 @@ void StateCultures(const uint8_t* base, const char* writer) {
   std::string names;
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t row = table + (i * kCultureStride);
-    for (uint32_t c = 0; c < kCultureCode && base[row + c] != 0u; ++c) {
-      codes.push_back(static_cast<char>(base[row + c]));
+    for (uint32_t c = 0; c < kCultureCode && refii::GuestByte(base, row + c) != 0u; ++c) {
+      codes.push_back(static_cast<char>(refii::GuestByte(base, row + c)));
     }
     codes.push_back('\0');
     names += ReadWide(base, LoadGuestU32(base, row + kCultureName));
@@ -348,7 +346,7 @@ REX_EXTERN(rex_Culture_Select) {
 
 // (): the switch to the language stored with the profile.
 REX_EXTERN(rex_Cultures_ApplyStored) {
-  if (REXCVAR_GET(language_over_profile)) {
+  if (refii_bridge_setting_language_over_profile() != 0) {
     REXLOG_INFO("[fable3-culture] the language stored with the profile is passed over: the player's setting names one");
     ctx.r3.u64 = 0u;
     return;

@@ -18,7 +18,7 @@ std::string FormatRefiiPostVideoHandoffTraceForLog() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(now - timestamp)
         .count();
   };
-  return fmt::format("boot_ms={} "
+  return std::format("boot_ms={} "
                      "middleware=[{}] microsoft=[{}] lionhead=[{}] "
                      "last_bik={} object=0x{:08X} stream=0x{:08X} age_ms={} "
                      "last_ui={} lr=0x{:08X} result=0x{:08X} "
@@ -126,7 +126,7 @@ bool RefiiPostVideoVfsHandoffTraceActive() {
 
 std::string FormatPostVideoBoundaryArgs(uint8_t* base,
                                         const PPCContext& ctx) {
-  return fmt::format("r3=0x{:08X} r4=0x{:08X} r5=0x{:08X} r6=0x{:08X} "
+  return std::format("r3=0x{:08X} r4=0x{:08X} r5=0x{:08X} r6=0x{:08X} "
                      "r7=0x{:08X} r8=0x{:08X} stack=0x{:08X} "
                      "r3_words={} r3_vtable={} r4_words={} "
                      "r5_words={} "
@@ -174,7 +174,7 @@ std::string FormatStartupVideoUpdateTimingState(uint8_t* base,
       vector_end >= vector_begin ? (vector_end - vector_begin) / 8 : 0;
   const uint32_t complete_flag = LoadGuestU8(base, update_guest + 96);
 
-  return fmt::format(
+  return std::format(
       "update=0x{:08X} frame_counter={} last_frame={} "
       "last_time={} last_time_word=0x{:016X} video_index={} "
       "video_vector=0x{:08X}-0x{:08X} count={} complete_flag={} "
@@ -203,7 +203,7 @@ std::string FormatPostVideoFrameWaitState(uint8_t* base,
       handoff_guest != 0 ? handoff_guest + 460 : 0;
   const uint32_t event_object =
       handoff_guest != 0 ? LoadGuestU32(base, handoff_guest + 456) : 0;
-  return fmt::format("owner=0x{:08X} handoff=0x{:08X} lock_target=0x{:08X} "
+  return std::format("owner=0x{:08X} handoff=0x{:08X} lock_target=0x{:08X} "
                      "wait_target=0x{:08X} event_object=0x{:08X} "
                      "handoff_words={} wait_words={}",
                      owner_guest,
@@ -218,14 +218,14 @@ std::string FormatPostVideoFrameWaitState(uint8_t* base,
 std::string FormatNativeVfsAsyncRequestState(uint8_t* base,
                                              uint32_t request_guest) {
   if (!LooksLikeGuestPointer(request_guest)) {
-    return fmt::format("request=0x{:08X}", request_guest);
+    return std::format("request=0x{:08X}", request_guest);
   }
   const uint32_t vtable = LoadGuestU32(base, request_guest);
   std::string kind = "generic";
   std::string inner_state;
   if (vtable == kNativeStartupReadyRequestVTable) {
     kind = "startup_ready";
-    inner_state = fmt::format(
+    inner_state = std::format(
         " inline_owner=0x{:08X} video_source=0x{:08X} callback=0x{:08X} "
         "scheduler=0x{:08X} update=[{}] request_56={}",
         LoadGuestU32(base, request_guest + 16),
@@ -237,7 +237,7 @@ std::string FormatNativeVfsAsyncRequestState(uint8_t* base,
   } else if (vtable == kNativeFrontendRenderRequestVTable) {
     kind = "frontend_render";
     inner_state =
-        fmt::format(" inline_owner=0x{:08X} render_source=0x{:08X} "
+        std::format(" inline_owner=0x{:08X} render_source=0x{:08X} "
                     "render_group=0x{:08X} scheduler=0x{:08X} "
                     "handoff=0x{:08X} request_124={} render_flag196=0x{:02X}",
                     LoadGuestU32(base, request_guest + 24),
@@ -248,7 +248,7 @@ std::string FormatNativeVfsAsyncRequestState(uint8_t* base,
                     FormatGuestWordsAtOffsetIfPointer(base, request_guest, 124, 8),
                     LoadGuestU8(base, request_guest + 196));
   }
-  return fmt::format("request=0x{:08X} kind={} words={} vtable=0x{:08X} "
+  return std::format("request=0x{:08X} kind={} words={} vtable=0x{:08X} "
                      "slots={} payload20={} payload40={}{}",
                      request_guest,
                      kind,

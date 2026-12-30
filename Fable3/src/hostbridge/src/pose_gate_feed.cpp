@@ -47,8 +47,8 @@ extern "C" {
 /// disc sub_82205E00 for `entity`: 1 when the guest poses its rig this tick, 0 when it holds the pose,
 /// 2 when there is no world or no entity to ask about.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityPoseGate(uint32_t entity) {
-    rex::memory::Memory* memory = refii::hostcore::SafeKernelMemory();
-    const uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = refii::hostcore::SafeKernelMemory();
+    const uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     return refii::fable3::pose_gate::EvalPoseGate(base, entity);
 }
 

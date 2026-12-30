@@ -19,6 +19,7 @@
 // slot (refii_bridge_hero_slot_lend, core/coop_opinion.cpp). The lend never passes through Add, so
 // hero one here stays the real hero one for every reader, on every thread, for the whole lend.
 
+#include "core/guest_address.h"
 #include "core/players_state.h"
 
 #include <atomic>
@@ -35,7 +36,7 @@ bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
 uint32_t Word(const uint8_t* base, uint32_t at) {
   uint32_t be = 0u;
-  std::memcpy(&be, base + at, sizeof(be));
+  std::memcpy(&be, refii::GuestAt(base, at), sizeof(be));
   return __builtin_bswap32(be);
 }
 
@@ -94,8 +95,8 @@ extern "C" uint32_t refii_bridge_local_hero(const uint8_t* base, uint32_t* key) 
     return 0u;
   }
   const bool menus_for_two = refii_bridge_menu_owner_two() != 0 && Word(base, game + 0x11Cu) == 2u;
-  const bool host = base[net + 0x34u] != 0u && base[net + 0x35u] != 0u;
-  const bool in_session = base[net + 0x34u] != 0u && base[net + 0x36u] != 0u;
+  const bool host = refii::GuestByte(base, net + 0x34u) != 0u && refii::GuestByte(base, net + 0x35u) != 0u;
+  const bool in_session = refii::GuestByte(base, net + 0x34u) != 0u && refii::GuestByte(base, net + 0x36u) != 0u;
   const uint32_t wanted = menus_for_two || !host ? 2u : 1u;
   if (key != nullptr) {
     *key = wanted;

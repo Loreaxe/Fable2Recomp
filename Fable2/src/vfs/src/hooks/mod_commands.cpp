@@ -212,6 +212,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/guest_address.h"
 #include "core/guest_build.h"
 #include "core/mod_values.h"
 #include "core/refii_mod.h"
@@ -987,7 +988,7 @@ uint32_t Instance(uint8_t* base, uint32_t holder) {
 
 /// The count word of a guest smart pointer's block, raised the way the game raises it (lwarx/stwcx.).
 void Retain(uint8_t* base, uint32_t block) {
-  auto* word = reinterpret_cast<std::atomic<uint32_t>*>(base + block);
+  auto* word = reinterpret_cast<std::atomic<uint32_t>*>(refii::GuestAt(base, block));
   uint32_t seen = word->load(std::memory_order_relaxed);
   while (!word->compare_exchange_weak(seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u),
                                       std::memory_order_acq_rel)) {

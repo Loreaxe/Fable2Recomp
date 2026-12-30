@@ -3,7 +3,8 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -69,10 +70,10 @@ REX_EXTERN(rex_lhGuiPreviewScreen_OnExit) {
 REX_EXTERN(rex_lhGuiQueryScreen_Close) {
   REX_FUNC_PROLOGUE();
   const uint32_t h = ctx.r3.u32;
-  if (base[h + 24u] == 0u) {
+  if (refii::GuestByte(base, h + 24u) == 0u) {
     return;
   }
-  base[h + 24u] = 0u;
+  refii::GuestByte(base, h + 24u) = 0u;
   refii::vfs::JoinerCardClosed(h);
   const Scratch s = Claim(ctx);
   const uint32_t g = Gui(base);

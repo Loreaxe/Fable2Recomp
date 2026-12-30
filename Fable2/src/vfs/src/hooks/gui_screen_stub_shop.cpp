@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -110,7 +111,7 @@ REX_EXTERN(rex_lhGuiShopScreen_OnEnter) {
   } else {
     CallSlot(ctx, base, s.frame, h + 24u, 1u, {});
   }
-  base[h + 0x1B9u] = 0u;
+  refii::GuestByte(base, h + 0x1B9u) = 0u;
   const uint32_t head = LoadU32(base, h + 0x1C0u);
   Call(ctx, base, s.frame, 0x82B54BC0u, {h + 0x1BCu, LoadU32(base, head + 4u)});
   StoreU32(base, LoadU32(base, h + 0x1C0u) + 4u, LoadU32(base, h + 0x1C0u));
@@ -129,7 +130,7 @@ REX_EXTERN(rex_lhGuiShopScreen_OnEnter) {
   Call(ctx, base, s.frame, 0x82990610u, {h + 0x2Cu, pages, book, pres, 1u});
   CallSlot(ctx, base, s.frame, h + 0x58u, 1u, {});
   CallSlot(ctx, base, s.frame, h + 0x170u, 1u, {});
-  base[h + 0x1B8u] = 1u;
+  refii::GuestByte(base, h + 0x1B8u) = 1u;
 
   uint32_t keeper = 0u;
   const uint32_t holder = LoadU32(base, h + 0x194u);
@@ -189,8 +190,8 @@ REX_EXTERN(rex_lhGuiShopScreen_Update) {
   const uint32_t qm = LoadU32(base, g + 28u);
   const uint32_t pres = BookPresentation(base);
 
-  if (base[h + 0x1B8u] != 0u) {
-    base[h + 0x1B8u] = 0u;
+  if (refii::GuestByte(base, h + 0x1B8u) != 0u) {
+    refii::GuestByte(base, h + 0x1B8u) = 0u;
     const uint32_t holder = LoadU32(base, h + 0x194u);
     const uint32_t keeper = Plausible(holder) ? LoadU32(base, holder) : 0u;
     const uint32_t comp27 = Plausible(keeper) ? refii_mod_component(base, keeper, 27u) : 0u;
@@ -233,8 +234,8 @@ REX_EXTERN(rex_lhGuiShopScreen_Update) {
   // The purse is the shopper's: local player two's, and an online joiner's own hero (hero two here) — the
   // guest's `li r5,1` asks hero one, the host's hero's copy on a joiner.
   RestatePurseForPlayerTwo(ctx, base, s.frame, pres, 0x8349ADD8u, RefiiCoopShoppingPlayerTwo() != 0 || stated);
-  if (!stated && base[h + 0x1B9u] != 0u && type == 301u && LoadU32(base, qm + 40u) == 1u) {
-    base[h + 0x1B9u] = 0u;
+  if (!stated && refii::GuestByte(base, h + 0x1B9u) != 0u && type == 301u && LoadU32(base, qm + 40u) == 1u) {
+    refii::GuestByte(base, h + 0x1B9u) = 0u;
     CallSlot(ctx, base, s.frame, h + 24u, 1u, {});
     Call(ctx, base, s.frame, 0x822F8640u, {h + 0x1BCu});
     StateRepopulated();
@@ -286,8 +287,8 @@ REX_EXTERN(rex_lhGuiShopScreen_OnMenuEvent) {
   } else if (type == 31u) {
     Call(ctx, base, s.frame, 0x826B0D10u, {h, event});
   } else if (type == 301u) {
-    if (base[h + 0x1B9u] != 0u) {
-      base[h + 0x1B9u] = 0u;
+    if (refii::GuestByte(base, h + 0x1B9u) != 0u) {
+      refii::GuestByte(base, h + 0x1B9u) = 0u;
       CallSlot(ctx, base, s.frame, h + 24u, 1u, {});
       Call(ctx, base, s.frame, 0x822F8640u, {h + 0x1BCu});
       StateRepopulated();
@@ -296,7 +297,7 @@ REX_EXTERN(rex_lhGuiShopScreen_OnMenuEvent) {
   } else if (type == 201u) {
     const uint32_t handle = LoadU32(base, event);
     const uint32_t chars = handle != 0u ? LoadU32(base, handle) : 0u;
-    if (Plausible(chars) && std::strstr(reinterpret_cast<const char*>(base + chars), "ReturnToGame") != nullptr) {
+    if (Plausible(chars) && std::strstr(reinterpret_cast<const char*>(refii::GuestAt(base, chars)), "ReturnToGame") != nullptr) {
       Call(ctx, base, s.frame, 0x8236ED98u, {LoadU32(base, Gui(base) + 28u), 1u});
     }
   }

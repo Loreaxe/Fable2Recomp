@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Cross-build the redistributable Android runtime and optional private game module.
 
-Requires a fully initialized matching ReXGlue SDK, NDK r28c, CMake and Ninja.
+Requires a fully initialized matching ReXGlue SDK, the NDK, CMake and Ninja. The SDK is built and
+installed first (cmake/refii_build_sdk.cmake), into <output>/sdk; the runtime is built against that.
 No ADB, downloads, signing, installation, or asset distribution occurs here.
 """
 from __future__ import annotations
@@ -130,12 +131,13 @@ def generate_private(source: Path, game: Path, generator: Path, output: Path,
     return generated
 
 
-def stage_closure(build: Path, destination: Path, ndk_bin: Path) -> list[dict]:
-    """Stage the host bridge's full dependency closure, excluding private modules."""
+def stage_closure(build: Path, sdk_package: Path, destination: Path, ndk_bin: Path) -> list[dict]:
+    """Stage the host bridge's full dependency closure, excluding private modules: this checkout's own
+    libraries from its build tree, the SDK's from the package."""
     readelf = executable(ndk_bin, "llvm-readelf")
     by_name: dict[str, Path] = {}
-    for library in build.rglob("*.so"):
-        if "private-module" in library.parts or "selftest" in library.name:
+    for library in [*build.rglob("*.so"), *(sdk_package / "lib").glob("*.so")]:
+        if "private-module" in library.parts or "phone-tools" in library.parts:
             continue
         previous = by_name.get(library.name)
         if previous and sha256(previous) != sha256(library):
@@ -168,7 +170,8 @@ def stage_closure(build: Path, destination: Path, ndk_bin: Path) -> list[dict]:
 
 
 def verify_payload_objects(build: Path, ndk_bin: Path) -> dict:
-    """Check every generated/hook ELF for the shared mutex bridge contract."""
+    """Check every generated/hook ELF for the bridge contract: no logger of the SDK's own, and the
+    guest's clock read through the host."""
     paths = [Path(line) for line in (build / "android-private-object-list.txt")
              .read_text(encoding="utf-8").splitlines() if line]
     if not paths or any(path.suffix != ".o" or not path.is_file() for path in paths):
@@ -180,12 +183,11 @@ def verify_payload_objects(build: Path, ndk_bin: Path) -> dict:
         imports.append(subprocess.check_output([str(nm), "--undefined-only", "-C",
             *map(str, paths[offset:offset + 8])], text=True))
     symbols = "\n".join(imports)
-    if re.search(r"std::.*recursive_mutex::(?:lock|unlock|try_lock)\(", symbols):
-        raise ValueError("Private payload imports a raw recursive_mutex operation; ABI guard failed")
-    if "refii_bridge_rex_global_critical_region_lock" not in symbols:
-        raise ValueError("Private payload does not import the shared runtime critical-region bridge")
-    return {"object_count": len(paths), "no_raw_recursive_mutex_imports": True,
-            "shared_critical_region_bridge_imported": True}
+    if re.search(r"\brex::log::", symbols):
+        raise ValueError("Private payload imports the SDK's C++ logger; the log bridge is off in a unit")
+    if "refii_bridge_rex_query_guest_tick_count" not in symbols:
+        raise ValueError("Private payload does not import the shared runtime's guest clock")
+    return {"object_count": len(paths), "no_sdk_logger_imports": True, "guest_clock_bridge_imported": True}
 
 
 def main() -> int:
@@ -204,7 +206,6 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", default="ninja")
-    parser.add_argument("--selftests", action="store_true")
     parser.add_argument("--configure-only", action="store_true")
     parser.add_argument("--rexnet", action="store_true",
         help="Build the RexNet netplay module for co-op (needs rustup's aarch64-linux-android target)")
@@ -236,6 +237,18 @@ def main() -> int:
         if args.game_directory:
             generated = generate_private(source, args.game_directory.resolve(), generator,
                                          output, args.game_version, commands)
+        # The SDK first: a package this build finds, in Release as every library of the APK.
+        # Corrosion links Rust with the NDK's bare clang and hands the Android target only to the
+        # final crate; dependencies that link their own shared object (if-watch) then cannot find
+        # Android's system libraries. Cargo's per-target flags reach every crate it builds.
+        rust_env = {"CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS":
+            f"-Clink-arg=--target=aarch64-linux-android{args.api}"} if args.rexnet else None
+        sdk_package = output / "sdk"
+        run([args.cmake, f"-DANDROID_NDK={ndk}", f"-DANDROID_API={args.api}", f"-DSDK={sdk}",
+             f"-DPREFIX={sdk_package}", f"-DBUILD_DIR={output / 'sdk-build'}",
+             f"-DREXNET={'ON' if args.rexnet else 'OFF'}", f"-DJOBS={args.jobs}",
+             f"-DEXTRA=-DCMAKE_MAKE_PROGRAM={args.ninja};-DPython3_EXECUTABLE={sys.executable}",
+             "-P", str(source / "cmake/refii_build_sdk.cmake")], output / "sdk.log", commands, extra_env=rust_env)
         build = output / "build"
         configure = [args.cmake, "-S", str(source), "-B", str(build), "-G", "Ninja",
             f"-DCMAKE_MAKE_PROGRAM={args.ninja}",
@@ -243,22 +256,16 @@ def main() -> int:
             "-DANDROID_ABI=arm64-v8a", f"-DANDROID_PLATFORM=android-{args.api}",
             "-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", f"-DREFII_REXGLUE_SDK_SOURCE_DIR={sdk}",
+            f"-DREFII_REXGLUE_PACKAGE_DIR={sdk_package}",
             "-DREFII_STAGE_GODOT_BUILD=OFF", "-DREFII_BUILD_GENERATED_PAYLOAD=OFF",
             "-DREFII_BUILD_SHADER_PIPELINE=OFF", "-DREFII_BUILD_TOOLS=OFF",
-            f"-DREXGLUE_ENABLE_REXNET={'ON' if args.rexnet else 'OFF'}",
-            "-DREXGLUE_ENABLE_TRACY=OFF", "-DREXGLUE_ENABLE_PERF_COUNTERS=ON",
             f"-DPython3_EXECUTABLE={sys.executable}", f"-DPYTHON_EXECUTABLE={sys.executable}",
-            f"-DREFII_ANDROID_BUILD_SELFTESTS={'ON' if args.selftests else 'OFF'}",
             # Fable 3's module builds with its own hooks and link (cmake/refii_android.cmake); the
             # Fable 2 version the rest of the configure reads stays its default.
             f"-DREFII_GAME_VERSION={'Fable2TU1' if args.game_version.startswith('Fable3') else args.game_version}",
             f"-DREFII_ANDROID_GAME_TITLE={'Fable3' if args.game_version.startswith('Fable3') else 'Fable2'}"]
-        if generator:
-            configure.append(f"-DREFII_ANDROID_HOST_CODEGEN={generator}")
         if generated:
             configure.append(f"-DREFII_ANDROID_GENERATED_DIR={generated}")
-        if args.rexnet:
-            configure.append("-DRust_CARGO_TARGET=aarch64-linux-android")
         if args.zlib_source:
             configure.append(f"-DREFII_EXTRACTOR_ZLIB_ROOT={args.zlib_source.resolve()}")
         run(configure, output / "configure.log", commands)
@@ -269,34 +276,25 @@ def main() -> int:
         # ARM64 fails now rather than on the phone.
         targets = ["refii_hostbridge", "refiii_hostbridge", "refiii_vfs", "refiii_hooks", "refii_lua",
                    "refii_binkdecode", "refii_xmadecode"]
-        if args.selftests:
-            targets += ["refii_android_platform_selftest", "refii_android_fiber_selftest",
-                        "refii_android_sdl_probe"]
         if generated:
             targets.append("refii_android_game_module")
-        # Corrosion links Rust with the NDK's bare clang and hands the Android target only to the
-        # final crate; dependencies that link their own shared object (if-watch) then cannot find
-        # Android's system libraries. Cargo's per-target flags reach every crate it builds.
-        rust_env = {"CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS":
-            f"-Clink-arg=--target=aarch64-linux-android{args.api}"} if args.rexnet else None
         run([args.cmake, "--build", str(build), "--target", *targets,
-             "--parallel", str(args.jobs)], output / "build.log", commands, extra_env=rust_env)
-        libraries = stage_closure(build, output / "native", ndk_bin)
+             "--parallel", str(args.jobs)], output / "build.log", commands)
+        libraries = stage_closure(build, sdk_package, output / "native", ndk_bin)
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
         dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=source, text=True).strip())
-        headers = [source / "src/runtime/include/rex/thread/mutex.h",
-                   source / "tools/android/payload_abi_guard.h",
-                   source / "rexglue-net/shadow/rexglue-sdk/include/rex/thread/fiber.h",
-                   source / "rexglue-net/shadow/rexglue-sdk/include/rex/platform/fpscr.h",
-                   source / "src/runtime/include/core/rex_payload_bridge.h",
-                   sdk / "include/rex/ppc/context.h"]
-        identity = {str(path.relative_to(source)) if source in path.parents else str(path): sha256(path)
-                    for path in headers if path.is_file()}
+        # Named as the phone compiler bundle lays them out: this checkout's by their path in it, the
+        # SDK's under sdk/.
+        headers = {name: source / name for name in (
+            "tools/android/payload_abi_guard.h", "src/runtime/include/core/rex_payload_bridge.h")}
+        headers.update({"sdk/" + name: sdk_package / name for name in (
+            "include/rex/ppc/context.h", "include/rex/ppc/image.h", "include/rex/ppc/recompiled_code.h")})
+        identity = {name: sha256(path) for name, path in headers.items()}
         manifest = {"schema_version": 1, "abi": "arm64-v8a", "api": args.api,
             "ndk": (ndk / "source.properties").read_text(encoding="utf-8"),
             "source_commit": commit, "source_dirty": dirty,
             "compiler": str(executable(ndk_bin, "clang++")),
-            "header_identity": identity, "payload_mutex_type": "payload_global_recursive_mutex",
+            "header_identity": identity,
             "libraries": libraries, "private_module_excluded": True,
             "seconds": time.monotonic() - started}
         (output / "native-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

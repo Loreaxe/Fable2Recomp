@@ -25,7 +25,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/coop_hero_seed_rule.h"
 #include "core/entity_component.h"

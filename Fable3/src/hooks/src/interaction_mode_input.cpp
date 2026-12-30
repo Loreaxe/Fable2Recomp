@@ -106,8 +106,8 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "hud_levers.h"
 #include "interaction_guiworld.h"

@@ -25,9 +25,8 @@
 #include <vector>
 
 #include <godot/gdextension_interface.h>
-#include <rex/audio/conversion.h>
-#include <rex/audio/downmix.h>
-#include <rex/logging.h>
+#include "audio_conversion.h"
+#include "core/rex_log.h"
 
 #include "core/audio_state.h"
 
@@ -108,13 +107,13 @@ void Fill(Output& o, size_t count) {
         o.heard_guest = true;
         float* at = o.staging.data() + o.staged * o.stride;
         if (o.stride == 2) {
-            rex::audio::conversion::sequential_6_BE_to_interleaved_2_LE(
-                at, o.raw, refii::vfs::kGuestAudioSamplesPerFrame, rex::audio::GetStereoFold(),
-                rex::audio::GetOutputGain());
+            refii::hostcore::audio::sequential_6_BE_to_interleaved_2_LE(
+                at, o.raw, refii::vfs::kGuestAudioSamplesPerFrame, refii::hostcore::audio::StereoFold{},
+                refii::hostcore::audio::kOutputGain);
         } else {
-            rex::audio::conversion::sequential_6_BE_to_interleaved_6_LE(
-                at, o.raw, refii::vfs::kGuestAudioSamplesPerFrame, rex::audio::GetSurroundMix(),
-                rex::audio::GetOutputGain());
+            refii::hostcore::audio::sequential_6_BE_to_interleaved_6_LE(
+                at, o.raw, refii::vfs::kGuestAudioSamplesPerFrame, refii::hostcore::audio::SurroundMix{},
+                refii::hostcore::audio::kOutputGain);
         }
         o.staged += refii::vfs::kGuestAudioSamplesPerFrame;
         o.frames_pulled.fetch_add(1, std::memory_order_relaxed);
@@ -416,8 +415,8 @@ REFII_HOST_ABI_EXPORT void RefiiHostAudioOutputStats(uint64_t* out_frames_pulled
 /// it sits where the guest's mix sits; on the console both went through the same mastering
 /// voice.
 REFII_HOST_ABI_EXPORT float RefiiHostAudioFrontGain(uint32_t channels) {
-    const float gain = rex::audio::GetOutputGain();
-    return channels >= 6 ? gain : rex::audio::GetStereoFold().scale * gain;
+    const float gain = refii::hostcore::audio::kOutputGain;
+    return channels >= 6 ? gain : refii::hostcore::audio::StereoFold{}.scale * gain;
 }
 
 }  // extern "C"

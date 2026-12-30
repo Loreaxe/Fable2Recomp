@@ -19,6 +19,7 @@
 #include <string>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/gui_native_calls.h"
 #include "core/payload_bridge_fable2.h"
 #include "hooks/ppc_externs.h"
@@ -41,9 +42,9 @@ int64_t NowMs() {
 void StateMeter(uint8_t* base, uint32_t meter, bool from_tick) {
     if (meter < 0x10000u) return;
     const auto word = [&](uint32_t at) { return refii::vfs::LoadGuestU32(base, meter + at); };
-    const std::array<uint32_t, 11> now{base[meter],      word(4u),         base[meter + 12u], base[meter + 13u],
-                                       base[meter + 14u], word(16u),        word(20u),         base[meter + 36u],
-                                       base[meter + 37u], base[meter + 38u], word(40u)};
+    const std::array<uint32_t, 11> now{refii::GuestByte(base, meter),      word(4u),         refii::GuestByte(base, meter + 12u), refii::GuestByte(base, meter + 13u),
+                                       refii::GuestByte(base, meter + 14u), word(16u),        word(20u),         refii::GuestByte(base, meter + 36u),
+                                       refii::GuestByte(base, meter + 37u), refii::GuestByte(base, meter + 38u), word(40u)};
     if (from_tick && (now[1] == 0u || now[4] == 0u)) {
         refii_bridge_clear_expression_meter_press_latch();
     }

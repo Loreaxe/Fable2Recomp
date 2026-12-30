@@ -95,8 +95,9 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -254,9 +255,9 @@ uint32_t NameTag(Scratch& scratch, uint8_t* base, uint32_t stats, uint32_t id) {
 /// filler answers 0 (the record is then already destroyed).
 uint32_t GamerRecord(Scratch& scratch, uint8_t* base, uint32_t entity) {
   const uint32_t record = scratch.Take(0x40u);
-  std::memset(base + record, 0, 0x40u);
+  std::memset(refii::GuestAt(base, record), 0, 0x40u);
   seam::StoreU32(base, record, kGamerRecordVtable);
-  std::memcpy(base + record + 0x18u, base + static_cast<uint32_t>(kGamerRecordSeed), 8u);
+  std::memcpy(refii::GuestAt(base, record + 0x18u), refii::GuestAt(base, static_cast<uint32_t>(kGamerRecordSeed)), 8u);
   PPCContext work = scratch.Call();
   work.r3.u64 = record + 0x20u;
   work.r4.u64 = kEmptyWide;
@@ -310,12 +311,12 @@ bool Online(Scratch& scratch, uint8_t* base, uint32_t entity) {
     const uint32_t entry = Plausible(table) ? LoadGuestU32(base, table + 8u) + 32u * static_cast<uint32_t>(profile) : 0u;
     if (Plausible(entry)) {
       // TU3 sub_8227D110: byte 0 set and byte 2 clear; the disc's inline test reads byte 0 alone.
-      signed_in = base[entry] != 0u && (refii::guest::Current() == refii::guest::Build::kDisc || base[entry + 2u] == 0u);
+      signed_in = refii::GuestByte(base, entry) != 0u && (refii::guest::Current() == refii::guest::Build::kDisc || refii::GuestByte(base, entry + 2u) == 0u);
     }
   }
 
   const uint32_t record = scratch.Take(0x40u);
-  std::memset(base + record, 0, 0x40u);
+  std::memset(refii::GuestAt(base, record), 0, 0x40u);
   PPCContext work = scratch.Call();
   work.r3.u64 = record;
   work.r4.u64 = player;

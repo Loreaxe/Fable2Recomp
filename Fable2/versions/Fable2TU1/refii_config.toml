@@ -12450,7 +12450,7 @@ registers = ["r9", "r11"]
 [[midasm_hook]]
 name = "RefiiEstateOwnerStatedText"
 address = 0x829996B8
-registers = ["r1", "r3"]
+registers = ["ctx", "r3"]
 jump_address_on_true = 0x82999714
 
 # Page 1's renter caption: before `mr r4,r3` after its occupant call, the host's stated tenant text on an
@@ -12458,7 +12458,7 @@ jump_address_on_true = 0x82999714
 [[midasm_hook]]
 name = "RefiiEstateTenantStatedText"
 address = 0x8299973C
-registers = ["r1", "r3"]
+registers = ["ctx", "r3"]
 jump_address_on_true = 0x82999798
 
 [[midasm_hook]]
@@ -12472,7 +12472,7 @@ jump_address_on_true = 0x827E1324
 [[midasm_hook]]
 name = "RefiiCoopClientKeepsComponent"
 address = 0x8238DF1C
-registers = ["r11", "r1"]
+registers = ["r11", "ctx"]
 jump_address_on_true = 0x8238E2F8
 
 # The shopkeeper path's statement of the GUI's owner, the pause root's vf+32 with `li r4, 0` (0x827E147C,
@@ -12569,12 +12569,12 @@ address = 0x82470284
 registers = ["r4"]
 # completed-quest list sub_82470220
 
-# The texture composer's `bl D3D::ResolveColor` (r3 the holder of the texture it resolves to): the game's CPU
-# untiles, compresses and tiles that texture next (texture_layers.cpp RefiiCompositeResolve).
+# The texture composer, before the draws of one mip level: the game's CPU untiles, compresses and tiles the
+# level's resolve (`bl D3D::ResolveColor` 0x82A7DC94) next (texture_layers.cpp RefiiCompositeDraws).
 [[midasm_hook]]
-name = "RefiiCompositeResolve"
-address = 0x82A7DC94
-registers = ["r3"]
+name = "RefiiCompositeDraws"
+address = 0x82A7D9D0
+registers = ["ctx"]
 
 # The stats component's title record as its own load and its constructor store it (mod_events.cpp, beside
 # rex_CECStats_SetTitleRecord): CECStats_vf9 after `stw r10,0x5C(r17)` / `stw r9,0x60(r17)` (r17 the stats,
@@ -12682,7 +12682,7 @@ jump_address_on_true = 0x827C9FA0
 [[midasm_hook]]
 name = "RefiiCoopDeedDoer"
 address = 0x827880A0
-registers = ["r1", "r3"]
+registers = ["ctx", "r3"]
 
 [[midasm_hook]]
 name = "RefiiCoopAudibleToBoth"
@@ -12838,7 +12838,7 @@ jump_address_on_true = 0x821B9230
 [[midasm_hook]]
 name = "RefiiCoopNoCameraReceive"
 address = 0x82332604
-registers = ["r1"]
+registers = ["ctx"]
 jump_address = 0x82334954
 
 [[midasm_hook]]
@@ -12977,7 +12977,7 @@ registers = ["r3"]
 [[midasm_hook]]
 name = "RefiiNetQueueReplaceOnce"
 address = 0x823359D4
-registers = ["r1", "r31"]
+registers = ["ctx", "r31"]
 jump_address_on_true = 0x823359F8
 
 # Experience orbs fly to, and pay, the hero who earned them (coop_ui_hooks.cpp).
@@ -13028,7 +13028,7 @@ registers = ["r3", "r5"]
 [[midasm_hook]]
 name = "RefiiOwnGamertagNarrow"
 address = 0x8243BC98
-registers = ["r1", "r4"]
+registers = ["ctx", "r4"]
 
 [[midasm_hook]]
 name = "RefiiOwnGamertag"
@@ -13236,7 +13236,7 @@ registers = ["r10"]
 [[midasm_hook]]
 name = "RefiiCoopInteractionHero"
 address = 0x822BAA2C
-registers = ["r1", "r25"]
+registers = ["ctx", "r25"]
 
 # The spell registry's update reaching a spell before its Update, and ending one before its Stop
 # (mod_events.cpp SpellEnded): r31 the spell.
@@ -13365,24 +13365,24 @@ registers = ["r3", "r4"]
 [[midasm_hook]]
 name = "RefiiHeadlessTextureOnStack"
 address = 0x823D30D4
-registers = ["r3", "r1"]
+registers = ["r3", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiHeadlessTextureOnStackOf"
 address = 0x826B5E34
-registers = ["r3", "r31", "r1"]
+registers = ["r3", "r31", "ctx"]
 
 [[midasm_hook]]
 name = "RefiiHeadlessTextureOnStackOf"
 address = 0x825EA1F4
-registers = ["r3", "r10", "r1"]
+registers = ["r3", "r10", "ctx"]
 
 # The spell charges' icons named before the image registry's lookup (gui_headless_presentation.cpp,
 # sub_825E9EA0): r4 the image name's hash, the texture name at sp+0x50.
 [[midasm_hook]]
 name = "RefiiHudChargeImage"
 address = 0x825EA1C8
-registers = ["r3", "r4", "r1"]
+registers = ["r3", "r4", "ctx"]
 
 # The front end's texture stamps on a headless element (gui_headless_presentation.cpp).
 [[midasm_hook]]
@@ -13927,7 +13927,7 @@ registers = ["r9"]
 [[midasm_hook]]
 name = "RefiiCoopOrbPositions"
 address = 0x8255CC5C
-registers = ["r1", "r21"]
+registers = ["ctx", "r21"]
 
 # The transform sender's interval compare `cmpw cr6,r9,r8` (coop_player_hooks.cpp): CECNetwork_SendTransform,
 # r26 the network component.
@@ -14389,37 +14389,37 @@ registers = ["r3", "r11"]
 [[midasm_hook]]
 name = "RefiiEstatePageOneCall"
 address = 0x829996B4
-registers = ["r1"]
+registers = ["ctx"]
 
 # Real-estate page 1 `bl sub_8282D5D8` / `sub_8274F908` (CECBuilding_Occupant): r1 page 1's frame (coop_estate_owner.cpp).
 [[midasm_hook]]
 name = "RefiiEstatePageOneCall"
 address = 0x82999738
-registers = ["r1"]
+registers = ["ctx"]
 
 # Real-estate page 1 `bl Lua_Stats_GetTitle`, first: r1 page 1's frame (coop_estate_owner.cpp).
 [[midasm_hook]]
 name = "RefiiEstatePageOneCall"
 address = 0x829995DC
-registers = ["r1"]
+registers = ["ctx"]
 
 # Real-estate page 1 `bl Lua_Stats_GetTitle`, second: r1 page 1's frame (coop_estate_owner.cpp).
 [[midasm_hook]]
 name = "RefiiEstatePageOneCall"
 address = 0x82999690
-registers = ["r1"]
+registers = ["ctx"]
 
 # Real-estate page 1 `bl Lua_Stats_GetTitle`, third: r1 page 1's frame (coop_estate_owner.cpp).
 [[midasm_hook]]
 name = "RefiiEstatePageOneCall"
 address = 0x829996A8
-registers = ["r1"]
+registers = ["ctx"]
 
 # lhBinkMoviePlayer_Ctor `bl lhRenderer_SuspendThread`: r1 the Ctor's frame (boot_lifecycle.cpp).
 [[midasm_hook]]
 name = "RefiiStartupFrameWaitCall"
 address = 0x823890E8
-registers = ["r1"]
+registers = ["ctx"]
 
 # lhGameData_Init `bl lhFile_CloseAndRelease`, its only call: r3 the file (boot_lifecycle.cpp).
 [[midasm_hook]]
@@ -14431,7 +14431,7 @@ registers = ["r3"]
 [[midasm_hook]]
 name = "RefiiTickWaitYieldCall"
 address = 0x82277344
-registers = ["r1"]
+registers = ["ctx"]
 
 # lhRenderer_SuspendThread `bl lhSyncEvent_Wait`, the suspend ack: r3 the event, controller+196 (frontend_video_handoff.cpp).
 [[midasm_hook]]
@@ -14577,10 +14577,10 @@ jump_address_on_true = 0x8299AB6C
 [[midasm_hook]]
 name = "RefiiEnginePresentCall"
 address = 0x8238866C
-registers = ["r1"]
+registers = ["ctx"]
 
 # lhRenderer_ThreadFunc `bctrl` of the app's slot 3 (lhApp_IdleWaitForFlags): r1 the loop's frame (present_pacing.cpp).
 [[midasm_hook]]
 name = "RefiiEngineIdleWaitCall"
 address = 0x82388344
-registers = ["r1"]
+registers = ["ctx"]

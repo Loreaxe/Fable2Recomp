@@ -650,7 +650,7 @@ public static class Installer
     public static bool InstalledBuildExists() =>
         File.Exists(Path.Combine(
             Refii.Core.Engine_AppRoot.BinDirectory,
-            Refii.Core.Engine_NativeLibraries.FileNameFor("refii_core"))) ||
+            Refii.Core.Engine_NativeLibraries.FileNameFor("refii_runtime"))) ||
         File.Exists(GetInstalledExecutablePath());
 
     /// <summary>

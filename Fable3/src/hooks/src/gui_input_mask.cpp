@@ -17,8 +17,8 @@
 #include <chrono>
 #include <cstdint>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 REX_EXTERN(__imp__rex_GuiInput_Route);
 REX_EXTERN(__imp__rex_GuiInput_Dispatch);

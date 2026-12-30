@@ -12,16 +12,13 @@ include_guard(GLOBAL)
 # The shared natives, staged into bin/ beside each other.
 set(REFII_STAGED_SHARED_TARGETS
     # The code generator, loaded by the launcher to build the player's game code. It imports
-    # rexruntime from this same directory, which is the whole point of its being a library here
-    # rather than an executable under bin/recompile.
+    # the SDK's libraries from this same directory, which is the whole point of its being a library
+    # here rather than an executable under bin/recompile.
     refii_recompiler
-    refii_core
     # The shared runtime state every title's instance and payload link.
     refii_runtime
     refii_binkdecode
     refii_xmadecode
-    rexruntime
-    TracyClient
     # The shader pipeline, loaded by the launcher to compile the player's shader banks: the bank
     # extractor with its C ABI, the translator it links, and XenosRecomp under that.
     refii-shader-sbk
@@ -65,9 +62,9 @@ function(refii_define_stage_godot)
     set(_title_lines "")
     set(_shared_lines "")
 
-    foreach(_staged rexruntime TracyClient)
-        if(TARGET ${_staged})
-            list(APPEND _prune_lines "    \"${_staged}=$<TARGET_FILE_NAME:${_staged}>\"")
+    foreach(_staged TracyClient)
+        if(TARGET rex::${_staged})
+            list(APPEND _prune_lines "    \"${_staged}=$<TARGET_FILE_NAME:rex::${_staged}>\"")
         endif()
     endforeach()
 
@@ -87,6 +84,22 @@ function(refii_define_stage_godot)
             list(APPEND _file_deps "$<TARGET_FILE:${_staged}>")
             list(APPEND _shared_lines "    \"$<TARGET_FILE:${_staged}>\"")
         endif()
+    endforeach()
+
+    # The SDK's own libraries, from the installed package (cmake/refii_rexglue.cmake). The guest and
+    # the code generator both load them from bin/.
+    refii_rexglue_runtime_files(_sdk_files)
+    if(TARGET SDL3::SDL3-shared)
+        # Under the name the libraries ask for: on Linux and macOS that is its soname.
+        if(WIN32)
+            list(APPEND _sdk_files "$<TARGET_FILE:SDL3::SDL3-shared>")
+        else()
+            list(APPEND _sdk_files "$<TARGET_SONAME_FILE:SDL3::SDL3-shared>")
+        endif()
+    endif()
+    foreach(_sdk_file IN LISTS _sdk_files)
+        list(APPEND _file_deps "${_sdk_file}")
+        list(APPEND _shared_lines "    \"${_sdk_file}\"")
     endforeach()
 
     list(JOIN _prune_lines "\n" _prune_body)

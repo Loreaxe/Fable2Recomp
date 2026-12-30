@@ -125,7 +125,7 @@ class PhoneCompilerExportTests(unittest.TestCase):
         native_manifest = root/'native-manifest.json'
         native_manifest.write_text('{}')
         digest = lambda value: hashlib.sha256(value).hexdigest()
-        recipe = dict(Schema=1, Abi='arm64-v8a', Api=api, Ndk='28.2.13676358',
+        recipe = dict(Schema=1, Abi='arm64-v8a', Api=api, Ndk='29.0.14206865',
                       SdkPin='bc812c08ab2efd4ed8d7f306bd1911c703771732',
                       Files={name: '0'*64 if corrupt else digest(b'public header')},
                       NativeFiles={'native.so': native_digest or digest(native.read_bytes())})

@@ -8,14 +8,18 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/system/cpu_read_resolve.h>
-
 #include "core/payload_bridge.h"
+#include "core/rex_log.h"
+#include "core/trial_switches.h"
+
+#if REFII_CLASSIC_GPU
+#include <rex/gpu/graphics_system.h>
+#endif
 
 namespace {
 // -1 follows REFII_GUEST_RENDER, 0 off, 1 on.
 std::atomic<int32_t> g_guest_render_override{-1};
-// 1 when this session has a graphics system for the guest's commands (`gpu_plugin` is set).
+// 1 when a driver of the SDK draws the guest's commands in this session.
 std::atomic<int32_t> g_guest_gpu_present{0};
 }  // namespace
 
@@ -28,11 +32,20 @@ int32_t refii_bridge_guest_gpu_present(void) {
   return g_guest_gpu_present.load(std::memory_order_relaxed);
 }
 
-void refii_bridge_guest_cpu_reads_resolve(uint32_t physical_address) {
-  rex::memory::StateCpuReadResolve(physical_address);
+void refii_bridge_guest_cpu_reads_resolve(uint32_t physical_address, uint32_t command_address) {
+#if REFII_CLASSIC_GPU
+  if (rex::gpu::IGraphicsSystem* graphics = REX_GRAPHICS()) {
+    graphics->ExpectResolveRead(physical_address, rex::gpu::ResolveRead::kThisResolve,
+                                command_address);
+  }
+#else
+  (void)physical_address;
+  (void)command_address;
+  REFII_LEFT_OUT("REFII_CLASSIC_GPU", "a resolve the guest's CPU reads");
+#endif
 }
 
-/// Stated by the host before the guest boots, and fixed for the session.
+/// Stated by the host before the guest's first thread runs, and fixed for the session.
 void RefiiVfsSetGuestGpuPresent(int32_t present) {
   g_guest_gpu_present.store(present != 0 ? 1 : 0, std::memory_order_relaxed);
 }

@@ -13,7 +13,8 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/gui_native_calls.h"
 #include "core/guest_build.h"
@@ -137,7 +138,7 @@ void StatePortraits(PPCContext& ctx, uint8_t* base, uint32_t records, uint32_t c
   for (uint32_t index = 0u; index < count; ++index) {
     const uint32_t record = records + (index * refii::guest::SaveRecordStride());
     uint32_t texture = 0u;
-    if (base[record + 24u] != 0u) {
+    if (refii::GuestByte(base, record + 24u) != 0u) {
       const Scratch s = Claim(ctx);
       StoreU32(base, s.data, 0u);
       Named<rex_lhSaveRecord_ScreenshotTexture>(ctx, base, {s.data, record + 16u});
@@ -200,7 +201,7 @@ bool DispatchLoadGame(PPCContext& ctx, uint8_t* base) {
   Named<rex_lhGuiFrontEndRoot_BuildSaveTexts>(ctx, base, {menu, pad});
   const uint32_t first = LoadU32(base, menu + FrontEndMenuField(148u));
   if (count == 1u) {
-    if (base[first + 24u] != 0u) {
+    if (GuestByte(base, first + 24u) != 0u) {
       Load(ctx, base, begin, first);
       Outcome(kRow, "loaded", 1u);
     } else {

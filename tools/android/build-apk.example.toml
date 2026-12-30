@@ -13,11 +13,11 @@ templates = "/tools/godot-templates-patched"
 dotnet = "/usr/share/dotnet"                     # .NET 9 SDK with the android workload
 jdk = "/usr/lib/jvm/java-17-openjdk-amd64"
 sdk = "/opt/android-sdk"                         # platform 36, build-tools 36.1.0
-ndk = "/opt/android-sdk/ndk/28.2.13676358"       # r28c
+ndk = "/opt/android-sdk/ndk/29.0.14206865"       # r29
 
 # Optional: the desktop ReXGlue generator built from this checkout's SDK, needed only to generate
 # a game module on the PC (build-native.py --game-directory); the APK's own build never runs it.
-# host_codegen = "/src/refii/out/build/linux-amd64-release-netplay/rexglue-sdk-shadow/out/linux-amd64/rexglue"
+# host_codegen = "/src/refii/out/sdk/linux-amd64/bin/rexglue"
 # For a worktree without initialized submodules: initialized SDK and zlib trees to read.
 # sdk_source = "/src/refii/rexglue-net/rexglue-sdk"
 # zlib_source = "/src/refii/src/extractor/thirdparty/zlib"

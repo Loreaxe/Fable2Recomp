@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <mutex>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/refii_mod.h"
 #include "vfs_hooks_private.h"

@@ -10,34 +10,28 @@
 #include <string>
 #include <string_view>
 
-#include <rex/cvar.h>
+#include "core/setting_registration.h"
 
 namespace refii::vfs {
 namespace {
 
-REXCVAR_DEFINE_BOOL(vfs_trace_loose_assets, false, "VFS",
-                    "Log loose asset override lookups and matches.")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+class VfsSettings final : public rex::SettingOwner {
+ public:
+  VfsSettings() : rex::SettingOwner("vfs") {}
 
-REXCVAR_DEFINE_BOOL(vfs_trace_vfs, false, "VFS",
-                    "Log Fable 2 VFS/resource manager/bank stream flow.")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+  REX_SETTING(bool, trace_loose_assets, false, "Log loose asset override lookups and matches.");
+  REX_SETTING(bool, trace_vfs, false, "Log Fable 2 VFS/resource manager/bank stream flow.");
+  REX_SETTING(bool, trace_vfs_verbose_io, false,
+              "Log high-volume Refii VFS stream read/page operations.");
+  REX_SETTING(std::string, loose_asset_root, "",
+              "Optional host path to loose asset overrides. Defaults to <assets_root>/unpacked.");
+};
 
-REXCVAR_DEFINE_BOOL(vfs_trace_vfs_verbose_io, false, "VFS",
-                    "Log high-volume Refii VFS stream read/page operations.")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+VfsSettings& Settings() { return refii::settings::Registered<VfsSettings>(); }
 
-REXCVAR_DEFINE_STRING(vfs_loose_asset_root, "", "VFS",
-                      "Optional host path to loose asset overrides. Defaults to "
-                      "<assets_root>/unpacked.")
-    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+// Registered at load, so the registry lists them before anything reads one.
+[[maybe_unused]] const VfsSettings& g_registered = Settings();
 
-// The backend/trace checks below run on every hooked guest call (hundreds of
-// thousands of times per second on the render thread). REXCVAR_GET on a
-// string cvar heap-allocates a copy per read, which perf showed costing ~20%
-// of total process cycles. Cache the decisions in atomics and refresh them
-// through the cvar change callbacks so hot-reload semantics are preserved at
-// zero steady-state cost.
 std::atomic<bool> g_cached_trace_vfs{false};
 std::atomic<bool> g_cached_trace_loose_assets{false};
 std::atomic<bool> g_cached_trace_verbose_io{false};
@@ -46,23 +40,24 @@ std::atomic<bool> g_cvar_cache_ready{false};
 
 void RefreshVfsCvarCache() {
   // REFII'S VFS IS THE ONLY ONE — there is nothing to select, so nothing is cached about it.
-  g_cached_trace_vfs.store(REXCVAR_GET(vfs_trace_vfs),
+  g_cached_trace_vfs.store(Settings().trace_vfs.Get(),
                            std::memory_order_release);
-  g_cached_trace_loose_assets.store(REXCVAR_GET(vfs_trace_loose_assets),
+  g_cached_trace_loose_assets.store(Settings().trace_loose_assets.Get(),
                                     std::memory_order_release);
-  g_cached_trace_verbose_io.store(REXCVAR_GET(vfs_trace_vfs_verbose_io),
+  g_cached_trace_verbose_io.store(Settings().trace_vfs_verbose_io.Get(),
                                   std::memory_order_release);
 }
 
 void InitializeVfsCvarCacheSlow() {
   std::call_once(g_cvar_cache_once, [] {
     RefreshVfsCvarCache();
-    const auto refresh = [](std::string_view, std::string_view) {
-      RefreshVfsCvarCache();
+    // Kept for the life of the process: a dropped guard would end the watch.
+    static rex::ScopeGuard watches[] = {
+        Settings().trace_vfs.OnChange([](const bool&) { RefreshVfsCvarCache(); }),
+        Settings().trace_loose_assets.OnChange([](const bool&) { RefreshVfsCvarCache(); }),
+        Settings().trace_vfs_verbose_io.OnChange([](const bool&) { RefreshVfsCvarCache(); }),
     };
-    rex::cvar::RegisterChangeCallback("vfs_trace_vfs", refresh);
-    rex::cvar::RegisterChangeCallback("vfs_trace_loose_assets", refresh);
-    rex::cvar::RegisterChangeCallback("vfs_trace_vfs_verbose_io", refresh);
+    (void)watches;
     g_cvar_cache_ready.store(true, std::memory_order_release);
   });
 }
@@ -97,7 +92,7 @@ extern "C" int32_t refii_bridge_vfs_loose_gameface_binary_overrides_enabled() {
 
 inline namespace detail {
 std::string ConfiguredLooseAssetRoot() {
-  return REXCVAR_GET(vfs_loose_asset_root);
+  return Settings().loose_asset_root.Get();
 }
 }  // namespace detail
 }  // namespace refii::vfs

@@ -17,7 +17,6 @@ set(_required_inputs
     "${STAGING_BIN}/Fable2/refii_vfs.dll"
     "${STAGING_BIN}/Fable3/refii_hostbridge.dll"
     # The shared natives every instance links.
-    "${STAGING_BIN}/refii_core.dll"
     "${STAGING_BIN}/refii_runtime.dll"
     "${STAGING_BIN}/refii_binkdecode.dll"
     "${STAGING_BIN}/refii_xmadecode.dll"
@@ -28,6 +27,7 @@ set(_required_inputs
     "${STAGING_BIN}/refii_shader_xenos_translator.dll"
     "${STAGING_BIN}/XenosRecomp.dll"
     "${_recompile}/include_dirs.cmake"
+    "${_recompile}/compile_definitions.txt"
     "${_recompile}/Fable2/hook_sources.cmake"
     "${_recompile}/Fable3/hook_sources.cmake"
     "${_recompile}/payload_core_sources.cmake"
@@ -47,16 +47,9 @@ foreach(_input IN LISTS _required_inputs)
     endif()
 endforeach()
 
-file(GLOB _runtime_dlls LIST_DIRECTORIES FALSE
-    "${STAGING_BIN}/rexruntime*.dll"
-    "${STAGING_BIN}/librexruntime*.dll")
-if(NOT _runtime_dlls)
-    message(FATAL_ERROR "The staged Windows RexGlue runtime DLL is missing from ${STAGING_BIN}")
-endif()
-
 # The install-time link reads these from where the host loads them: the shared ones from bin/,
 # a title's own from bin/<Folder>/.
-foreach(_library rexruntime refii_core refii_runtime Fable2/refii_vfs)
+foreach(_library rexbase rexppc rexkernel rexxam refii_runtime Fable2/refii_vfs)
     get_filename_component(_directory "${STAGING_BIN}/${_library}" DIRECTORY)
     get_filename_component(_name "${_library}" NAME)
     file(GLOB _matches LIST_DIRECTORIES FALSE

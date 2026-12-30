@@ -32,9 +32,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/kernel/xboxkrnl/threading.h>
-#include <rex/logging.h>
-#include <rex/system/xmemory.h>
+#include "core/title_access.h"
+#include "core/rex_log.h"
+#include <rex/kernel/object/event_object.h>
+#include <rex/kernel/object/object_table.h>
 
 #include "core/payload_bridge_fable2.h"
 #include "core/traced_mutex.h"
@@ -305,7 +306,13 @@ void FinishStuckInGameLoadingScreenFromHost(uint8_t* base) {
   // event is auto-reset, so a set made before the wait is entered is held for it.
   const uint32_t event = ReadU32(base, screen + 180u);
   if (event != 0u) {
-    rex::kernel::xboxkrnl::xeNtSetEvent(event, nullptr);
+    // Set through the handle table, which is what the guest's NtSetEvent does. The SDK's own
+    // NtSetEvent takes its title from the calling thread, and this is a host thread.
+    if (auto* title = refii::LoadedTitle()) {
+      if (auto object = title->GetObjectTable().Get<rex::kernel::EventObject>(event)) {
+        object->Set();
+      }
+    }
   }
 
   static std::atomic<uint32_t> logged{0};

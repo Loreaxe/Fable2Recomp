@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -139,7 +140,7 @@ REX_EXTERN(rex_lhGuiLogbookScreen_OnEnter) {
   refii::vfs::OpenPageFill(17u, "pages");
   Call(ctx, base, s.frame, 0x82990610u, {h + 52u, pages, Address(0x8349B454u), pres, 1u});
   refii::vfs::ClosePageFill(0u);
-  base[h + 93u] = 0u;
+  refii::GuestByte(base, h + 93u) = 0u;
   CallSlot(ctx, base, s.frame, h + 32u, 1u, {});
   MakeString(ctx, base, s.frame, text, text + 0x10u, "Dog");
   // The ghost's reader `sub_826D99C8` asks only whether the global dog (players+0xC0/+0xC4, TU1

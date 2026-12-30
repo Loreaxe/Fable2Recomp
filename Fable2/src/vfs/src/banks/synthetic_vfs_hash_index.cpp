@@ -318,7 +318,7 @@ std::string FormatCandidateSample(const std::vector<std::string>& candidates,
     sample += candidates[index];
   }
   if (candidates.size() > count) {
-    sample += fmt::format(", ... +{}", candidates.size() - count);
+    sample += std::format(", ... +{}", candidates.size() - count);
   }
   return sample;
 }

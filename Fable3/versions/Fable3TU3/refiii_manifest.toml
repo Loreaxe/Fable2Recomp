@@ -6,7 +6,7 @@
 # payload_export.cpp and the payload build include, for every title alike.
 
 [project]
-sdk_version = "0.10.0"
+sdk_version = "0.16.1"
 name = "refii"
 
 [entrypoint]

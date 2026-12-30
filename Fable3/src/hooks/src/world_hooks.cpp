@@ -127,7 +127,8 @@
 #include <mutex>
 #include <unordered_map>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "map_table_hooks.h"
@@ -173,11 +174,11 @@ constexpr uint32_t kFxMeshMessageOffset = 16u;
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
-uint8_t LoadGuestU8(const uint8_t* base, uint32_t address) { return base[address]; }
+uint8_t LoadGuestU8(const uint8_t* base, uint32_t address) { return refii::GuestByte(base, address); }
 
 float LoadGuestF32(const uint8_t* base, uint32_t address) {
   const uint32_t bits = LoadGuestU32(base, address);
@@ -188,7 +189,7 @@ float LoadGuestF32(const uint8_t* base, uint32_t address) {
 
 double LoadGuestF64(const uint8_t* base, uint32_t address) {
   uint64_t raw = 0u;
-  std::memcpy(&raw, base + address, sizeof(raw));
+  std::memcpy(&raw, refii::GuestAt(base, address), sizeof(raw));
   const uint64_t swapped = __builtin_bswap64(raw);
   double value = 0.0;
   std::memcpy(&value, &swapped, sizeof(value));
@@ -446,7 +447,7 @@ REX_EXTERN(rex_Decal_ExecuteRenderCommand) {
     words[11] = LoadGuestU32(base, command + 48u);
     words[12] = LoadGuestU32(base, command + 52u);
     words[13] = LoadGuestU32(base, command + 56u);
-    words[14] = base[command + 60u];
+    words[14] = refii::GuestByte(base, command + 60u);
     words[15] = owner_entity;
     refii_bridge_world_decal_stated(words);
   }

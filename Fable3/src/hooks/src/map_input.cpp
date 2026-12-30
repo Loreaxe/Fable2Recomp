@@ -65,8 +65,9 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include "box_answers.h"
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
@@ -149,7 +150,7 @@ const char* TakePlayer(const char* at, uint32_t& player) {
 void SendAction(PPCContext& ctx, uint8_t* base, uint32_t map, uint32_t action, float x, float y) {
   PPCContext work = refii::fable3::seam::Frame(ctx);
   const uint32_t record = work.r1.u32 + 0x100u;
-  std::memset(base + record, 0, kActionBytes);
+  std::memset(refii::GuestAt(base, record), 0, kActionBytes);
   refii::fable3::seam::StoreU32(base, record, action);
   refii::fable3::seam::StoreFloat(base, record + 4u, x);
   refii::fable3::seam::StoreFloat(base, record + 8u, y);
@@ -164,8 +165,8 @@ void SendAction(PPCContext& ctx, uint8_t* base, uint32_t map, uint32_t action, f
 void SendHeld(PPCContext& ctx, uint8_t* base, uint32_t map, uint32_t button) {
   PPCContext work = refii::fable3::seam::Frame(ctx);
   const uint32_t raw = work.r1.u32 + 0x100u;
-  std::memset(base + raw, 0, kRawBytes);
-  base[raw + kRawButton] = static_cast<uint8_t>(button);
+  std::memset(refii::GuestAt(base, raw), 0, kRawBytes);
+  refii::GuestByte(base, raw + kRawButton) = static_cast<uint8_t>(button);
   refii::fable3::seam::StoreU32(base, raw + kRawType, kRawHeld);
   work.r3.u64 = map;
   work.r4.u64 = raw;

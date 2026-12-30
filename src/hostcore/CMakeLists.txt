@@ -38,7 +38,7 @@ add_library(refii_hostcore STATIC
 if(ANDROID)
     # The platform services readied for the guest Godot hosts on a phone, and the host backtrace
     # below API33.
-    target_sources(refii_hostcore PRIVATE ${REFII_HOSTCORE_ROOT}/src/lifecycle_android.cpp
+    target_sources(refii_hostcore PRIVATE
         ${REFII_HOSTCORE_ROOT}/src/host_backtrace_android.cpp)
 endif()
 
@@ -62,13 +62,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64" AND NOT MSVC)
         PROPERTIES COMPILE_OPTIONS "-mssse3")
 endif()
 
-# refii_host carries RunRefiiEmbedded and pulls in refii_core: the runtime the guest runs in.
+# refii_host carries the app (refii_app.h) and RunRefiiEmbedded; refii_runtime the achievement
+# seam, whose one instance is there.
 target_link_libraries(refii_hostcore
     PUBLIC
         refii_host
         refii_runtime
-        # Carries the achievement seam: its one instance lives in rexruntime, and linking the
-        # seam here as well gave the bridge a second, empty copy of the state.
         rex::runtime
 )
 
@@ -76,7 +75,7 @@ target_link_libraries(refii_hostcore
 target_include_directories(refii_hostcore PUBLIC
     $<TARGET_PROPERTY:refii_achievement,INTERFACE_INCLUDE_DIRECTORIES>)
 
-# No SDL: the stepped guest's context is its own queue (hosted_app_context.h), and the core names
+# No SDL: the stepped guest's context is the runtime's own post queue, and the core names
 # no SDL symbol on any platform.
 
 # A title's host bridge: `target` (SHARED, OUTPUT_NAME refii_hostbridge) gets the whole core, the

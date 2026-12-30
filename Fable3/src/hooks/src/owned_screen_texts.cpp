@@ -28,8 +28,9 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
+#include "core/hooked_frame.h"
 #include "core/rex_payload_bridge.h"
 #include "gui_statements.h"
 #include "mod_seam.h"
@@ -65,16 +66,17 @@ REX_EXTERN(rex_PromiseBox_Show) {
 }
 
 /// The quest summary's row writer before its `Pres`: box r29, slot r30, quest r28, the frame r1.
-void RefiiF3QuestRowTexts(PPCRegister& box, PPCRegister& slot, PPCRegister& quest, PPCRegister& stack) {
+void RefiiF3QuestRowTexts(PPCRegister& box, PPCRegister& slot, PPCRegister& quest, PPCContext& ctx) {
   uint8_t* base = refii_bridge_rex_virtual_membase();
   if (base == nullptr) {
     return;
   }
+  const uint32_t frame = refii::HookedFrame(ctx);
   Statement("@Screen.QuestRowText")
       .Add(Text(Hex(box.u32)))
       .Add(Number(static_cast<float>(static_cast<int32_t>(slot.u32))))
-      .Add(Text(quest.u32 != 0u ? ReadCharString(base, stack.u32 + 0x5Cu, 260u) : std::string()))
-      .Add(Text(ReadLhString(base, stack.u32 + 0x54u)))
-      .Add(Text(ReadLhString(base, stack.u32 + 0x58u)))
+      .Add(Text(quest.u32 != 0u ? ReadCharString(base, frame + 0x5Cu, 260u) : std::string()))
+      .Add(Text(ReadLhString(base, frame + 0x54u)))
+      .Add(Text(ReadLhString(base, frame + 0x58u)))
       .Post();
 }

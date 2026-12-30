@@ -69,12 +69,14 @@
 #include <string>
 #include <unordered_map>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/refii_coop_role.h"
 #include "core/refii_mod.h"
@@ -262,13 +264,13 @@ bool RefiiCoopCrimeIsTheirs(PPCRegister& r28) {
 // `sub_824D6BE0`, `sub_824D5BC0`). The deed message is copied to the frame at r1+0xC0
 // (`sub_82619EA8`, 0x82787F24), its doer the weak reference at message+72 — r1+0x108, {vtable,
 // holder} with the entity at *holder. After the call: a deed by hero two credits hero two.
-void RefiiCoopDeedDoer(PPCRegister& r1, PPCRegister& r3) {
+void RefiiCoopDeedDoer(PPCContext& ctx, PPCRegister& r3) {
   using refii::vfs::LoadGuestU32;
   uint8_t* base = RefiiGuestBase();
   if (base == nullptr) {
     return;
   }
-  const uint32_t holder = LoadGuestU32(base, r1.u32 + 0x108u + 4u);
+  const uint32_t holder = LoadGuestU32(base, refii::HookedFrame(ctx) + 0x108u + 4u);
   const uint32_t doer = Plausible(holder) ? LoadGuestU32(base, holder) : 0u;
   if (doer != 0u && RefiiCoopGetOwnHero() != 0 && doer == refii_mod_player_hero(base, 2)) {
     r3.u64 = doer;
@@ -1203,15 +1205,15 @@ void RefiiCoopLookAtHero(PPCRegister& r10) {
   }
 }
 
-void RefiiCoopInteractionHero(PPCRegister& r1, PPCRegister& r25) {
+void RefiiCoopInteractionHero(PPCContext& ctx, PPCRegister& r25) {
   uint8_t* base = RefiiGuestBase();
   const uint32_t two = JoinerHero(base);
   if (two == 0u || r25.u32 != refii_mod_player_hero(base, 1)) {
     return;
   }
   r25.u64 = two;
-  refii::vfs::StoreGuestU32(base, r1.u32 + 0x7Cu, two);
-  refii::vfs::StoreGuestU32(base, r1.u32 + 0x60u, 0xFFFFFFFFu);
+  refii::vfs::StoreGuestU32(base, refii::HookedFrame(ctx) + 0x7Cu, two);
+  refii::vfs::StoreGuestU32(base, refii::HookedFrame(ctx) + 0x60u, 0xFFFFFFFFu);
 }
 
 extern "C" void RefiiCameraActivated(uint8_t* base, uint32_t manager, uint32_t lua_camera);
@@ -1541,11 +1543,11 @@ uint32_t PeerCone(const PPCContext& ctx, uint8_t* base) {
       if (RefiiCameraManagerLastBlock(split_manager, block.data()) == 0) {
         return 0u;
       }
-      std::memset(base + g_peer_guest, 0, kCameraBlockBytes);
-      std::memcpy(base + g_peer_guest, block.data(), kStatedBlockBytes);
+      std::memset(refii::GuestAt(base, g_peer_guest), 0, kCameraBlockBytes);
+      std::memcpy(refii::GuestAt(base, g_peer_guest), block.data(), kStatedBlockBytes);
     } else {
       std::lock_guard<std::mutex> lock(g_peer_mutex);
-      std::memcpy(base + g_peer_guest, g_peer_received.data(), kCameraBlockBytes);
+      std::memcpy(refii::GuestAt(base, g_peer_guest), g_peer_received.data(), kCameraBlockBytes);
     }
     PPCContext call = ctx;
     call.r3.u32 = g_peer_guest + kPeerConeOffset;
@@ -1593,7 +1595,7 @@ uint32_t WidePrimaryCone(const PPCContext& ctx, uint8_t* base) {
     if (!Plausible(current_block)) {
       return 0u;
     }
-    std::memmove(base + g_wide_guest, base + current_block, kCameraBlockBytes);
+    std::memmove(refii::GuestAt(base, g_wide_guest), refii::GuestAt(base, current_block), kCameraBlockBytes);
     const float hfov = LoadF32(base, g_wide_guest + 0x30u);
     if (std::isfinite(hfov) && hfov > 0.01f && hfov < 2.79f) {
       const float ratio = aspect / kLegacyAspect;
@@ -1641,13 +1643,13 @@ bool RefiiCoopNoCameraSend() {
 }
 
 /// A received 0xBD: kept as the peer view, never applied.
-void RefiiCoopNoCameraReceive(PPCRegister& r1) {
+void RefiiCoopNoCameraReceive(PPCContext& ctx) {
   uint8_t* base = RefiiGuestBase();
   if (base == nullptr) {
     return;
   }
   std::lock_guard<std::mutex> lock(g_peer_mutex);
-  std::memcpy(g_peer_received.data(), base + r1.u32 + 0x860u, kCameraBlockBytes);
+  std::memcpy(g_peer_received.data(), refii::GuestAt(base, refii::HookedFrame(ctx) + 0x860u), kCameraBlockBytes);
   g_peer_have = true;
   g_peer_have_hint.store(true, std::memory_order_release);
 }
@@ -1668,7 +1670,7 @@ extern "C" REX_FUNC(__imp__rex_lhCamera_ScreenBlock);
 
 REX_EXTERN(rex_lhCamera_ScreenBlock) {
   if (t_partner_screen > 0 && PeerCone(ctx, base) != 0u && g_peer_guest != 0u) {
-    std::memmove(base + ctx.r3.u32, base + g_peer_guest, kCameraBlockBytes);
+    std::memmove(refii::GuestAt(base, ctx.r3.u32), refii::GuestAt(base, g_peer_guest), kCameraBlockBytes);
     return;
   }
   __imp__rex_lhCamera_ScreenBlock(ctx, base);
@@ -1855,7 +1857,7 @@ REX_EXTERN(rex_lhAudio_SetListener) {
       return;
     }
     guest = (call.r3.u32 + 15u) & ~15u;
-    std::memset(base + guest, 0, kListenerTwoOffset + kListenerBytes);
+    std::memset(refii::GuestAt(base, guest), 0, kListenerTwoOffset + kListenerBytes);
     g_second_listener_guest.store(guest, std::memory_order_release);
   }
 
@@ -2750,10 +2752,10 @@ REX_EXTERN(rex_CECOnActionUse_Update) {
           LoadGuestU8(base, use + 0x18u) != 0u) {
         const bool other_is_two = g_use_viewer == 0u;
         uint8_t mine[8];
-        std::memcpy(mine, base + use + 0x18u, sizeof(mine));
+        std::memcpy(mine, refii::GuestAt(base, use + 0x18u), sizeof(mine));
         // +0x19 is the thing's DisplayWorldIcon (TU1 0x82821824, disc 0x827532A4), not a viewer's.
         state.other[1] = mine[1];
-        std::memcpy(base + use + 0x18u, state.other, sizeof(state.other));
+        std::memcpy(refii::GuestAt(base, use + 0x18u), state.other, sizeof(state.other));
         const uint32_t viewer = g_use_viewer;
         g_use_viewer = other_is_two ? two : 0u;
         g_use_pass_other = true;
@@ -2765,8 +2767,8 @@ REX_EXTERN(rex_CECOnActionUse_Update) {
         }
         g_use_pass_other = false;
         g_use_viewer = viewer;
-        std::memcpy(state.other, base + use + 0x18u, sizeof(state.other));
-        std::memcpy(base + use + 0x18u, mine, sizeof(mine));
+        std::memcpy(state.other, refii::GuestAt(base, use + 0x18u), sizeof(state.other));
+        std::memcpy(refii::GuestAt(base, use + 0x18u), mine, sizeof(mine));
         if (state.other[0] == 0u) {
           g_other_titles.erase(thing);
         } else if (const auto found = g_other_titles.find(thing); found != g_other_titles.end()) {

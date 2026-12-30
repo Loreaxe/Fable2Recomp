@@ -107,8 +107,9 @@
 #include <cstdlib>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -263,7 +264,7 @@ REX_EXTERN(rex_OnlineOptionsBox_Show) {
   static std::atomic<bool> said{false};
   Said(said, "join / visibility options: Show and Update replaced (stated, no presentation made)");
   const uint32_t box = ctx.r3.u32;
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   CallBox(ctx, base, rex_DisplayBox_Shown, box);
   const uint32_t entity = LiveEntity(base, box + kOnlineEntityRef);
   if (entity == 0u) {
@@ -298,7 +299,7 @@ REX_EXTERN(rex_OnlineOptionsBox_Show) {
 REX_EXTERN(rex_OnlineOptionsBox_Update) {
   static std::atomic<bool> said{false};
   Said(said, "join / visibility options: its Update ran replaced (no name or picture)");
-  ctx.r3.u64 = base[ctx.r3.u32 + kBoxShown];
+  ctx.r3.u64 = refii::GuestByte(base, ctx.r3.u32 + kBoxShown);
 }
 
 /// The friends channel's Show(box) without its presentation: whether its invite row takes A, stated.
@@ -307,11 +308,11 @@ REX_EXTERN(rex_FriendsChannelBox_Show) {
   Said(said, "friends channel: Show and Update replaced (stated, no presentation made)");
   const uint32_t box = ctx.r3.u32;
   const bool tu3 = refii::guest::Current() == refii::guest::Build::kTu3;
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   CallBox(ctx, base, rex_DisplayBox_Shown, box);
   seam::StoreU32(base, box + kFriendsRow, 1u);
   if (tu3) {
-    base[box + kFriendsInvite] = 1u;
+    refii::GuestByte(base, box + kFriendsInvite) = 1u;
   }
   if (LiveEntity(base, box + kFriendsEntityRef) == 0u) {
     ctx.r3.u64 = 0u;
@@ -321,15 +322,15 @@ REX_EXTERN(rex_FriendsChannelBox_Show) {
     PPCContext work = seam::Frame(ctx);
     rex_Network_IsInLiveGame(work, base);
     if ((work.r3.u32 & 0xFFu) != 0u) {
-      base[box + kFriendsInvite] = 0u;
+      refii::GuestByte(base, box + kFriendsInvite) = 0u;
     }
   }
   Statement("@Screen.Friends")
       .Add(Text(Hex(box)))
-      .Add(Boolean(!tu3 || base[box + kFriendsInvite] != 0u))
+      .Add(Boolean(!tu3 || refii::GuestByte(base, box + kFriendsInvite) != 0u))
       .Post();
   HideHudRoot(ctx, base);
-  base[box + FriendsOpen()] = 1u;
+  refii::GuestByte(base, box + FriendsOpen()) = 1u;
   ctx.r3.u64 = 1u;
 }
 
@@ -337,7 +338,7 @@ REX_EXTERN(rex_FriendsChannelBox_Show) {
 REX_EXTERN(rex_FriendsChannelBox_Update) {
   static std::atomic<bool> said{false};
   Said(said, "friends channel: its Update ran replaced (no name or picture)");
-  ctx.r3.u64 = base[ctx.r3.u32 + FriendsOpen()];
+  ctx.r3.u64 = refii::GuestByte(base, ctx.r3.u32 + FriendsOpen());
 }
 
 REX_EXTERN(rex_JoinOptionsBox_HandleInput) {
@@ -384,7 +385,7 @@ bool AnswerSessionBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vta
       if (verb == "move") {
         const uint32_t row = ToInt(value, ok);
         const int64_t pad = BoxOwnerPad(ctx, base, box + kOnlineEntityRef);
-        if (!ok || row < 1u || row > 3u || base[box + kBoxShown] == 0u ||
+        if (!ok || row < 1u || row > 3u || GuestByte(base, box + kBoxShown) == 0u ||
             (pad != kNoOwnerTest && pad != static_cast<int64_t>(player))) {
           REXLOG_INFO("[fable3-boxes] answer '{}': not shown, not this box's player, or no such row; refused", action);
           return false;
@@ -417,7 +418,7 @@ bool AnswerSessionBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vta
       if (verb == "move") {
         const uint32_t row = ToInt(value, ok);
         const int64_t pad = BoxOwnerPad(ctx, base, box + kFriendsEntityRef);
-        if (!ok || row < 1u || row > 3u || base[box + kBoxShown] == 0u || pad != static_cast<int64_t>(player)) {
+        if (!ok || row < 1u || row > 3u || GuestByte(base, box + kBoxShown) == 0u || pad != static_cast<int64_t>(player)) {
           REXLOG_INFO("[fable3-boxes] answer '{}': not shown, not this box's player, or no such row; refused", action);
           return false;
         }
@@ -441,7 +442,7 @@ bool AnswerSessionBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vta
       const uint32_t records =
           (LoadGuestU32(base, box + kPartnersListEnd) - LoadGuestU32(base, box + kPartnersListBegin)) / kPartnersRecord;
       // The handler's own test, made before anything is stored: shown, and this box's player.
-      if (!ok || base[box + kBoxShown] == 0u || LoadGuestU32(base, box + kPartnersPad) != player || index >= records) {
+      if (!ok || GuestByte(base, box + kBoxShown) == 0u || LoadGuestU32(base, box + kPartnersPad) != player || index >= records) {
         REXLOG_INFO("[fable3-boxes] answer '{}': not this box's player, or no such record of {}; refused", action,
                     records);
         return false;

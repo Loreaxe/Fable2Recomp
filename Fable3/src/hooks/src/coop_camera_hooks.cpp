@@ -44,8 +44,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include <rex/ppc/context.h>
 #include "coop_camera.h"
 #include "core/payload_bridge.h"
@@ -89,8 +90,8 @@ std::atomic<uint32_t> g_partner_generation{0u};
 std::atomic<uint32_t> g_partner_ticking{0u};
 thread_local uint32_t t_partner_depth = 0u;
 
-uint8_t LoadU8(const uint8_t* base, uint32_t at) { return base[at]; }
-void StoreU8(uint8_t* base, uint32_t at, uint8_t value) { base[at] = value; }
+uint8_t LoadU8(const uint8_t* base, uint32_t at) { return refii::GuestByte(base, at); }
+void StoreU8(uint8_t* base, uint32_t at, uint8_t value) { refii::GuestByte(base, at) = value; }
 
 /// The session's mode is the shared screen: `lwz r9,0x80(NET)` TU3 / `0x7C` disc, 1.
 bool Couch(const uint8_t* base) {

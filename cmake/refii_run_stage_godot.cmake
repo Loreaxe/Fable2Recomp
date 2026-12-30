@@ -17,7 +17,7 @@ endif()
 
 file(MAKE_DIRECTORY "${REFII_STAGE_BIN_DIR}")
 
-# Prune other configurations' copies of configuration-postfixed SDK libraries (rexruntime, TracyClient).
+# Prune other configurations' copies of configuration-postfixed libraries (TracyClient).
 foreach(_pair IN LISTS REFII_STAGE_PRUNE_PAIRS)
     string(FIND "${_pair}" "=" _eq)
     if(_eq GREATER 0)
@@ -62,6 +62,16 @@ endforeach()
 # Remove what earlier builds staged and nothing ships any more: this directory is only ever added
 # to, and the package takes whatever is in it.
 file(REMOVE_RECURSE "${REFII_STAGE_BIN_DIR}/dxc")
+# ReXGlue 0.10's one runtime library and the layer of ours over it. A second runtime beside 0.16's
+# would mean two sets of globals.
+file(GLOB _old_runtime LIST_DIRECTORIES FALSE
+    "${REFII_STAGE_BIN_DIR}/rexruntime*.dll"
+    "${REFII_STAGE_BIN_DIR}/librexruntime*"
+    "${REFII_STAGE_BIN_DIR}/refii_core.dll"
+    "${REFII_STAGE_BIN_DIR}/librefii_core.*")
+if(_old_runtime)
+    file(REMOVE ${_old_runtime})
+endif()
 file(REMOVE
     "${REFII_STAGE_BIN_DIR}/dxcompiler.dll"
     "${REFII_STAGE_BIN_DIR}/libdxcompiler.so"

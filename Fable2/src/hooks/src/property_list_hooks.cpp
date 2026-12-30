@@ -50,7 +50,7 @@
 #include <cstring>
 
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_state.h"
 #include "core/payload_bridge_fable2.h"

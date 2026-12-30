@@ -4,7 +4,7 @@
 #include <cstring>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 namespace refii::vfs {
 

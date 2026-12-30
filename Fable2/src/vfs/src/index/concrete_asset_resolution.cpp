@@ -109,7 +109,7 @@ bool ReadResolutionBytes(const LooseAssetResolution& resolution, uint32_t count,
 }
 
 std::string FormatHostFileFirstWords(const std::array<uint32_t, 4>& words) {
-  return fmt::format("0x{:08X} 0x{:08X} 0x{:08X} 0x{:08X}",
+  return std::format("0x{:08X} 0x{:08X} 0x{:08X} 0x{:08X}",
                      words[0],
                      words[1],
                      words[2],
@@ -296,7 +296,7 @@ bool ResolveBankRootedVfsDatabaseCandidate(
     out_entry->provider_relative_path = candidate_key;
     out_entry->candidate = candidate_key;
     out_entry->repair_source =
-        fmt::format("manifest_root={};entry={}",
+        std::format("manifest_root={};entry={}",
                     manifest_root,
                     NormalizeLooseAssetKey(manifest_entry.relative_path));
     return true;

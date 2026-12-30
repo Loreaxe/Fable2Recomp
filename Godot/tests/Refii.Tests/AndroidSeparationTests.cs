@@ -35,7 +35,7 @@ public class AndroidSeparationTests
 		@"Engine_Platform\.IsAndroid|OS\.HasFeature\(""android""\)|__ANDROID__|REX_PLATFORM_ANDROID|\bANDROID\b",
 		RegexOptions.Compiled);
 
-	private static readonly string[] Roots = { "Godot/src", "src", "Fable2/src", "Fable3/src", "rexglue-net/shadow", "cmake" };
+	private static readonly string[] Roots = { "Godot/src", "src", "Fable2/src", "Fable3/src", "cmake" };
 
 	private static readonly string[] Extensions = { ".cs", ".cpp", ".h", ".hpp", ".c", ".cmake", ".gdshader", ".gdshaderinc" };
 

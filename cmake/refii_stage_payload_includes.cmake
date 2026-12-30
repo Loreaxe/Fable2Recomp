@@ -28,18 +28,19 @@ endforeach()
 
 set(_dep_inputs "${MANIFEST}")
 
-# Sync payload_export.cpp and libcxx_chrono_shim.h incrementally.
+# Sync payload_export.cpp incrementally.
 if(SOURCE_ROOT)
     file(MAKE_DIRECTORY "${DESTINATION}/src")
     foreach(_payload_src
-            "${SOURCE_ROOT}/src/payload/src/payload_export.cpp"
-            "${SOURCE_ROOT}/src/payload/src/libcxx_chrono_shim.h")
+            "${SOURCE_ROOT}/src/payload/src/payload_export.cpp")
         if(EXISTS "${_payload_src}")
             get_filename_component(_fname "${_payload_src}" NAME)
             file(COPY_FILE "${_payload_src}" "${DESTINATION}/src/${_fname}" ONLY_IF_DIFFERENT)
             list(APPEND _dep_inputs "${_payload_src}")
         endif()
     endforeach()
+    # The forced include of builds on ReXGlue 0.10, whose headers needed it under libc++.
+    file(REMOVE "${DESTINATION}/src/libcxx_chrono_shim.h")
 
     # Sync Fable2/versions and Fable3/versions incrementally, pruning removed files.
     set(_versions_dest "${DESTINATION}/versions")

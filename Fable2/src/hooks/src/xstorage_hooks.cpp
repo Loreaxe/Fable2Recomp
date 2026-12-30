@@ -13,14 +13,15 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 namespace {
 
 void StoreGuestU32(uint8_t* base, uint32_t guest_address, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + guest_address, &be, sizeof(be));
+  std::memcpy(refii::GuestAt(base, guest_address), &be, sizeof(be));
 }
 
 }  // namespace

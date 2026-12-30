@@ -17,9 +17,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 
@@ -27,13 +28,13 @@ namespace {
 
 inline uint32_t LoadGuestU32(const uint8_t* base, uint32_t guest_address) {
   uint32_t be;
-  std::memcpy(&be, base + guest_address, sizeof(be));
+  std::memcpy(&be, refii::GuestAt(base, guest_address), sizeof(be));
   return __builtin_bswap32(be);
 }
 
 inline void StoreGuestU32(uint8_t* base, uint32_t guest_address, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + guest_address, &be, sizeof(be));
+  std::memcpy(refii::GuestAt(base, guest_address), &be, sizeof(be));
 }
 
 }  // namespace
@@ -59,9 +60,9 @@ REX_EXTERN(rex_CECFirearm_Serialize) {
 
   const char tag[] = "NumBullets";
   for (uint32_t i = 0; tag[i] != '\0'; ++i) {
-    base[text_addr + i] = static_cast<uint8_t>(tag[i]);
+    refii::GuestByte(base, text_addr + i) = static_cast<uint8_t>(tag[i]);
   }
-  base[text_addr + sizeof(tag) - 1] = 0;
+  refii::GuestByte(base, text_addr + sizeof(tag) - 1) = 0;
 
   // 1. Construct CStdString(&str, "NumBullets")
   PPCContext work = ctx;

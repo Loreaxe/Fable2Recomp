@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -89,7 +90,7 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnEnter) {
   const uint32_t pres = BookPresentation(base);
   g_abilities_update_said = false;
 
-  base[h + 197u] = 1u;
+  refii::GuestByte(base, h + 197u) = 1u;
   PPCContext find = ctx;
   find.r1.u32 = s.frame;
   find.r3.u32 = LoadU32(base, g + 28u);
@@ -112,7 +113,7 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnEnter) {
     StoreU32(base, item, h + page);
     Call(ctx, base, s.frame, 0x82B49750u, {pages, item});
   }
-  base[h + 168u] = 0u;
+  refii::GuestByte(base, h + 168u) = 0u;
   const uint32_t begin = LoadU32(base, pages + 4u);
   StoreU32(base, h + 192u, begin != 0u ? (LoadU32(base, pages + 8u) - begin) >> 2 : 0u);
   MakeString(ctx, base, s.frame, text, text + 0x10u, "Foreground.Book");
@@ -122,19 +123,19 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnEnter) {
 
   const uint32_t tutorials = Tutorials(base);
   const uint32_t state = Plausible(tutorials) ? LoadU32(base, tutorials + 4u) : 0u;
-  if (Plausible(state) && base[state + 56u] != 0u) {
+  if (Plausible(state) && refii::GuestByte(base, state + 56u) != 0u) {
     Call(ctx, base, s.frame, 0x82450918u, {tutorials, 119u});  // Lua_TutorialManager_CompleteTutorial
     Call(ctx, base, s.frame, 0x8244DAD8u, {state});
     Call(ctx, base, s.frame, 0x821B5260u, {state, 120u});  // lhTutorials_Display
     if ((Call(ctx, base, s.frame, 0x8244DE40u, {state}) & 0xFFu) == 0u) {
-      base[h + 197u] = 0u;
+      refii::GuestByte(base, h + 197u) = 0u;
     }
   }
   DropString(ctx, base, s.frame, text);
   if (begin != 0u) {
     Call(ctx, base, s.frame, 0x8221BD38u, {begin});  // Render_FreeD3DObject
   }
-  Said("abilities (14)", "OnEnter", h, owner, base[h + 197u]);
+  Said("abilities (14)", "OnEnter", h, owner, refii::GuestByte(base, h + 197u));
 }
 
 // Update TU1 0x826C23A8 / disc 0x8259E358. Kept: with the blade up (h+620), only the will-assign
@@ -155,7 +156,7 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_Update) {
   REX_FUNC_PROLOGUE();
   const uint32_t h = ctx.r3.u32;
   const Scratch s = Claim(ctx);
-  if (base[h + 620u] != 0u) {
+  if (refii::GuestByte(base, h + 620u) != 0u) {
     Call(ctx, base, s.frame, 0x822CFC78u, {h + 332u});
   } else {
     const uint32_t row = s.data;  // {type, id, String1, String2}
@@ -173,19 +174,19 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_Update) {
     DropString(ctx, base, s.frame, row + 12u);
     DropString(ctx, base, s.frame, row + 8u);
     const bool ability = type != 301u && type != 23u;
-    base[h + 196u] = ability ? 1u : 0u;
+    refii::GuestByte(base, h + 196u) = ability ? 1u : 0u;
     const uint32_t tutorials = Tutorials(base);
     const uint32_t state = Plausible(tutorials) ? LoadU32(base, tutorials + 4u) : 0u;
     if (id != LoadU32(base, h + 624u)) {
-      if (ability && Plausible(state) && base[state + 56u] != 0u) {
+      if (ability && Plausible(state) && refii::GuestByte(base, state + 56u) != 0u) {
         PPCContext arm = ctx;
         arm.r1.u32 = s.frame;
         arm.r3.u32 = h + 628u;
         arm.f1.f64 = 2.0;
         refii::mods::CallGuest(arm, base, Address(0x828C36D0u));
-      } else if (!ability && base[h + 629u] != 0u) {
-        base[h + 628u] = 0u;
-        base[h + 629u] = 0u;
+      } else if (!ability && refii::GuestByte(base, h + 629u) != 0u) {
+        refii::GuestByte(base, h + 628u) = 0u;
+        refii::GuestByte(base, h + 629u) = 0u;
       }
       if (ability) {
         // The edge's page fill ran the gate for the new row (0x826C3870) and drew Discard by it; its
@@ -198,17 +199,17 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_Update) {
       }
       StoreU32(base, h + 624u, id);
     }
-    if (base[h + 629u] != 0u && (Call(ctx, base, s.frame, 0x828C3748u, {h + 628u}) & 0xFFu) != 0u) {
+    if (refii::GuestByte(base, h + 629u) != 0u && (Call(ctx, base, s.frame, 0x828C3748u, {h + 628u}) & 0xFFu) != 0u) {
       bool run = true;
-      if (base[h + 197u] != 0u) {
+      if (refii::GuestByte(base, h + 197u) != 0u) {
         run = (Call(ctx, base, s.frame, 0x8244DE40u, {state}) & 0xFFu) == 0u;
         if (run) {
-          base[h + 197u] = 0u;
+          refii::GuestByte(base, h + 197u) = 0u;
         }
       }
       if (run) {
-        base[h + 628u] = 0u;
-        base[h + 629u] = 0u;
+        refii::GuestByte(base, h + 628u) = 0u;
+        refii::GuestByte(base, h + 629u) = 0u;
         Call(ctx, base, s.frame, 0x826C3FD0u, {h});
         REXLOG_INFO("Refii screen stub: abilities (14) — the highlighted ability's tutorial check ran (row id "
                     "0x{:08X})", id);
@@ -251,7 +252,7 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnScreenAction) {
   const uint32_t code = ctx.r4.u32;
   const uint32_t player = ctx.r5.u32;
   Said("abilities (14)", "OnScreenAction", h, code, player);
-  if (base[h + 620u] == 0u) {
+  if (refii::GuestByte(base, h + 620u) == 0u) {
     return;
   }
   const Scratch s = Claim(ctx);
@@ -294,13 +295,13 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnExit) {
   const uint32_t h = ctx.r3.u32;
   const Scratch s = Claim(ctx);
   Call(ctx, base, s.frame, 0x826D5C30u, {h});
-  if (base[h + 620u] != 0u) {
+  if (refii::GuestByte(base, h + 620u) != 0u) {
     Call(ctx, base, s.frame, 0x826C25C0u, {h});
   }
   const uint32_t tutorials = Tutorials(base);
   const uint32_t state = Plausible(tutorials) ? LoadU32(base, tutorials + 4u) : 0u;
   bool reset = false;
-  if (base[h + 197u] != 0u && (Call(ctx, base, s.frame, 0x8244DE40u, {state}) & 0xFFu) != 0u) {
+  if (refii::GuestByte(base, h + 197u) != 0u && (Call(ctx, base, s.frame, 0x8244DE40u, {state}) & 0xFFu) != 0u) {
     Call(ctx, base, s.frame, 0x82450988u, {tutorials, 120u});  // Lua_TutorialManager_ResetTutorial
     reset = true;
   }

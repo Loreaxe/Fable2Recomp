@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "vfs_hooks_private.h"
 #include "core/fable2_entity_walk.h"
+#include "core/hooked_frame.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/players_state.h"
 #include "core/precise_sleep.h"
@@ -74,9 +75,9 @@ bool TakeMark(uint32_t& mark, uint32_t r1) {
 }
 }  // namespace
 
-void RefiiEnginePresentCall(PPCRegister& r1) { t_engine_present_call = r1.u32; }
+void RefiiEnginePresentCall(PPCContext& ctx) { t_engine_present_call = refii::HookedFrame(ctx); }
 
-void RefiiEngineIdleWaitCall(PPCRegister& r1) { t_engine_idle_wait_call = r1.u32; }
+void RefiiEngineIdleWaitCall(PPCContext& ctx) { t_engine_idle_wait_call = refii::HookedFrame(ctx); }
 
 REX_EXTERN(rex_lhRenderer_EndScene) {
   REX_FUNC_PROLOGUE();

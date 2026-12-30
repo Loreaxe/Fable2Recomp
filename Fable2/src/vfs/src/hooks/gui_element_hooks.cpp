@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_build.h"
 #include "core/headless_presentation.h"
 #include "gui/gui_told_statements.h"
@@ -384,7 +385,7 @@ REX_EXTERN(rex_lhGuiElement_CompoundedOpacity) {
 REX_EXTERN(rex_lhHudParticle_Update) {
     const uint32_t changed = ctx.r5.u32;
     if (base != nullptr && changed >= 0x10000u) {
-        base[changed] = 0u;
+        refii::GuestByte(base, changed) = 0u;
     }
     static std::atomic<bool> said{false};
     if (!said.exchange(true)) {

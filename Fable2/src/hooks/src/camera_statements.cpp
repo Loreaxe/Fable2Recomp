@@ -31,7 +31,8 @@
 #include <unordered_map>
 
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/camera_statements.h"
 #include "core/guest_build.h"
@@ -336,7 +337,7 @@ REX_EXTERN(rex_lhCameraManager_Block) {
     return;
   }
   uint8_t bytes[kBlockBytes];
-  std::memcpy(bytes, base + block, kBlockBytes);
+  std::memcpy(bytes, refii::GuestAt(base, block), kBlockBytes);
   if (!BlockChanged(manager, bytes)) {
     return;
   }

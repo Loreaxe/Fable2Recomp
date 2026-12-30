@@ -17,78 +17,23 @@ public static class CodegenTransforms
     /// <summary>The generator's file recording which recompiled shard each guest function belongs to.</summary>
     public const string PartitionFile = "codegen.partition.json";
 
-    /// <summary>The legacy process-wide interrupt-lock block emitted into <c>refii_pch.h</c> by older generators.</summary>
-    public const string ProcessWideGuestLock = """
-        inline std::atomic<i32>& ppc_global_lock_count_() {
-          static std::atomic<i32> count{0};
-          return count;
-        }
-
-        #define REX_CHECK_GLOBAL_LOCK()                                        \
-          ([&]() -> u64 {                                                      \
-            auto lock_ = rex::thread::global_critical_region::AcquireDirect(); \
-            return ppc_global_lock_count_().load() ? 0 : 0x8000;               \
-          }())
-
-        #define REX_ENTER_GLOBAL_LOCK()                          \
-          do {                                                   \
-            rex::thread::global_critical_region::mutex().lock(); \
-            ppc_global_lock_count_().fetch_add(1);               \
-          } while (0)
-
-        #define REX_LEAVE_GLOBAL_LOCK()                                                           \
-          do {                                                                                    \
-            auto old_count_ = ppc_global_lock_count_().fetch_sub(1);                              \
-            assert(old_count_ >= 1 && "LeaveGlobalLock called without matching EnterGlobalLock"); \
-            rex::thread::global_critical_region::mutex().unlock();                                \
-          } while (0)
-
-        """;
-
-    /// <summary>The zero-mutex thread-local interrupt-disable depth block emitted by the current SDK template.</summary>
-    public const string ThreadLocalGuestLock = """
-        // The guest's own interrupt-disable depth on THIS thread. mfmsr only asks whether the
-        // calling thread is inside such a section, and only the thread holding the global critical
-        // region can be, so its own depth answers without taking the lock. A process-wide count read
-        // under the lock gave the same answer for a mutex round trip per guest interlocked operation.
-        inline i32& ppc_global_lock_depth_() {
-          static thread_local i32 depth = 0;
-          return depth;
-        }
-
-        #define REX_CHECK_GLOBAL_LOCK() (ppc_global_lock_depth_() ? u64(0) : u64(0x8000))
-
-        #define REX_ENTER_GLOBAL_LOCK()                          \
-          do {                                                   \
-            rex::thread::global_critical_region::mutex().lock(); \
-            ++ppc_global_lock_depth_();                          \
-          } while (0)
-
-        #define REX_LEAVE_GLOBAL_LOCK()                                                    \
-          do {                                                                             \
-            assert(ppc_global_lock_depth_() >= 1 &&                                        \
-                   "LeaveGlobalLock called without matching EnterGlobalLock");             \
-            --ppc_global_lock_depth_();                                                    \
-            rex::thread::global_critical_region::mutex().unlock();                         \
-          } while (0)
-
-        """;
+    private static readonly Regex ModuleObjectPattern = new(
+        @"^rex::kernel::RecompiledModule& [A-Za-z_][A-Za-z0-9_]*\(\) \{\r?\n" +
+        @"[ \t]*static rex::kernel::RecompiledModule module\(""[^""\r\n]*"", [A-Za-z_][A-Za-z0-9_]*\);\r?\n" +
+        @"[ \t]*return module;\r?\n\}\r?\n",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     /// <summary>
-    /// Upgrades an older generator's <c>refii_pch.h</c> process-wide interrupt lock to thread-local depth.
+    /// Takes the <c>rex::kernel::RecompiledModule</c> object out of the generated init unit. Our host builds
+    /// its own over the image the module exports, and the object's class is the SDK's C++, which a module
+    /// built by another C++ compiler (Windows) cannot link.
     /// </summary>
-    /// <param name="header">Fresh generator output for <c>refii_pch.h</c>.</param>
-    /// <returns>The header with the process-wide block replaced once, or unchanged when absent.</returns>
-    public static string ThreadLocalLockDepth(string header)
+    /// <param name="initSource">Fresh generator output for <c>{prefix}_init.cpp</c>.</param>
+    /// <returns>The unit without the accessor, or unchanged when it is not there exactly once.</returns>
+    public static string WithoutModuleObject(string initSource)
     {
-        string old = ProcessWideGuestLock.ReplaceLineEndings("\n");
-        int at = header.IndexOf(old, StringComparison.Ordinal);
-        if (at < 0 || header.IndexOf(old, at + 1, StringComparison.Ordinal) >= 0)
-        {
-            return header;
-        }
-
-        return header.Remove(at, old.Length).Insert(at, ThreadLocalGuestLock.ReplaceLineEndings("\n"));
+        MatchCollection found = ModuleObjectPattern.Matches(initSource);
+        return found.Count == 1 ? initSource.Remove(found[0].Index, found[0].Length) : initSource;
     }
 
     private static readonly Regex SetFunctionLinePattern = new(
@@ -103,14 +48,14 @@ public static class CodegenTransforms
     {
         string normalized = Regex.Replace(body.Trim(), @"\s+", " ");
         return normalized ==
-               "for (const PPCFuncMapping* m = PPCFuncMappings; m->guest != 0 || m->host != nullptr; ++m) { if (m->host != nullptr) { registrar->SetFunction(static_cast<uint32_t>(m->guest), m->host); } }" ||
+               "for (const PPCFuncMapping* m = kPPCFuncMappings; m->address != 0 || m->host != nullptr; ++m) { if (m->host != nullptr) { registrar->SetFunction(static_cast<uint32_t>(m->address), m->host); } }" ||
                normalized ==
-               "for (const PPCFuncMapping* m = PPCFuncMappings; m->guest != 0; ++m) { if (m->host != nullptr) { registrar->SetFunction(static_cast<uint32_t>(m->guest), m->host); } }";
+               "for (const PPCFuncMapping* m = kPPCFuncMappings; m->address != 0; ++m) { if (m->host != nullptr) { registrar->SetFunction(static_cast<uint32_t>(m->address), m->host); } }";
     }
 
     private static bool TryMatchFuncMappings(IReadOnlyList<(ulong Address, string Symbol)> calls, string initSource)
     {
-        int tableIndex = initSource.IndexOf("PPCFuncMapping PPCFuncMappings[]", StringComparison.Ordinal);
+        int tableIndex = initSource.IndexOf("PPCFuncMapping kPPCFuncMappings[]", StringComparison.Ordinal);
         if (tableIndex < 0)
         {
             return false;
@@ -163,14 +108,14 @@ public static class CodegenTransforms
     }
 
     /// <summary>
-    /// Rewrites generated function registration into a compact loop over <c>PPCFuncMappings[]</c> (skipping
+    /// Rewrites generated function registration into a compact loop over <c>kPPCFuncMappings[]</c> (skipping
     /// the 130k-declaration <c>_funcs.h</c> header) when <paramref name="initSource"/> proves an exact
     /// 1-to-1 <c>(address, symbol)</c> match, or falls back to <see cref="BoundRegistration"/> otherwise.
     /// </summary>
     /// <param name="registerSource">Fresh generator output for <c>{prefix}_register.cpp</c>.</param>
-    /// <param name="initSource">Optional sibling <c>{prefix}_init.cpp</c> defining <c>PPCFuncMappings[]</c>.</param>
+    /// <param name="initSource">Optional sibling <c>{prefix}_init.cpp</c> defining <c>kPPCFuncMappings[]</c>.</param>
     /// <param name="functionName">Generated registration function name (defaults to <c>refii_RegisterFunctions</c>).</param>
-    /// <returns>Table-driven registration TU when verified against <c>PPCFuncMappings</c>, or bounded helper chunks.</returns>
+    /// <returns>Table-driven registration TU when verified against <c>kPPCFuncMappings</c>, or bounded helper chunks.</returns>
     public static string OptimizeRegistration(
         string registerSource,
         string? initSource,
@@ -178,7 +123,7 @@ public static class CodegenTransforms
     {
         var match = Regex.Match(
             registerSource,
-            @"\A(?<head>.*?)void " + Regex.Escape(functionName) + @"\(rex::runtime::IModuleRegistrar\* registrar\)\s*\{(?<body>.*?)\}\s*\z",
+            @"\A(?<head>.*?)void " + Regex.Escape(functionName) + @"\(rex::kernel::IFunctionRegistrar\* registrar\)\s*\{(?<body>.*?)\}\s*\z",
             RegexOptions.Singleline);
         if (!match.Success)
         {
@@ -213,8 +158,11 @@ public static class CodegenTransforms
             parsedCalls.Add((addr, callMatch.Groups["sym"].Value));
         }
 
+        // The register file also defines the functions that forward an import to another module, when a
+        // game has any. The compact form would lose them.
         if (parsedCalls.Count > 0 &&
             !string.IsNullOrEmpty(initSource) &&
+            !match.Groups["head"].Value.Contains("DEFINE_REX_FUNC", StringComparison.Ordinal) &&
             TryMatchFuncMappings(parsedCalls, initSource))
         {
             string prefix = functionName.EndsWith("_RegisterFunctions", StringComparison.Ordinal) &&
@@ -227,11 +175,11 @@ public static class CodegenTransforms
                 "// ReXGlue Generated - " + prefix + " Function Registration\n" +
                 "//=============================================================================\n\n" +
                 "#include \"" + prefix + "_pch.h\"\n" +
-                "#include <rex/system/function_dispatcher.h>\n\n" +
-                "void " + functionName + "(rex::runtime::IModuleRegistrar* registrar) {\n" +
-                "  for (const PPCFuncMapping* m = PPCFuncMappings; m->guest != 0 || m->host != nullptr; ++m) {\n" +
+                "#include <rex/kernel/function_dispatcher.h>\n\n" +
+                "void " + functionName + "(rex::kernel::IFunctionRegistrar* registrar) {\n" +
+                "  for (const PPCFuncMapping* m = kPPCFuncMappings; m->address != 0 || m->host != nullptr; ++m) {\n" +
                 "    if (m->host != nullptr) {\n" +
-                "      registrar->SetFunction(static_cast<uint32_t>(m->guest), m->host);\n" +
+                "      registrar->SetFunction(static_cast<uint32_t>(m->address), m->host);\n" +
                 "    }\n" +
                 "  }\n" +
                 "}\n";
@@ -251,7 +199,7 @@ public static class CodegenTransforms
     {
         var match = Regex.Match(
             source,
-            @"\A(?<head>.*?)void " + Regex.Escape(functionName) + @"\(rex::runtime::IModuleRegistrar\* registrar\)\s*\{(?<body>.*?)\}\s*\z",
+            @"\A(?<head>.*?)void " + Regex.Escape(functionName) + @"\(rex::kernel::IFunctionRegistrar\* registrar\)\s*\{(?<body>.*?)\}\s*\z",
             RegexOptions.Singleline);
         if (!match.Success)
         {
@@ -289,7 +237,7 @@ public static class CodegenTransforms
                 .Append(functionName)
                 .Append("_PhonePart_")
                 .Append(part)
-                .Append("(rex::runtime::IModuleRegistrar* registrar) {\n");
+                .Append("(rex::kernel::IFunctionRegistrar* registrar) {\n");
             for (int index = part * perPart; index < Math.Min(calls.Length, (part + 1) * perPart); index++)
             {
                 text.Append("  ").Append(calls[index]).Append('\n');
@@ -298,7 +246,7 @@ public static class CodegenTransforms
             text.Append("}\n\n");
         }
 
-        text.Append("void ").Append(functionName).Append("(rex::runtime::IModuleRegistrar* registrar) {\n");
+        text.Append("void ").Append(functionName).Append("(rex::kernel::IFunctionRegistrar* registrar) {\n");
         for (int part = 0; part < parts; part++)
         {
             text.Append("  ").Append(functionName).Append("_PhonePart_").Append(part).Append("(registrar);\n");

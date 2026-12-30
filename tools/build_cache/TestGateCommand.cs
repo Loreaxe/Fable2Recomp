@@ -84,7 +84,7 @@ public static class TestGateCommand
         // External repository assets read directly by tests via [CallerFilePath].
         string pchTemplate = Path.Combine(
             options.RepoRoot,
-            "rexglue-net", "shadow", "rexglue-sdk", "resources", "templates", "codegen", "pch_h.inja");
+            "rexglue-net", "rexglue-sdk", "resources", "templates", "codegen", "pch_h.inja");
         if (File.Exists(pchTemplate))
         {
             FileHashIndex.AppendString(manifest, "FILE:pch_h.inja");

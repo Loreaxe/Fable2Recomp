@@ -13,7 +13,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/mod_values.h"
@@ -63,7 +64,7 @@ std::string NameLine(const uint8_t* base, uint32_t handle) {
   const uint32_t chars = Plausible(block) ? LoadU32(base, block) : 0u;
   std::string out;
   for (uint32_t i = 0; Plausible(chars) && i < 128u; ++i) {
-    const char c = static_cast<char>(base[chars + i]);
+    const char c = static_cast<char>(refii::GuestByte(base, chars + i));
     if (c == 0) break;
     if (c == '\'' || c == ',' || c == '\n' || c == '\r') continue;
     out.push_back(c);
@@ -151,11 +152,11 @@ REX_EXTERN(rex_CGUIReceiveItems_DrawCard) {
   std::snprintf(fields, sizeof(fields),
                 "up=1,peer=%u,front=1,usable=%u,record=%u,icon=%u,title=%u,desc=%u,extra=%u,amount=%u,"
                 "name='%s'",
-                base[h + 324u] != 0u ? 1u : 0u, base[h + 80u] != 0u ? 1u : 0u, CardRecordOf(h),
+                refii::GuestByte(base, h + 324u) != 0u ? 1u : 0u, refii::GuestByte(base, h + 80u) != 0u ? 1u : 0u, CardRecordOf(h),
                 LoadU32(base, h + 56u), LoadU32(base, h + 60u), LoadU32(base, h + 64u), extra, amount,
                 NameLine(base, h + 76u).c_str());
   refii::mods::PostEvent(kCardKind, fields);
-  base[h + 81u] = 1u;
+  refii::GuestByte(base, h + 81u) = 1u;
   const Scratch s = Claim(ctx);
   Call(ctx, base, s.frame, 0x828C3358u, {h + 24u});
   REXLOG_INFO("Refii screen stub: received item (8) — the card stated ({})", fields);
@@ -174,7 +175,7 @@ REX_EXTERN(rex_lhGuiReceiveItemsScreen_OnEnter) {
   const Scratch s = Claim(ctx);
   Call(ctx, base, s.frame, 0x828C2F38u, {h + 24u});
   Call(ctx, base, s.frame, 0x828C33F0u, {h + 24u, Address(0x834986BCu)});
-  base[h + 52u] = 1u;
+  refii::GuestByte(base, h + 52u) = 1u;
   {
     PPCContext arm = ctx;
     arm.r1.u32 = s.frame;
@@ -182,7 +183,7 @@ REX_EXTERN(rex_lhGuiReceiveItemsScreen_OnEnter) {
     arm.f1.f64 = 1.0;
     refii::mods::CallGuest(arm, base, Address(0x828C36D0u));
   }
-  base[h + 324u] = 0u;
+  refii::GuestByte(base, h + 324u) = 0u;
   Said("received item (8)", "OnEnter", h);
 }
 
@@ -195,8 +196,8 @@ REX_EXTERN(rex_lhGuiReceiveItemsScreen_OnEnter) {
 REX_EXTERN(rex_lhGuiReceiveItemsScreen_Update) {
   REX_FUNC_PROLOGUE();
   const uint32_t h = ctx.r3.u32;
-  if (base[h + 81u] == 0u) {
-    base[h + 81u] = 1u;
+  if (refii::GuestByte(base, h + 81u) == 0u) {
+    refii::GuestByte(base, h + 81u) = 1u;
     PPCContext draw = ctx;
     draw.r1.u32 = Claim(ctx).frame;
     draw.r3.u32 = h;
@@ -223,7 +224,7 @@ REX_EXTERN(rex_CGUIReceiveItems_OnLeave) {
   Call(ctx, base, s.frame, 0x826D5C30u, {h});
   Call(ctx, base, s.frame, 0x827A0E18u, {h + 32u});
   Call(ctx, base, s.frame, 0x828C3FD8u, {h + 96u});
-  base[h + 325u] = 0u;
+  refii::GuestByte(base, h + 325u) = 0u;
   refii::mods::PostEvent(kCardKind, "up=0");
   Said("received item (8)", "OnLeave", h);
   if (g_card_owner_before >= 0) {
@@ -284,7 +285,7 @@ bool DispatchCard(PPCContext& ctx, uint8_t* base, uint32_t player, const std::st
     return true;
   }
   if (verb == "equip") {
-    if (base[h + 80u] == 0u) {
+    if (GuestByte(base, h + 80u) == 0u) {
       REXLOG_INFO("Refii guest-tick pump: Card:{}:equip — the card's item cannot be used now, refused", player);
       return true;
     }

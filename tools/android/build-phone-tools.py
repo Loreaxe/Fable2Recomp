@@ -4,11 +4,11 @@
 The phone generates, compiles and links its own game module (docs/android.md). Its tools are built
 here: the ReXGlue generator and the phone bridge from this checkout (cmake/refii_android.cmake,
 REFII_ANDROID_PHONE_TOOLS), and Clang and LLD from an LLVM source tree at the NDK's own LLVM
-revision. The NDK's sysroot and Clang resources and the SDK's third-party headers are laid beside
-them. The output is what pack-phone-bundle.py --tools-from (build-apk.toml's phone_tools_from)
+revision. The NDK's sysroot and Clang resources and the licences of what the SDK carries are laid
+beside them. The output is what pack-phone-bundle.py --tools-from (build-apk.toml's phone_tools_from)
 takes; pack-phone-bundle.py lays this checkout's headers, hooks and runtime over it.
 
-Needs NDK r28c, CMake 3.25+, Ninja, a build-native.py output of this checkout (its build tree is
+Needs NDK r29, CMake 3.25+, Ninja, a build-native.py output of this checkout (its build tree is
 configured again with the phone tools on) and, for Clang and LLD, llvm-project at
 tools/android/NATIVE.md's pin. No download happens here.
 """
@@ -28,24 +28,9 @@ from android_common import inspect_elf, sha256  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 API = 31
-NDK_REVISION = '28.2.13676358'
-LLVM_PIN = '97a699bf4812a18fb657c2779f5296a4ab2694d2'
+NDK_REVISION = '29.0.14206865'
+LLVM_PIN = '5e96669f06077099aa41290cdb4c5e6fa0f59349'
 TOOLS = ('librefii_clang.so', 'librefii_lld.so', 'librefii_codegen.so', 'librefii_phone_bridge.so')
-# The SDK's third-party headers the hooks include, by bundle folder: (SDK folder, include folders).
-THIRD_PARTY = {
-    'fmt': ('fmt', ['include']), 'spdlog': ('spdlog', ['include']), 'simde': ('simde', ['simde']),
-    'sdl3': ('sdl3', ['include']), 'vulkan-headers': ('vulkan-headers', ['include']),
-    'vulkan-memory-allocator': ('vulkan-memory-allocator', ['include']),
-    'tomlplusplus': ('tomlplusplus', ['include']), 'spirv-tools': ('spirv-tools', ['include']),
-    'tracy': ('tracy', ['public']),
-}
-LICENSES = {
-    'fmt-LICENSE': 'fmt/LICENSE', 'spdlog-LICENSE': 'spdlog/LICENSE', 'simde-COPYING': 'simde/COPYING',
-    'sdl3-LICENSE.txt': 'sdl3/LICENSE.txt', 'vulkan-headers-LICENSE.md': 'vulkan-headers/LICENSE.md',
-    'vulkan-memory-allocator-LICENSE.txt': 'vulkan-memory-allocator/LICENSE.txt',
-    'tomlplusplus-LICENSE': 'tomlplusplus/LICENSE', 'spirv-tools-LICENSE': 'spirv-tools/LICENSE',
-    'tracy-LICENSE': 'tracy/LICENSE', 'xxHash-LICENSE': 'xxHash/LICENSE',
-}
 OTHER_ABIS = ('arm-linux-androideabi', 'i686-linux-android', 'x86_64-linux-android', 'riscv64-linux-android')
 
 
@@ -80,10 +65,8 @@ def build_checkout_tools(native: Path, ndk_host: Path, tools: Path, logs: Path, 
     if not (build / 'CMakeCache.txt').is_file():
         raise ValueError(f'{native} is not a build-native.py output (no build/CMakeCache.txt)')
     run(['cmake', '-S', REPO, '-B', build, '-DREFII_ANDROID_PHONE_TOOLS=ON'], logs / 'tools-configure.log')
-    # RexNet's crates link through the NDK's bare clang (build-native.py says why).
     run(['cmake', '--build', build, '--target', 'refii_phone_codegen', 'refii_phone_bridge', '--parallel', str(jobs)],
-        logs / 'tools-build.log', env={'CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS':
-                                       f'-Clink-arg=--target=aarch64-linux-android{API}'})
+        logs / 'tools-build.log')
     for name in ('librefii_codegen.so', 'librefii_phone_bridge.so'):
         strip(ndk_host, build / 'phone-tools' / name, tools / name)
 
@@ -97,7 +80,7 @@ def build_llvm(llvm: Path, ndk: Path, ndk_host: Path, work: Path, tools: Path, l
     common = ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DLLVM_TARGETS_TO_BUILD=AArch64',
               '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_INCLUDE_EXAMPLES=OFF', '-DLLVM_INCLUDE_BENCHMARKS=OFF',
               '-DLLVM_ENABLE_ZLIB=OFF', '-DLLVM_ENABLE_ZSTD=OFF', '-DLLVM_ENABLE_LIBXML2=OFF',
-              '-DLLVM_ENABLE_TERMINFO=OFF', '-DCLANG_ENABLE_ARCMT=OFF', '-DCLANG_ENABLE_STATIC_ANALYZER=OFF']
+              '-DLLVM_ENABLE_TERMINFO=OFF', '-DCLANG_ENABLE_STATIC_ANALYZER=OFF']
     # The host build uses the host's C++ library, and this LLVM's headers take <cstdint> for granted
     # (newer libstdc++ no longer brings it in with <string>).
     run(['cmake', '-S', llvm / 'llvm', '-B', host, *common, '-DLLVM_ENABLE_PROJECTS=clang',
@@ -131,9 +114,9 @@ def build_llvm(llvm: Path, ndk: Path, ndk_host: Path, work: Path, tools: Path, l
     strip(ndk_host, lld, tools / 'librefii_lld.so')
 
 
-def lay_data(ndk_host: Path, data: Path, sdk: Path) -> None:
+def lay_data(ndk_host: Path, data: Path, sdk_package: Path) -> None:
     """The bundle's data that is neither this checkout's nor built: the NDK's ARM64 sysroot for API 31,
-    its Clang resources, and the SDK's third-party headers and licences."""
+    its Clang resources, and the licences the SDK package installs for itself and all it carries."""
     sysroot = ndk_host / 'sysroot/usr'
     shutil.copytree(sysroot / 'include', data / 'sysroot/usr/include',
                     ignore=lambda folder, names: [n for n in names if n in OTHER_ABIS])
@@ -153,17 +136,11 @@ def lay_data(ndk_host: Path, data: Path, sdk: Path) -> None:
     if (resources / 'lib/linux/aarch64').is_dir():
         shutil.copytree(resources / 'lib/linux/aarch64', linux / 'aarch64',
                         ignore=lambda folder, names: [n for n in names if n.startswith(('libFuzzer', 'libomp', 'lldb'))])
-    for name, (folder, includes) in THIRD_PARTY.items():
-        for include in includes:
-            source = sdk / 'thirdparty' / folder / include
-            if not source.is_dir():
-                raise ValueError('Missing SDK third-party headers: ' + str(source))
-            shutil.copytree(source, data / 'sdk/thirdparty' / name / include)
     licences = data / 'licenses'
-    licences.mkdir()
-    for name, relative in LICENSES.items():
-        shutil.copyfile(sdk / 'thirdparty' / relative, licences / name)
-    shutil.copyfile(sdk / 'LICENSE', licences / 'ReXGlue-LICENSE')
+    if not (sdk_package / 'licenses/LICENSE').is_file():
+        raise ValueError('The ReXGlue SDK package has no licenses folder: ' + str(sdk_package))
+    shutil.copytree(sdk_package / 'licenses', licences)
+    (licences / 'LICENSE').rename(licences / 'ReXGlue-LICENSE')
     ndk = ndk_host.parents[3]
     shutil.copyfile(ndk / 'NOTICE', licences / 'NDK-NOTICE')
     shutil.copyfile(ndk_host / 'NOTICE', licences / 'NDK-toolchain-NOTICE')
@@ -171,7 +148,7 @@ def lay_data(ndk_host: Path, data: Path, sdk: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--ndk', type=Path, required=True, help='NDK r28c')
+    parser.add_argument('--ndk', type=Path, required=True, help='NDK r29')
     parser.add_argument('--native', type=Path, help='a build-native.py --output of this checkout')
     parser.add_argument('--llvm-only', action='store_true', help='build only Clang and LLD (needs --llvm-source), '
                         'for a later --tools-from: they depend on the LLVM pin alone, not on this checkout')
@@ -220,7 +197,7 @@ def main() -> int:
     else:
         for name in ('librefii_clang.so', 'librefii_lld.so'):
             shutil.copy2(args.tools_from.resolve() / 'native' / name, tools / name)
-    lay_data(ndk_host, data, sdk)
+    lay_data(ndk_host, data, args.native.resolve() / 'sdk')
 
     libraries = []
     for name in TOOLS:
@@ -231,7 +208,7 @@ def main() -> int:
         libraries.append(dict(path='native/' + name, sha256=sha256(file), bytes=file.stat().st_size,
                               soname=info['soname'], needed=info['needed'], load_alignment=16384))
     sdk_pin = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=sdk, capture_output=True, text=True).stdout.strip()
-    recipe = dict(Schema=1, Abi='arm64-v8a', Api=API, Ndk=NDK_REVISION, SdkPin=sdk_pin, Includes=[], Hooks=[],
+    recipe = dict(Schema=1, Abi='arm64-v8a', Api=API, Ndk=NDK_REVISION, SdkPin=sdk_pin, Includes=[], Definitions=[], Hooks=[],
                   Fable3Includes=[], Fable3Hooks=[], Files={}, NativeFiles={})
     (data / 'bundle.json').write_text(json.dumps(recipe, indent=2), encoding='utf-8')
     (out / 'native-manifest.json').write_text(json.dumps(dict(

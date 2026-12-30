@@ -2,9 +2,8 @@
 //
 // DEFINES THE rex:: SYMBOLS THE PAYLOAD CALLS, INSIDE THE PAYLOAD. The generated code and
 // the hooks call rex:: functions by their C++ names, and those names cannot be changed —
-// ReXGlue's codegen emits them and is not ours to alter. Shadowing the eleven SDK headers
-// that declare them would work, but this is the same result for one file: define each one
-// here as a forwarder to the C entry in core/rex_payload_bridge.h.
+// ReXGlue's codegen emits them and is not ours to alter. Each one is defined here as a
+// forwarder to the C entry in core/rex_payload_bridge.h.
 //
 // The mangled name is then RESOLVED WITHIN THE MODULE rather than imported, so nothing
 // crosses to the host but C. That is what lets a payload built by the player's compiler —
@@ -14,338 +13,123 @@
 // refii_runtime as well would give the host two definitions of every one of these.
 //
 // COMPILED -fvisibility=hidden, and it does not work without that. These definitions collide
-// with librexruntime's own, and the payload is dlopen'd RTLD_GLOBAL — the global scope is
-// searched ahead of refii_runtime's link group, so an EXPORTED copy captures refii_runtime's
-// lazily bound call and rex_bridge_host.cpp's forwarder recurses into itself until the stack
-// ends. Set in src/payload/CMakeLists.txt and in GameCodeBuild.CompileAllAsync, one per build
-// path.
+// with librexbase's and librexppc's own, and the payload is dlopen'd RTLD_GLOBAL — the global
+// scope is searched ahead of refii_runtime's link group, so an EXPORTED copy captures
+// refii_runtime's lazily bound call and rex_bridge_host.cpp's forwarder recurses into itself
+// until the stack ends. Set in src/payload/CMakeLists.txt and in GameCodeBuild.CompileAllAsync,
+// one per build path. ReXGlue 0.16 marks its classes REX_API, which would export the member
+// over that option; the visibility attribute on each definition below is what decides.
 
 #include "core/rex_payload_bridge.h"
 
-#include <cstring>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
+#include <rex/chrono.h>
 
-// For the cvar definitions at the end of this file: FlagEntry, FlagRegistrar and the registry
-// declarations whose out-of-line halves live in the runtime.
-#include <rex/cvar.h>
+#if defined(REFII_PAYLOAD_LOCAL_PPC)
+#include <csetjmp>
+#include <cstdlib>
 
-#include <rex/logging.h>
-#include <rex/thread.h>
-
-#include <rex/chrono/clock.h>
-#include <rex/perf/counter.h>
+#include <rex/platform/dynlib.h>
 #include <rex/ppc/context.h>
-#include <rex/runtime.h>
-#include <rex/system/kernel_state.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/system/xthread.h>
-#include <rex/kernel/xboxkrnl/video.h>
-#include <rex/kernel/xboxkrnl/threading.h>
+#include <rex/ppc/mmio.h>
+#include <rex/ppc/recompiled_code.h>
+#endif
 
-namespace rex::chrono {
-uint64_t Clock::QueryGuestTickCount() { return refii_bridge_rex_query_guest_tick_count(); }
-}  // namespace rex::chrono
-
-namespace rex::runtime {
-
-PPCFunc* ResolveIndirectFunction(uint32_t guest_address) {
-  return reinterpret_cast<PPCFunc*>(refii_bridge_rex_resolve_indirect_function(guest_address));
-}
-
-MMIOHandler* MMIOHandler::global_handler() {
-  return static_cast<MMIOHandler*>(refii_bridge_rex_mmio_global_handler());
-}
-
-bool MMIOHandler::CheckLoad(uint32_t virtual_address, uint32_t* out_value) {
-  return refii_bridge_rex_mmio_check_load(this, virtual_address, out_value) != 0;
-}
-
-bool MMIOHandler::CheckStore(uint32_t virtual_address, uint32_t value) {
-  return refii_bridge_rex_mmio_check_store(this, virtual_address, value) != 0;
-}
-
-}  // namespace rex::runtime
-
-namespace rex::perf {
-void IncrementCounter(CounterId id, int64_t delta) {
-  refii_bridge_rex_increment_counter(static_cast<uint32_t>(id), delta);
-}
-}  // namespace rex::perf
-
-namespace rex::memory {
-
-uint32_t Memory::SystemHeapAlloc(uint32_t size, uint32_t alignment, uint32_t flags) {
-  return refii_bridge_rex_system_heap_alloc(this, size, alignment, flags);
-}
-
-void Memory::SystemHeapFree(uint32_t address, uint32_t* out_region_size) {
-  refii_bridge_rex_system_heap_free(this, address, out_region_size);
-}
-
-const BaseHeap* Memory::LookupHeap(uint32_t address) const {
-  return static_cast<const BaseHeap*>(refii_bridge_rex_lookup_heap(this, address));
-}
-
-bool BaseHeap::QueryRegionInfo(uint32_t base_address, HeapAllocationInfo* out_info) {
-  return refii_bridge_rex_query_region_info(this, base_address, out_info) != 0;
-}
-
-}  // namespace rex::memory
-
-namespace rex {
-Runtime* Runtime::instance() {
-  return static_cast<Runtime*>(refii_bridge_rex_runtime_instance());
-}
-}  // namespace rex
-
-namespace rex::system {
-
-KernelState* kernel_state() {
-  return static_cast<KernelState*>(refii_bridge_rex_kernel_state());
-}
-
-XThread* XThread::GetCurrentThread() {
-  return static_cast<XThread*>(refii_bridge_rex_xthread_current());
-}
-
-bool XThread::IsInThread() { return refii_bridge_rex_xthread_is_in_thread() != 0; }
-
-void XThread::SetLastError(uint32_t error_code) {
-  refii_bridge_rex_xthread_set_last_error(error_code);
-}
-
-void XThread::EnqueueApc(uint32_t normal_routine, uint32_t normal_context, uint32_t arg1,
-                         uint32_t arg2) {
-  refii_bridge_rex_xthread_enqueue_apc(this, normal_routine, normal_context, arg1, arg2);
-}
-
-}  // namespace rex::system
-
-namespace rex::kernel::xboxkrnl {
-
-void VdQueryVideoMode(system::X_VIDEO_MODE* video_mode) {
-  refii_bridge_rex_vd_query_video_mode(video_mode);
-}
-
-uint32_t xeNtSetEvent(uint32_t handle, rex::be<uint32_t>* previous_state_ptr) {
-  return refii_bridge_rex_nt_set_event(handle, previous_state_ptr);
-}
-
-}  // namespace rex::kernel::xboxkrnl
+#if defined(_WIN32)
+#define REFII_PAYLOAD_LOCAL
+#else
+#define REFII_PAYLOAD_LOCAL __attribute__((visibility("hidden")))
+#endif
 
 namespace rex {
 
-// NON-OWNING. The host owns this logger; the payload's shared_ptr aliases it with a no-op
-// deleter so no control block or object is ever freed across the boundary.
-std::shared_ptr<spdlog::logger> GetLogger() {
-  return std::shared_ptr<spdlog::logger>(
-      static_cast<spdlog::logger*>(refii_bridge_rex_default_logger()),
-      [](spdlog::logger*) {});
+// The guest's time base (mftb). refii's own clock modes — off, paced, driven — live behind the
+// C entry; the SDK's clock is only what the entry falls back to.
+REFII_PAYLOAD_LOCAL uint64_t Clock::QueryGuestTickCount() {
+  return refii_bridge_rex_query_guest_tick_count();
 }
 
 }  // namespace rex
 
-namespace rex::thread {
-global_recursive_mutex& global_critical_region::mutex() {
-  static global_recursive_mutex region;
-  return region;
+// THE PPC HELPERS, only where the payload's C++ ABI is not the SDK's: the launcher's Windows build
+// defines REFII_PAYLOAD_LOCAL_PPC, and REX_BUILDING_PPC with it, so the SDK's headers declare these
+// as the module's own instead of imports. Everywhere else the module takes them from librexppc.
+#if defined(REFII_PAYLOAD_LOCAL_PPC)
+
+namespace rex::platform {
+
+std::span<const u8> FindImageSection(const void* image, std::string_view name) {
+  // The one caller names its section by a literal, so the view ends in NUL.
+  size_t size = 0;
+  const uint8_t* data = refii_bridge_rex_find_image_section(image, name.data(), &size);
+  return {data, size};
 }
-}  // namespace rex::thread
 
-namespace spdlog {
-void logger::flush() { refii_bridge_rex_logger_flush(this); }
-}  // namespace spdlog
+}  // namespace rex::platform
 
-// CVARS THE PAYLOAD ITSELF DEFINES. The Lua runtime's sources compile into the payload rather
-// than shipping as a library -- they call the recompiled guest, so they cannot be a DLL and an
-// MSVC static library cannot enter a MinGW link -- and they define ten cvars between them.
-// That makes RegisterFlag, UnregisterFlag and FlagRegistrar::apply_ payload-side references
-// to the runtime's C++ registry, which is exactly what this file exists to avoid.
-//
-// The entry stays HERE, because its setter and getter are std::functions closing over the
-// cvar's own storage and cannot cross. The host is handed the scalars, the text, and one
-// fixed pair of accessors keyed by name; it rebuilds an entry whose closures call back
-// through them. So the registry the launcher and config drive is the real one, with only C
-// in between.
+namespace rex::ppc {
+
 namespace {
 
-// The WHOLE entry, not just the accessors. apply_ has to re-send everything the host was
-// given, so anything dropped here would come back default-constructed and wipe the real
-// registry's copy of it.
-struct PayloadCvar {
-  ::rex::cvar::FlagType type{};
-  std::string category;
-  std::string description;
-  std::string default_value;
-  ::rex::cvar::Lifecycle lifecycle{};
-  bool is_debug_only = false;
-  std::function<bool(std::string_view)> setter;
-  std::function<std::string()> getter;
-};
-
-std::mutex& PayloadCvarMutex() {
-  static std::mutex mutex;
-  return mutex;
+u32 HostRead(void*, u32 address) {
+  return refii_bridge_rex_mmio_load32(address);
 }
 
-std::map<std::string, PayloadCvar, std::less<>>& PayloadCvars() {
-  static std::map<std::string, PayloadCvar, std::less<>> cvars;
-  return cvars;
+void HostWrite(void*, u32 address, u32 value) {
+  refii_bridge_rex_mmio_store32(address, value);
 }
 
 }  // namespace
 
-// The two fixed accessors. Keyed by name so ten cvars need one pair, not ten trampolines.
-extern "C" int32_t refii_payload_cvar_set(const char* name, const char* value) {
-  if (name == nullptr || value == nullptr) {
-    return 0;
-  }
+namespace detail {
 
-  std::function<bool(std::string_view)> setter;
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    auto it = PayloadCvars().find(name);
-    if (it == PayloadCvars().end()) {
-      return 0;
-    }
-    setter = it->second.setter;
-  }
-  return setter && setter(value) ? 1 : 0;
+// The host's own slots hold the devices; the module's copy only leads there.
+MMIORecipient mmio_slots[2]{{nullptr, HostRead, HostWrite}, {nullptr, HostRead, HostWrite}};
+
+}  // namespace detail
+
+PPCFunc* ResolveFunction(u32 guest_address) {
+  return reinterpret_cast<PPCFunc*>(refii_bridge_rex_resolve_indirect_function(guest_address));
 }
 
-extern "C" size_t refii_payload_cvar_get(const char* name, char* out, size_t capacity) {
-  if (name == nullptr) {
-    return 0;
-  }
-
-  std::function<std::string()> getter;
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    auto it = PayloadCvars().find(name);
-    if (it == PayloadCvars().end()) {
-      return 0;
-    }
-    getter = it->second.getter;
-  }
-  if (!getter) {
-    return 0;
-  }
-
-  // The caller-buffer contract: return what was NEEDED, copy only what fits.
-  const std::string value = getter();
-  if (out != nullptr && capacity > 0) {
-    const size_t copied = value.size() < capacity ? value.size() : capacity;
-    std::memcpy(out, value.data(), copied);
-  }
-  return value.size();
+void Trap(PPCContext& ctx, u8* base, u16 trap_type) {
+  refii_bridge_rex_ppc_trap(&ctx, base, trap_type);
 }
 
-namespace rex::cvar {
-
-std::optional<size_t> RegisterFlag(FlagEntry entry) {
-  const std::string name = entry.name;
-
-  PayloadCvar stored;
-  stored.type = entry.type;
-  stored.category = entry.category;
-  stored.description = entry.description;
-  stored.default_value = entry.default_value;
-  stored.lifecycle = entry.lifecycle;
-  stored.is_debug_only = entry.is_debug_only;
-  stored.setter = std::move(entry.setter);
-  stored.getter = std::move(entry.getter);
-
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    PayloadCvars()[name] = std::move(stored);
-  }
-
-  if (refii_bridge_rex_cvar_register(
-          name.c_str(), static_cast<uint32_t>(entry.type), entry.category.c_str(),
-          entry.description.c_str(), entry.default_value.c_str(),
-          static_cast<uint32_t>(entry.lifecycle), entry.is_debug_only ? 1 : 0,
-          &refii_payload_cvar_set, &refii_payload_cvar_get) == 0) {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    PayloadCvars().erase(name);
-    return std::nullopt;
-  }
-
-  // The index the real registry assigned is not reported back: FlagRegistrar only checks
-  // whether the optional has a value, and nothing in the payload uses the number.
-  return std::optional<size_t>(0);
+std::jmp_buf& GetJumpBuffer(u32 address) {
+  return *static_cast<std::jmp_buf*>(refii_bridge_rex_ppc_jump_buffer(address));
 }
 
-void UnregisterFlag(std::string_view name) {
-  const std::string owned(name);
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    PayloadCvars().erase(owned);
-  }
-  refii_bridge_rex_cvar_unregister(owned.c_str());
+// Jumped from here, by the C library whose setjmp filled the buffer.
+void LongJump(u32 address, int value) {
+  std::longjmp(GetJumpBuffer(address), value);
 }
 
-// REGISTERED ALREADY, so a chained mutation has to be replayed. The entry the host holds was
-// built from scalars, so re-registering is how .lifecycle() and .debug_only() land there. The
-// in-tree callers all pass Lifecycle::kHotReload, which the macro already set, so this is a
-// no-op in practice -- it is written to be correct rather than to rely on that.
-//
-// A .validator() cannot be replayed: the custom validator is a std::function and does not
-// cross. Nothing in the payload chains one, and the bridge would have to grow a third
-// accessor if that changed.
-void FlagRegistrar::apply_(std::function<void(FlagEntry&)> fn) {
-  if (!fn || owned_name_.empty()) {
-    return;
-  }
-
-  FlagEntry entry{};
-  entry.name = owned_name_;
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    auto it = PayloadCvars().find(owned_name_);
-    if (it == PayloadCvars().end()) {
-      return;
-    }
-    entry.type = it->second.type;
-    entry.category = it->second.category;
-    entry.description = it->second.description;
-    entry.default_value = it->second.default_value;
-    entry.lifecycle = it->second.lifecycle;
-    entry.is_debug_only = it->second.is_debug_only;
-    entry.setter = it->second.setter;
-    entry.getter = it->second.getter;
-  }
-
-  fn(entry);
-
-  // Write the mutation back to our own copy as well, so a second chained call starts from the
-  // first one's result instead of undoing it.
-  {
-    std::lock_guard<std::mutex> lock(PayloadCvarMutex());
-    auto it = PayloadCvars().find(owned_name_);
-    if (it != PayloadCvars().end()) {
-      it->second.type = entry.type;
-      it->second.category = entry.category;
-      it->second.description = entry.description;
-      it->second.default_value = entry.default_value;
-      it->second.lifecycle = entry.lifecycle;
-      it->second.is_debug_only = entry.is_debug_only;
-    }
-  }
-
-  refii_bridge_rex_cvar_unregister(owned_name_.c_str());
-  refii_bridge_rex_cvar_register(
-      owned_name_.c_str(), static_cast<uint32_t>(entry.type), entry.category.c_str(),
-      entry.description.c_str(), entry.default_value.c_str(),
-      static_cast<uint32_t>(entry.lifecycle), entry.is_debug_only ? 1 : 0,
-      &refii_payload_cvar_set, &refii_payload_cvar_get);
+void UnimplementedInstruction(const char* opcode) {
+  refii_bridge_rex_ppc_unimplemented(opcode);
+  std::abort();
 }
 
-}  // namespace rex::cvar
+u32 MMIOLoad32(u32 address) {
+  return refii_bridge_rex_mmio_load32(address);
+}
+
+void MMIOStore32(u32 address, u32 value) {
+  refii_bridge_rex_mmio_store32(address, value);
+}
+
+u8 MMIOLoad8(u32 address) {
+  return static_cast<u8>(MMIOLoad32(address & ~3u) >> ((3 - (address & 3)) * 8));
+}
+
+u16 MMIOLoad16(u32 address) {
+  return static_cast<u16>(MMIOLoad32(address & ~3u) >> ((2 - (address & 2)) * 8));
+}
+
+void MMIONarrowStore(u32 address, u32 size) {
+  refii_bridge_rex_mmio_narrow_store(address, size);
+  std::abort();
+}
+
+}  // namespace rex::ppc
+
+#endif  // REFII_PAYLOAD_LOCAL_PPC

@@ -3,7 +3,7 @@
 #include "fable2_bridge_internal.h"
 #include "core/guest_tick_queue.h"
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 #include <rex/net/rexnet.h>
 #include <rex/net/rexnet_ffi.h>
 #include <rex/net/pseudonym.h>
@@ -12,7 +12,7 @@
 using namespace refii::hostcore;
 using namespace refii::fable2::bridge;
 
-#if defined(REXGLUE_ENABLE_REXNET)
+#ifdef REXGLUE_ENABLE_REXNET
 namespace refii::fable2::bridge {
 
 /// `g_XrnmNetContext` — IDA names it; `sub_822EDCF0` reads the admit gates off it.
@@ -41,8 +41,8 @@ bool GuestJoinedSession(const uint8_t* base) {
 
 /// Are we hosting, and will we admit a joiner? `hosting \t joinable`.
 uint32_t Fable2NetHostState(char* out, uint32_t capacity) {
-    rex::memory::Memory* memory = SafeKernelMemory();
-    uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0;
     }
@@ -61,8 +61,8 @@ uint32_t Fable2NetHostState(char* out, uint32_t capacity) {
 /// Opens or closes our session to joiners: the pump calls the guest's own
 /// `XboxLive.SetSessionJoinable` (guest_tick_pump.cpp `CoopJoinable:`). 0 when no session exists.
 int Fable2NetSetJoinable(int on) {
-    rex::memory::Memory* memory = SafeKernelMemory();
-    uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     if (base == nullptr || NetContext(base) == 0u) {
         return 0;
     }
@@ -159,7 +159,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCoopHeroSaveName(char* out, uint32_t 
     if (out != nullptr && capacity != 0) out[0] = '\0';
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
     const auto plausible = [](uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; };
     const uint32_t root = GuestWordAt(base, refii::guest::Address(0x83496AB8u));
@@ -180,7 +180,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetHeroLooks(uint32_t* out_face, float* 
     if (out_tan != nullptr) *out_tan = 0.0f;
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
     const auto read_float = [base](uint32_t at) {
         const uint32_t word = GuestWordAt(base, at);
@@ -208,7 +208,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetHeroWeapons(uint32_t* out_melee, uint
     if (out_ranged != nullptr) *out_ranged = 0;
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
 
     const uint32_t hero = ResolvePlayerHero(base);
@@ -240,7 +240,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCoopHeldUids(uint32_t player, uint64_
     if (out_ranged != nullptr) *out_ranged = 0u;
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0u;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0u;
     const auto plausible = [](uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; };
     const uint32_t entity = PlayerEntityForKey(base, player);
@@ -290,7 +290,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCoopSession(uint32_t* out_words, uint
     for (uint32_t i = 0; i < written; ++i) out_words[i] = 0u;
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
     const auto plausible = [](uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; };
 
@@ -326,7 +326,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCoopPlayerEntities(uint32_t* out_one,
     if (out_two != nullptr) *out_two = 0;
     auto* memory = SafeKernelMemory();
     if (memory == nullptr) return 0;
-    uint8_t* base = memory->virtual_membase();
+    uint8_t* base = memory->GetVirtualMembase();
     if (base == nullptr) return 0;
     if (out_one != nullptr) *out_one = PlayerEntityForKey(base, 1u);
     if (out_two != nullptr) *out_two = PlayerEntityForKey(base, 2u);

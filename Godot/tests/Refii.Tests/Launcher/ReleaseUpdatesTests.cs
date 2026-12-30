@@ -112,8 +112,8 @@ public class ReleaseUpdatesTests
         // The package's .app name is dropped, so a renamed app still takes the update.
         AssertThat(ReleaseInstaller.InstallPath("App Name/App Name.app/Contents/MacOS/App Name", macOS: true))
             .IsEqual("Contents/MacOS/App Name");
-        AssertThat(ReleaseInstaller.InstallPath("App Name/App Name.app/Contents/Resources/bin/librefii_core.dylib", macOS: true))
-            .IsEqual("Contents/Resources/bin/librefii_core.dylib");
+        AssertThat(ReleaseInstaller.InstallPath("App Name/App Name.app/Contents/Resources/bin/librefii_runtime.dylib", macOS: true))
+            .IsEqual("Contents/Resources/bin/librefii_runtime.dylib");
         // Beside the bundle: never installed into it.
         AssertThat(ReleaseInstaller.InstallPath("App Name/package-hashes.txt", macOS: true)).IsEqual(string.Empty);
         AssertThat(ReleaseInstaller.InstallPath("App Name/notes/x.app/y", macOS: true)).IsEqual(string.Empty);
@@ -359,8 +359,8 @@ public class ReleaseUpdatesTests
     [TestCase]
     public void AnUpdateRemovesAnotherBuildConfigurationOfALibraryItInstalls()
     {
-        AssertThat(PackageIntegrity.OtherConfigurations("bin/librexruntime.so"))
-            .ContainsExactly("bin/librexruntimerd.so", "bin/librexruntimed.so");
+        AssertThat(PackageIntegrity.OtherConfigurations("bin/librexkernel.so"))
+            .ContainsExactly("bin/librexkernelrd.so", "bin/librexkerneld.so");
         AssertThat(PackageIntegrity.OtherConfigurations("bin/Fable2/refii_vfsrd.dll"))
             .ContainsExactly("bin/Fable2/refii_vfsrdrd.dll", "bin/Fable2/refii_vfsrdd.dll",
                 "bin/Fable2/refii_vfs.dll", "bin/Fable2/refii_vfsd.dll");
@@ -373,15 +373,15 @@ public class ReleaseUpdatesTests
         try
         {
             Directory.CreateDirectory(Path.Combine(install, "bin"));
-            File.WriteAllText(Path.Combine(install, "bin", "librexruntimerd.so"), "an older build's runtime");
+            File.WriteAllText(Path.Combine(install, "bin", "librexkernelrd.so"), "an older build's runtime");
             File.WriteAllText(Path.Combine(install, "bin", "libmine.so"), "the player's");
 
             string package = Package(scratch, "update.zip",
-                ("App/bin/librexruntime.so", "runtime"), ("App/bin/libTracyClient.so", "tracy"));
+                ("App/bin/librexkernel.so", "runtime"), ("App/bin/libTracyClient.so", "tracy"));
             AssertThat(ReleaseInstaller.Extract(package, install)).IsEqual(string.Empty);
 
-            AssertThat(File.Exists(Path.Combine(install, "bin", "librexruntime.so"))).IsTrue();
-            AssertThat(File.Exists(Path.Combine(install, "bin", "librexruntimerd.so"))).IsFalse();
+            AssertThat(File.Exists(Path.Combine(install, "bin", "librexkernel.so"))).IsTrue();
+            AssertThat(File.Exists(Path.Combine(install, "bin", "librexkernelrd.so"))).IsFalse();
             AssertThat(File.ReadAllText(Path.Combine(install, "bin", "libmine.so"))).IsEqual("the player's");
         }
         finally

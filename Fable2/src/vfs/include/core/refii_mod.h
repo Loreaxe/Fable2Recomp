@@ -31,8 +31,9 @@
 //   its native/include/ on this mod's include path; its extern "C" functions link directly, and
 //   its published values are read with refii::mods::Published.
 //
-//   GUEST MEMORY is big-endian at `base + address`; use the helpers below. A raw TU1 address
-//   goes through refii::guest::Address() so it is right on the disc build too.
+//   GUEST MEMORY is big-endian; use the helpers below, or refii::GuestAt(base, address) for a
+//   pointer. `base + address` by hand is wrong from 0xE0000000 up on ARM64 phones and PCs. A raw TU1
+//   address goes through refii::guest::Address() so it is right on the disc build too.
 //
 //   TALK TO GODOT with refii::mods::Publish("<mod>.<name>", value) and read settings with
 //   refii::mods::Setting(...). A mod's HUD piece binds to "mod:<mod>.<name>".
@@ -50,9 +51,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/mod_values.h"
@@ -114,25 +116,19 @@ extern "C" int32_t refii_mod_frontend_screen(PPCContext* ctx, uint8_t* base, cha
 
 
 
-// The generated precompiled header defines the real prologue (the profiler zone, the alignment
-// assumption); this stands in only where it is absent, as in vfs_hooks_private.h.
-#ifndef REX_FUNC_PROLOGUE
-#define REX_FUNC_PROLOGUE() ((void)0)
-#endif
-
 namespace refii::mods {
 
-inline uint8_t LoadU8(const uint8_t* base, uint32_t address) { return base[address]; }
+inline uint8_t LoadU8(const uint8_t* base, uint32_t address) { return GuestByte(base, address); }
 
 inline uint16_t LoadU16(const uint8_t* base, uint32_t address) {
   uint16_t be;
-  std::memcpy(&be, base + address, sizeof(be));
+  std::memcpy(&be, GuestAt(base, address), sizeof(be));
   return __builtin_bswap16(be);
 }
 
 inline uint32_t LoadU32(const uint8_t* base, uint32_t address) {
   uint32_t be;
-  std::memcpy(&be, base + address, sizeof(be));
+  std::memcpy(&be, GuestAt(base, address), sizeof(be));
   return __builtin_bswap32(be);
 }
 
@@ -143,11 +139,11 @@ inline float LoadF32(const uint8_t* base, uint32_t address) {
   return value;
 }
 
-inline void StoreU8(uint8_t* base, uint32_t address, uint8_t value) { base[address] = value; }
+inline void StoreU8(uint8_t* base, uint32_t address, uint8_t value) { GuestByte(base, address) = value; }
 
 inline void StoreU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + address, &be, sizeof(be));
+  std::memcpy(GuestAt(base, address), &be, sizeof(be));
 }
 
 inline void StoreF32(uint8_t* base, uint32_t address, float value) {

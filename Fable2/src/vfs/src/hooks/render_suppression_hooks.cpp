@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include "vfs_hooks_private.h"
 #include "core/entity_walk_common.h"
+#include "core/guest_address.h"
 #include "core/payload_bridge_fable2.h"
 #include "core/rex_payload_bridge.h"
 #include "core/guest_build.h"
@@ -94,7 +95,7 @@ void StateDrawnLights(uint8_t* base, uint32_t view) {
         return 0u;
       }
     } else {
-      std::memcpy(&raw, base + at, sizeof(raw));
+      std::memcpy(&raw, refii::GuestAt(base, at), sizeof(raw));
     }
     return __builtin_bswap32(raw);
   };
@@ -106,7 +107,7 @@ void StateDrawnLights(uint8_t* base, uint32_t view) {
   };
   const auto store32 = [base](uint32_t at, uint32_t value) {
     const uint32_t raw = __builtin_bswap32(value);
-    std::memcpy(base + at, &raw, sizeof(raw));
+    std::memcpy(refii::GuestAt(base, at), &raw, sizeof(raw));
   };
   const auto plausible = [](uint32_t at) { return refii::walk::PlausibleAlignedPointer(at); };
   const uint32_t kStampLight = refii::guest::Address(0x8221FAE0u);
@@ -214,12 +215,12 @@ REX_EXTERN(rex_lhRenderer_DrawScene) {
   // Tag 46 = texture holder (`sub_82A41680`: +80 box).
   const auto load32 = [base](uint32_t at) {
     uint32_t raw;
-    std::memcpy(&raw, base + at, sizeof(raw));
+    std::memcpy(&raw, refii::GuestAt(base, at), sizeof(raw));
     return __builtin_bswap32(raw);
   };
   const auto store32 = [base](uint32_t at, uint32_t value) {
     const uint32_t raw = __builtin_bswap32(value);
-    std::memcpy(base + at, &raw, sizeof(raw));
+    std::memcpy(refii::GuestAt(base, at), &raw, sizeof(raw));
   };
   const auto plausible = [](uint32_t at) { return at >= 0x10000u && at < 0xE0000000u; };
 
@@ -429,22 +430,22 @@ REX_EXTERN(rex_lhRenderView_UpdatePrewarm) {
   if (view < 0x10000u || view >= 0xE0000000u) {
     return;
   }
-  if (base[view + 3692u] != 0u) {
+  if (refii::GuestByte(base, view + 3692u) != 0u) {
     return;
   }
 
   const auto load32 = [base](uint32_t at) {
     uint32_t raw;
-    std::memcpy(&raw, base + at, sizeof(raw));
+    std::memcpy(&raw, refii::GuestAt(base, at), sizeof(raw));
     return __builtin_bswap32(raw);
   };
   const auto store32 = [base](uint32_t at, uint32_t value) {
     const uint32_t raw = __builtin_bswap32(value);
-    std::memcpy(base + at, &raw, sizeof(raw));
+    std::memcpy(refii::GuestAt(base, at), &raw, sizeof(raw));
   };
 
-  base[view + 3692u] = 1u;
-  std::memset(base + refii::guest::Address(0x834BEC48u), 0, sizeof(double));
+  refii::GuestByte(base, view + 3692u) = 1u;
+  std::memset(refii::GuestAt(base, refii::guest::Address(0x834BEC48u)), 0, sizeof(double));
   const uint32_t inner = load32(view + 3676u);
   if (inner >= 0x10000u && inner < 0xE0000000u) {
     store32(inner + 7232u, 250u);

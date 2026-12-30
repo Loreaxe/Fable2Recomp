@@ -29,8 +29,9 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -77,16 +78,16 @@ inline uint32_t CallWithAction(PPCContext& ctx, uint8_t* base, Handler handler, 
   PPCContext work = ctx;
   work.r1.u32 = (ctx.r1.u32 - 0x200u) & ~0xFu;
   const uint32_t record = work.r1.u32 + 0x100u;
-  std::memset(base + record, 0, 32u);
+  std::memset(GuestAt(base, record), 0, 32u);
   const uint32_t code = __builtin_bswap32(action);
-  std::memcpy(base + record, &code, sizeof(code));
+  std::memcpy(GuestAt(base, record), &code, sizeof(code));
   uint32_t bits = 0u;
   std::memcpy(&bits, &x, sizeof(bits));
   bits = __builtin_bswap32(bits);
-  std::memcpy(base + record + 4u, &bits, sizeof(bits));
+  std::memcpy(GuestAt(base, record + 4u), &bits, sizeof(bits));
   std::memcpy(&bits, &value, sizeof(bits));
   bits = __builtin_bswap32(bits);
-  std::memcpy(base + record + 8u, &bits, sizeof(bits));
+  std::memcpy(GuestAt(base, record + 8u), &bits, sizeof(bits));
   work.r3.u64 = owner;
   work.r4.u64 = record;
   work.r5.u64 = player;

@@ -96,7 +96,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetSpotFrustums(float* out, uint32_t cap
     }
     out[0] = 0.0f;
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     uint32_t entries = 0u;
     uint64_t mask = 0u;
@@ -136,7 +136,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicShadowSpheres(float* out, uint
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     const uint32_t scene =
         (base != nullptr && cb.classic_scene != nullptr) ? cb.classic_scene(base) : 0u;
@@ -169,7 +169,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicMists(float* out, uint32_t cap
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     const uint32_t scene =
         (base != nullptr && cb.classic_scene != nullptr) ? cb.classic_scene(base) : 0u;
@@ -214,7 +214,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicThemeTextures(uint32_t* out, u
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     const uint32_t scene =
         (base != nullptr && cb.classic_scene != nullptr) ? cb.classic_scene(base) : 0u;
@@ -251,7 +251,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicLights(float* out, uint32_t ca
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     uint32_t entries = 0u;
     uint64_t mask = 0u;
@@ -303,7 +303,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicLocalLights(float* out, uint32
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     uint32_t entries = 0u;
     uint64_t mask = 0u;
@@ -360,7 +360,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetLightHalos(float* out, uint32_t capac
         return 0u;
     }
     auto* memory = SafeKernelMemory();
-    const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
+    const uint8_t* base = memory != nullptr ? memory->GetVirtualMembase() : nullptr;
     const auto& cb = Title();
     if (base == nullptr || cb.classic_halo_span == nullptr) {
         return 0u;

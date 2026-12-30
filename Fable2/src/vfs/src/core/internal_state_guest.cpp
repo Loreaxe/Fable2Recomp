@@ -124,9 +124,9 @@ void LogLooseStatsMilestone(std::string_view label,
   auto& stats = LooseStats();
   const std::string records =
       stream_record_count == std::numeric_limits<size_t>::max()
-          ? fmt::format("{}", stats.active_stream_records.load(
+          ? std::format("{}", stats.active_stream_records.load(
                                   std::memory_order_relaxed))
-          : fmt::format("{}", stream_record_count);
+          : std::format("{}", stream_record_count);
   REXLOG_INFO("Loose asset stats {}={} vfs_hits={}/{} bank_hits={}/{} "
               "streams={} records={} synthetic={}/{} synthetic_vfs={}/{} "
               "reads={} active_reads={} handles={}/{} pruned={} "
@@ -281,10 +281,10 @@ PPCFunc* FindGuestFunction(uint32_t guest_address) {
     return nullptr;
   }
 
-  for (PPCFuncMapping* mapping = PPCFuncMappings;
-       mapping != nullptr && mapping->host != nullptr;
+  for (const PPCFuncMapping* mapping = kPPCFuncMappings;
+       mapping->address != 0u;
        ++mapping) {
-    if (static_cast<uint32_t>(mapping->guest) == guest_address) {
+    if (static_cast<uint32_t>(mapping->address) == guest_address) {
       return mapping->host;
     }
   }
@@ -528,16 +528,16 @@ bool TrySilentLargePageReserve(PPCContext& ctx, uint8_t* base) {
                            base,
                            candidate,
                            allocation_size,
-                           rex::X_MEM_LARGE_PAGES | rex::X_MEM_RESERVE,
-                           rex::X_PAGE_NOACCESS);
+                           rex::kernel::kXMemLargePages | rex::kernel::kXMemReserve,
+                           rex::kernel::kXPageNoAccess);
       if (reserved != 0) {
         const uint32_t committed =
             CallVirtualAlloc(ctx,
                              base,
                              reserved,
                              allocation_size,
-                             rex::X_MEM_LARGE_PAGES | rex::X_MEM_COMMIT,
-                             rex::X_PAGE_READWRITE);
+                             rex::kernel::kXMemLargePages | rex::kernel::kXMemCommit,
+                             rex::kernel::kXPageReadWrite);
         if (committed != 0) {
           ctx.r3.u32 = reserved;
           return true;
@@ -1095,7 +1095,7 @@ std::string FormatGuestWords(uint8_t* base, uint32_t guest, uint32_t word_count)
       process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
 #endif
   if (copied < 0) {
-    return fmt::format("<unmapped:0x{:08X}>", guest);
+    return std::format("<unmapped:0x{:08X}>", guest);
   }
 
   std::ostringstream stream;
@@ -1105,7 +1105,7 @@ std::string FormatGuestWords(uint8_t* base, uint32_t guest, uint32_t word_count)
       stream << ' ';
     }
     if (index < got) {
-      stream << fmt::format("0x{:08X}", __builtin_bswap32(words[index]));
+      stream << std::format("0x{:08X}", __builtin_bswap32(words[index]));
     } else {
       stream << "<unmapped>";
     }
@@ -1335,7 +1335,7 @@ std::string FormatGuestObjectVTable(uint8_t* base,
     return {};
   }
 
-  return fmt::format("vtable=0x{:08X} slots={}",
+  return std::format("vtable=0x{:08X} slots={}",
                      vtable_guest,
                      FormatGuestWords(base, vtable_guest, slot_count));
 }
@@ -1381,7 +1381,7 @@ std::string DescribeGuestObject(uint8_t* base,
     return "0x00000000";
   }
 
-  return fmt::format("0x{:08X} words={} {}",
+  return std::format("0x{:08X} words={} {}",
                      object_guest,
                      FormatGuestWords(base, object_guest, word_count),
                      FormatGuestObjectVTable(base, object_guest, slot_count));
@@ -1485,7 +1485,7 @@ void LogRefiiVfsChainVerdict(std::string_view chain_id,
   static std::unordered_set<std::string> emitted;
   {
     std::lock_guard<std::mutex> lock(mutex);
-    const std::string key = fmt::format("{}|{}|{}|{}|{}",
+    const std::string key = std::format("{}|{}|{}|{}|{}",
                                         chain_id,
                                         key_asset,
                                         live_boundary,
@@ -1557,7 +1557,7 @@ bool ShouldTraceNativeResourceWrapperApi(std::string_view api, uint32_t lr) {
     return false;
   }
   return ShouldLogRepeatedVfsTraceOperation(
-      fmt::format("NativeResourceWrapper{}", api), 32);
+      std::format("NativeResourceWrapper{}", api), 32);
 }
 
 bool IsGameFaceBoundaryPath(std::string_view asset_path) {

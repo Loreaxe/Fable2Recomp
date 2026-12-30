@@ -57,8 +57,8 @@ def copy_headers(source: Path, target: Path) -> None:
 
 
 def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path) -> list[str]:
-    """A hook's -I directories as bundle paths: the build's SDK shadow is sdk/, its generated SDK files
-    sdk-generated/, and a checkout directory keeps its path."""
+    """A hook's -I directories as bundle paths: the SDK package beside the build is sdk/, and a checkout
+    directory keeps its path."""
     words = shlex.split(command)
     found = []
     for i, word in enumerate(words):
@@ -66,8 +66,7 @@ def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path
             found.append(words[i + 1])
         elif word.startswith('-I') and len(word) > 2:
             found.append(word[2:])
-    roots = ((build / 'rexglue-sdk-shadow', 'sdk'), (build / 'rexglue-sdk', 'sdk-generated'),
-             (repo, ''), ((built_from or repo), ''))
+    roots = ((build.parent / 'sdk', 'sdk'), (repo, ''), ((built_from or repo), ''))
     result = []
     for directory in found:
         path = Path(directory).resolve()
@@ -88,6 +87,11 @@ def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path
     return result
 
 
+def sdk_definitions(command: str) -> list[str]:
+    """The definitions of a hook's compile that the SDK package gave it and its headers insist on."""
+    return [word[2:] for word in shlex.split(command) if word.startswith('-DREX_PHYSICAL_OFFSET_IN_CODE=')]
+
+
 def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path | None = None) -> dict:
     """Writes the refreshed bundle to out (which must not exist) and returns its proof. built_from is the
     checkout the native build compiled, when not this one; its hook sources must match this checkout's."""
@@ -105,17 +109,18 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
     data, tools = out / 'data', out / 'native'
     # The earlier bundle's checkout files go: a header the checkout has since moved would otherwise stay
     # on the include path ahead of its new copy.
-    for relative in ('src', 'Fable2', 'Fable3', 'tools', 'rexglue-net', 'versions'):
+    for relative in ('src', 'Fable2', 'Fable3', 'tools', 'rexglue-net', 'versions', 'sdk', 'sdk-generated'):
         if (data / relative).exists():
             shutil.rmtree(data / relative)
-    for relative in ('src', 'Fable2/src', 'Fable3/src', 'tools/android', 'rexglue-net/shadow/rexglue-sdk/include'):
+    for relative in ('src', 'Fable2/src', 'Fable3/src', 'tools/android'):
         if (repo / relative).is_dir():
             copy_headers(repo / relative, data / relative)
-    shadow = build / 'rexglue-sdk-shadow'
-    copy_headers(shadow / 'include', data / 'sdk/include')
-    copy_headers(build / 'rexglue-sdk/include', data / 'sdk-generated/include')
-    copy_headers(build / 'rexglue-sdk/thirdparty/sdl3/include-revision',
-                 data / 'sdk-generated/thirdparty/sdl3/include-revision')
+    # The SDK as the build used it: one include folder with its own headers and those it installs of
+    # others (SDL, simde, Dear ImGui).
+    sdk_package = native / 'sdk'
+    if not (sdk_package / 'include/rex/ppc/context.h').is_file():
+        raise ValueError(f'{native} has no ReXGlue SDK package (sdk/include); build it with this build-native.py')
+    copy_headers(sdk_package / 'include', data / 'sdk/include')
 
     # The payload hooks the phone compiles beside the generated game code, in the build's order, and the
     # payload's shared sources (refii_payload_core), which the module also needs. Fable 2's hooks
@@ -125,6 +130,7 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
     commands = json.loads((build / 'compile_commands.json').read_text(encoding='utf-8'))
     hooks = []
     includes = []
+    definitions = []
     fable3_hooks = []
     fable3_includes = []
     for row in commands:
@@ -139,6 +145,9 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
                 includes.append(include)
             if fable3 and include not in fable3_includes:
                 fable3_includes.append(include)
+        for definition in sdk_definitions(command):
+            if definition not in definitions:
+                definitions.append(definition)
         source = Path(row['file']).resolve()
         relative = next((source.relative_to(root).as_posix() for root in (repo.resolve(), (built_from or repo).resolve())
                          if source.is_relative_to(root)), None)
@@ -163,8 +172,11 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
             target = data / dependency.relative_to(repo)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(dependency, target)
-    recipe['Hooks'] = hooks + ['sdk/thirdparty/fmt/src/format.cpp']
-    recipe['Fable3Hooks'] = fable3_hooks + ['sdk/thirdparty/fmt/src/format.cpp']
+    if len(definitions) != 1:
+        raise ValueError('The hooks must agree on one REX_PHYSICAL_OFFSET_IN_CODE: ' + ', '.join(definitions or ['none']))
+    recipe['Definitions'] = definitions
+    recipe['Hooks'] = hooks
+    recipe['Fable3Hooks'] = fable3_hooks
     # The hooks' include directories as this build compiled them, in its order: the earlier bundle's list
     # predates the title split's Fable2/src headers.
     missing = [include for include in includes + fable3_includes if not (data / include).is_dir()]
@@ -172,8 +184,6 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
         raise ValueError('Hook include directories missing from the bundle: ' + ', '.join(missing))
     recipe['Includes'] = includes
     recipe['Fable3Includes'] = fable3_includes
-    (data / 'sdk/thirdparty/fmt/src').mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(shadow / 'thirdparty/fmt/src/format.cc', data / 'sdk/thirdparty/fmt/src/format.cpp')
     shutil.copyfile(repo / 'src/payload/src/payload_export.cpp', data / 'src/payload/src/payload_export.cpp')
     # The phone reads the version configs at versions/<version>; the checkout keeps them under Fable2/.
     versions = repo / 'Fable2' / 'versions' if (repo / 'Fable2' / 'versions').is_dir() else repo / 'versions'
@@ -193,8 +203,6 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
         shutil.copyfile(native / row['path'], tools / Path(row['path']).name)
     for name, expected in manifest['header_identity'].items():
         relative = name.replace('\\', '/')
-        if '/rexglue-sdk/include/' in relative and '/shadow/' not in relative:
-            relative = 'sdk/include/' + relative.split('/rexglue-sdk/include/', 1)[1]
         if sha(data / relative) != expected:
             raise ValueError('Runtime/header mismatch: ' + relative)
     for file in sorted(tools.iterdir()):

@@ -49,11 +49,12 @@
 #include <atomic>
 #include <cstdint>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 #include <rex/ppc/context.h>
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
+#include "core/hooked_frame.h"
 #include "core/refii_mod.h"
 
 extern "C" uint8_t* RefiiGuestBase(void);
@@ -162,7 +163,7 @@ std::atomic<bool> g_said_quests{false};
 
 }  // namespace
 
-bool RefiiCoopClientKeepsComponent(PPCRegister& r11, PPCRegister& r1) {
+bool RefiiCoopClientKeepsComponent(PPCRegister& r11, PPCContext& ctx) {
   const uint32_t kind = r11.u32;
   if (kind != kProperties && kind != kFamily && kind != kSaleSign && kind != kUse && !HeroKind(kind)) {
     return false;
@@ -172,7 +173,7 @@ bool RefiiCoopClientKeepsComponent(PPCRegister& r11, PPCRegister& r1) {
     return false;
   }
   const bool hero_kind = HeroKind(kind);
-  const bool keep = ClientKeeps(kind, hero_kind && DefinitionLists(base, r1.u32, kProperties));
+  const bool keep = ClientKeeps(kind, hero_kind && DefinitionLists(base, refii::HookedFrame(ctx), kProperties));
   if (keep) {
     std::atomic<bool>& said = kind == kProperties || kind == kFamily ? g_said_household
                               : kind == kQuestTracker                ? g_said_quests

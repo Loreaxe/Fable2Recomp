@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/payload_bridge.h"
 

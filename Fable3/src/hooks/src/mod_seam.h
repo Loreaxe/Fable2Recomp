@@ -9,7 +9,8 @@
 #include <cstring>
 #include <string>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
@@ -20,18 +21,18 @@ inline bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; 
 
 inline uint32_t LoadU32(const uint8_t* base, uint32_t at) {
   uint32_t value;
-  std::memcpy(&value, base + at, sizeof(value));
+  std::memcpy(&value, GuestAt(base, at), sizeof(value));
   return __builtin_bswap32(value);
 }
 
 inline void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + at, &be, sizeof(be));
+  std::memcpy(GuestAt(base, at), &be, sizeof(be));
 }
 
 inline uint32_t Word(const uint8_t* base, uint32_t at) { return Plausible(at) ? LoadU32(base, at) : 0u; }
 
-inline uint8_t Byte(const uint8_t* base, uint32_t at) { return Plausible(at) ? base[at] : 0u; }
+inline uint8_t Byte(const uint8_t* base, uint32_t at) { return Plausible(at) ? GuestByte(base, at) : 0u; }
 
 inline float Float(const uint8_t* base, uint32_t at) {
   const uint32_t bits = Word(base, at);
@@ -48,7 +49,7 @@ inline void StoreFloat(uint8_t* base, uint32_t at, float value) {
 
 /// An entity that passes the guest's own live test (`*(u8*)(e+0x94) & 0x40`, IsPlayer 0x8220926c).
 inline bool Live(const uint8_t* base, uint32_t entity) {
-  return Plausible(entity) && (base[entity + 0x94u] & 0x40u) != 0u;
+  return Plausible(entity) && (GuestByte(base, entity + 0x94u) & 0x40u) != 0u;
 }
 
 /// A live entity's mod handle, 0 for anything else.

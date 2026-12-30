@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/players_state.h"
@@ -62,7 +63,7 @@ uint32_t LevelRecord(uint8_t* base) {
 /// The characters of the CCharString whose handle is `handle` (+0 the characters), "" for none.
 std::string HandleText(uint8_t* base, uint32_t handle) {
   const uint32_t chars = Plausible(handle) ? LoadU32(base, handle) : 0u;
-  return Plausible(chars) ? std::string(reinterpret_cast<const char*>(base + chars)) : std::string();
+  return Plausible(chars) ? std::string(reinterpret_cast<const char*>(refii::GuestAt(base, chars))) : std::string();
 }
 
 bool SameIgnoringCase(const std::string& a, const std::string& b) {
@@ -144,7 +145,7 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnEnter) {
   RunMenuLua(ctx, base, s.frame, text, "g_MenuFormatter:FadeOutBottomItemEarly()", pres);
   RunMenuLua(ctx, base, s.frame, text, "g_MenuFormatter:FadeOutTopItemEarly()", pres);
   CallSlot(ctx, base, s.frame, h + 24u, 1u, {});
-  base[h + refii::guest::Pick(52u, 48u)] = 0u;
+  refii::GuestByte(base, h + refii::guest::Pick(52u, 48u)) = 0u;
   Call(ctx, base, s.frame, 0x826B8348u, {strip, 1u});
   MakeString(ctx, base, s.frame, text, text + 0x30u,
              LoadU32(base, h + 4u) == 1u ? "GUI_SCREEN_TITLE_MAIN_MENU_P2" : "GUI_SCREEN_TITLE_MAIN_MENU");
@@ -155,14 +156,14 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnEnter) {
   const uint32_t game = Game(base);
   const uint32_t tutorials = LoadU32(base, game + 0xA8u);
   const uint32_t state = LoadU32(base, tutorials + 4u);
-  if (base[state + 0x38u] != 0u) {
+  if (refii::GuestByte(base, state + 0x38u) != 0u) {
     Call(ctx, base, s.frame, 0x821B5260u, {state, 119u});  // lhTutorials_Display
   }
   const uint32_t state2 = LoadU32(base, tutorials + 4u);
-  if (base[state2 + 0x39u] != 0u && (Call(ctx, base, s.frame, 0x82450870u, {tutorials, 147u}) & 0xFFu) == 0u) {
+  if (refii::GuestByte(base, state2 + 0x39u) != 0u && (Call(ctx, base, s.frame, 0x82450870u, {tutorials, 147u}) & 0xFFu) == 0u) {
     Call(ctx, base, s.frame, 0x821B5260u, {state2, 146u});
   }
-  base[h + 100u] = 1u;
+  refii::GuestByte(base, h + 100u) = 1u;
 
   const uint32_t record = Call(ctx, base, s.frame, 0x821C7CE0u, {}) + 12u;
   const uint32_t ref = LoadU32(base, record + 4u);
@@ -173,12 +174,12 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnEnter) {
     Call(ctx, base, s.frame, 0x82193E38u, {record});
   }
   const uint32_t comp33 = refii_mod_component(base, hero, 33u);
-  const uint32_t map_shown = comp33 != 0u ? base[comp33 + 0x35u] : 0u;
+  const uint32_t map_shown = comp33 != 0u ? refii::GuestByte(base, comp33 + 0x35u) : 0u;
   if (comp33 != 0u) {
     Toggle(ctx, base, s.frame, Element(ctx, base, s.frame, slot, 0x8349ABC4u, pres), pres, map_shown);
   }
   if (map_shown != 0u) {
-    base[h + 100u] = 0u;
+    refii::GuestByte(base, h + 100u) = 0u;
     MakeString(ctx, base, s.frame, text, text + 0x30u, "art\\gui\\legacy\\mm_barrowfields.tex");
     StoreU32(base, hash, Call(ctx, base, s.frame, 0x82C037F0u, {text}));  // rex_lhResourceName_ComputeHash
     DropString(ctx, base, s.frame, text);
@@ -250,13 +251,13 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnEnter) {
     refii::mods::StoreF32(base, h + 68u, 0.0f);
     refii::mods::StoreF32(base, h + 72u, refii::mods::LoadF32(base, at + 4u));
     refii::mods::StoreF32(base, h + 76u, 0.0f);
-    Toggle(ctx, base, s.frame, Element(ctx, base, s.frame, slot, 0x8349AC04u, pres), pres, base[h + 244u]);
-    if (base[h + 244u] != 0u) {
+    Toggle(ctx, base, s.frame, Element(ctx, base, s.frame, slot, 0x8349AC04u, pres), pres, refii::GuestByte(base, h + 244u));
+    if (refii::GuestByte(base, h + 244u) != 0u) {
       Call(ctx, base, s.frame, 0x826A3658u, {h, pres, in_region});
     } else {
-      base[h + 100u] = 1u;
+      refii::GuestByte(base, h + 100u) = 1u;
     }
-    const uint32_t tokens = base[h + 244u] != 0u && base[h + 245u] == 0u ? 1u : 0u;
+    const uint32_t tokens = refii::GuestByte(base, h + 244u) != 0u && refii::GuestByte(base, h + 245u) == 0u ? 1u : 0u;
     // The placer's hero is the local player's (`sub_821C7CE0`), answered for the owner inside OwnerScope;
     // its dog is always player one's (`sub_82363D38`), so player two's pause plots their own co-op dog.
     uint32_t local = 0u;
@@ -269,7 +270,7 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnEnter) {
     }
   }
 
-  if (base[h + 244u] == 0u) {
+  if (refii::GuestByte(base, h + 244u) == 0u) {
     CallSlot(ctx, base, s.frame, h + 252u, 2u, {});
     MakeString(ctx, base, s.frame, text, text + 0x30u, "Scene.Layer.Foreground.Pages.Contents.MiniMap.Legend");
     MakeString(ctx, base, s.frame, text2, text2 + 0xACu, "Mask");
@@ -307,7 +308,7 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_Update) {
   Call(ctx, base, s.frame, 0x826A4D50u, {h, LoadU32(base, h + 4u) != 1u ? 1u : 0u});
   const uint32_t block = LoadU32(base, g + 68u);
   const bool open = !Plausible(block) || static_cast<int32_t>(LoadU32(base, block)) <= 0;
-  if (base[h + 100u] == 0u && open) {
+  if (refii::GuestByte(base, h + 100u) == 0u && open) {
     Call(ctx, base, s.frame, 0x826A3150u, {h});
   }
   if (open) {

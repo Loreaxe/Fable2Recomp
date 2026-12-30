@@ -2,8 +2,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "../../vfs/include/core/fable3_entity_walk.h"
@@ -23,7 +24,7 @@ bool PlausibleGuest(uint32_t address) { return address >= 0x10000u && address < 
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0u;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
@@ -51,7 +52,7 @@ bool PhysicsOwnsPose(const uint8_t* base, uint32_t placement) {
       continue;
     }
     const uint32_t mode = LoadGuestU32(base, object + 0x40u);
-    if (base[object + 0x44u] != 0u && (mode == 3u || mode == 4u)) {
+    if (refii::GuestByte(base, object + 0x44u) != 0u && (mode == 3u || mode == 4u)) {
       return true;
     }
   }
@@ -85,7 +86,7 @@ bool ShouldPublishPoseInModern(const uint8_t* base, uint32_t comp6) {
   }
   const uint32_t comp3 = components.Find(3u);
   if (comp3 != 0u) {
-    if (base[comp3 + 234u] != 0u || base[comp3 + 235u] != 0u) {
+    if (refii::GuestByte(base, comp3 + 234u) != 0u || refii::GuestByte(base, comp3 + 235u) != 0u) {
       return true;
     }
   }

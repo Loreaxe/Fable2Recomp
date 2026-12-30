@@ -7,7 +7,7 @@
 
 #include "refii_init.h"
 
-#include <rex/image_info.h>
+#include <rex/ppc/image.h>
 
 #if defined(_WIN32)
 #define REFII_PAYLOAD_EXPORT __declspec(dllexport)
@@ -18,6 +18,6 @@
 // Name must match REFII_PAYLOAD_ENTRY_SYMBOL in refii_payload/payload.h. Spelled out
 // rather than macro-pasted: the install-time build compiles this file without refii's
 // include tree, so it cannot reach that header.
-extern "C" REFII_PAYLOAD_EXPORT const rex::PPCImageInfo* refii_payload_v1_image_config() {
-  return &PPCImageConfig;
+extern "C" REFII_PAYLOAD_EXPORT const rex::ppc::PPCImage* refii_payload_v2_image_config() {
+  return &kPPCImageConfig;
 }

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 namespace refii::vfs {
 

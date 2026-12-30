@@ -127,14 +127,14 @@ uint32_t GuestWordAt(const uint8_t* /*base*/, uint32_t address) { return g->Word
 uint8_t GuestByteAt(const uint8_t* /*base*/, uint32_t address) { return g->Byte(address); }
 uint64_t refii_bridge_rex_query_guest_tick_count() { return g->ticks; }
 
-namespace rex::memory {
-struct Memory {
-    const uint8_t* virtual_membase() const { return &kBaseByte; }
+namespace rex::kernel {
+struct GuestAddressSpace {
+    const uint8_t* GetVirtualMembase() const { return &kBaseByte; }
 };
-}  // namespace rex::memory
+}  // namespace rex::kernel
 
-rex::memory::Memory* SafeKernelMemory() {
-    static rex::memory::Memory memory;
+rex::kernel::GuestAddressSpace* SafeKernelMemory() {
+    static rex::kernel::GuestAddressSpace memory;
     return &memory;
 }
 
@@ -826,8 +826,8 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityAnimState(uint32_t entity, uint
     if (out_words == nullptr || word_capacity < kLeafWords || !Plausible(entity)) {
         return 0u;
     }
-    rex::memory::Memory* memory = SafeKernelMemory();
-    const uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    const uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     if (base == nullptr) {
         return 0u;
     }
@@ -991,8 +991,8 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetAnimMask(uint32_t node, uint8_t* out_
     if (out_bytes == nullptr || capacity == 0u) {
         return 0u;
     }
-    rex::memory::Memory* memory = SafeKernelMemory();
-    const uint8_t* base = memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    const uint8_t* base = memory == nullptr ? nullptr : memory->GetVirtualMembase();
     if (base == nullptr || !Plausible(node) || Word(base, node + 24u) != 4u) {
         return 0u;
     }

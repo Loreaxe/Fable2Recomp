@@ -44,8 +44,9 @@
 #include <cstring>
 #include <mutex>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "core/payload_bridge.h"
@@ -82,7 +83,7 @@ bool Plausible(uint32_t address) { return address >= 0x10000u && address < 0xC00
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t value = 0;
-  std::memcpy(&value, base + address, sizeof(value));
+  std::memcpy(&value, refii::GuestAt(base, address), sizeof(value));
   return __builtin_bswap32(value);
 }
 
@@ -112,7 +113,7 @@ std::atomic<uint64_t> g_pad_starts{0u};
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
+  std::memcpy(refii::GuestAt(base, address), &value, sizeof(value));
 }
 
 std::mutex g_lock;
@@ -126,7 +127,7 @@ void Post(const uint8_t* base, uint32_t splash, uint32_t state) {
   if (!Plausible(splash)) {
     return;
   }
-  const uint32_t closed = base[splash + kClosed] != 0u ? 1u : 0u;
+  const uint32_t closed = refii::GuestByte(base, splash + kClosed) != 0u ? 1u : 0u;
   {
     std::lock_guard<std::mutex> guard(g_lock);
     if (splash == g_last_splash && state == g_last_state && closed == g_last_closed) {
@@ -201,11 +202,11 @@ REX_EXTERN(rex_Splash_Input) {
   g_startup.store(ctx.r3.u32);
   const uint32_t record = ctx.r4.u32;
   if (!t_lever && Plausible(record) && LoadGuestU32(base, record + kRecordType) == kTypeReleased &&
-      base[record + kRecordButton] == kButtonStart) {
+      refii::GuestByte(base, record + kRecordButton) == kButtonStart) {
     PPCContext work = refii::fable3::seam::Frame(ctx);
     const uint32_t copy = work.r1.u32 + 0x100u;
-    std::memcpy(base + copy, base + record, kRecordBytes);
-    base[copy + kRecordButton] = kNoButton;
+    std::memcpy(refii::GuestAt(base, copy), refii::GuestAt(base, record), kRecordBytes);
+    refii::GuestByte(base, copy + kRecordButton) = kNoButton;
     work.r4.u64 = copy;
     if (g_pad_starts.fetch_add(1u) == 0u) {
       REXLOG_INFO("[fable3-splash] the pad's START release reached the Startup's input: handed on as no button "
@@ -251,8 +252,8 @@ bool AnswerSplashStart(PPCContext& ctx, uint8_t* base, const char* action) {
   }
   PPCContext work = refii::fable3::seam::Frame(ctx);
   const uint32_t record = work.r1.u32 + 0x100u;
-  std::memset(base + record, 0, kRecordBytes);
-  base[record + kRecordButton] = kButtonStart;
+  std::memset(GuestAt(base, record), 0, kRecordBytes);
+  GuestByte(base, record + kRecordButton) = kButtonStart;
   StoreGuestU32(base, record + kRecordPad, static_cast<uint32_t>(pad));
   StoreGuestU32(base, record + kRecordType, kTypeReleased);
   work.r3.u64 = startup;

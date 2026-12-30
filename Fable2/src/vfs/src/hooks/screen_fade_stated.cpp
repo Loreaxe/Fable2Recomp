@@ -20,6 +20,7 @@
 #include <mutex>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_state.h"
 #include "core/payload_bridge.h"
 #include "hooks/ppc_externs.h"
@@ -49,9 +50,9 @@ void State(uint8_t* base, uint32_t fader, const char* why) {
     Stated now;
     now.fader = fader;
     now.progress = refii::vfs::LoadGuestU32(base, fader + kProgress);
-    std::memcpy(&now.from, base + fader + kFrom, sizeof(now.from));
-    std::memcpy(&now.to, base + fader + kTo, sizeof(now.to));
-    now.locked = base[fader + kLock] != 0u ? 1u : 0u;
+    std::memcpy(&now.from, refii::GuestAt(base, fader + kFrom), sizeof(now.from));
+    std::memcpy(&now.to, refii::GuestAt(base, fader + kTo), sizeof(now.to));
+    now.locked = refii::GuestByte(base, fader + kLock) != 0u ? 1u : 0u;
     std::lock_guard<std::mutex> lock(g_lock);
     if (std::memcmp(&now, &g_stated, sizeof(now)) == 0) {
         return;
@@ -60,8 +61,8 @@ void State(uint8_t* base, uint32_t fader, const char* why) {
     g_stated = now;
     float progress = 0.0f;
     std::memcpy(&progress, &now.progress, sizeof(progress));
-    const uint8_t* from = base + fader + kFrom;
-    const uint8_t* to = base + fader + kTo;
+    const uint8_t* from = refii::GuestAt(base, fader + kFrom);
+    const uint8_t* to = refii::GuestAt(base, fader + kTo);
     refii_bridge_screen_fade_started(fader, from, to, progress, 0.0f);
     refii_bridge_screen_fade_stepped(fader, progress, 0, static_cast<int32_t>(now.locked));
     if (report) {

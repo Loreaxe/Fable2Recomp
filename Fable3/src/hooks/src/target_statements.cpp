@@ -26,7 +26,8 @@
 
 #include <cstdint>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "gui_statements.h"
 
@@ -44,10 +45,10 @@ REX_EXTERN(rex_Targeted_SetTargetedByPlayer) {
   if (!Plausible(thing)) {
     return;
   }
-  const uint32_t players = (base[targeted + 0x21u] != 0u ? 1u : 0u) | (base[targeted + 0x22u] != 0u ? 2u : 0u);
+  const uint32_t players = (refii::GuestByte(base, targeted + 0x21u) != 0u ? 1u : 0u) | (refii::GuestByte(base, targeted + 0x22u) != 0u ? 2u : 0u);
   Statement("@Target.By")
       .Add(Text(Hex(thing)))
       .Add(Number(static_cast<float>(players)))
-      .Add(Boolean(base[targeted + 0x28u] != 0u))
+      .Add(Boolean(refii::GuestByte(base, targeted + 0x28u) != 0u))
       .Post();
 }

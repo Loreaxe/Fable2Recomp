@@ -48,8 +48,8 @@
 // other caller on either build; the statistics screen's online test (sub_8227D110) and the
 // reader's (sub_82390680) are separate functions and keep their own answers.
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 // bool StatsSync_UserReady(CECStats* stats, int* userOut)
 REX_EXTERN(rex_StatsSync_UserReady) {

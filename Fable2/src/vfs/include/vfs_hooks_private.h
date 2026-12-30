@@ -55,19 +55,14 @@
 #include <utility>
 #include <vector>
 
-#include <fmt/format.h>
-#include <rex/logging.h>
-#include <rex/ppc.h>
-#include <rex/system/kernel_state.h>
-#include <rex/system/xmemory.h>
-#include <rex/system/xtypes.h>
+#include <format>
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
+#include <rex/kernel/types/memory.h>
+#include <rex/memory/mapped_ptr.h>
 #include <tracy/Tracy.hpp>
 
 #include "core/payload_bridge_fable2.h"
-
-#if !defined(REX_FUNC_PROLOGUE)
-#define REX_FUNC_PROLOGUE() ((void)0)
-#endif
 
 // Logs each vtable call the guest makes on a stream object we handed it, keyed by
 // (object, slot). `slot` is the vtable byte offset dispatched through, or -1 if unknown.

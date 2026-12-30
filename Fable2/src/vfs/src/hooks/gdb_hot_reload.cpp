@@ -42,7 +42,8 @@
 #include <string>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -103,7 +104,7 @@ std::string FilePath(uint8_t* base, uint32_t file) {
   if (!Plausible(at)) {
     return std::string();
   }
-  return std::string(reinterpret_cast<const char*>(base + at), size);
+  return std::string(reinterpret_cast<const char*>(refii::GuestAt(base, at)), size);
 }
 
 std::vector<LoadedFile> Files(uint8_t* base, uint32_t manager) {
@@ -291,7 +292,7 @@ void GdbReload(PPCContext& ctx, uint8_t* base, const std::string& path) {
     REXLOG_WARN("Refii gdb: reload of {}: no guest memory for the path", path);
     return;
   }
-  std::memcpy(base + heap, guest_path.c_str(), guest_path.size() + 1u);
+  std::memcpy(GuestAt(base, heap), guest_path.c_str(), guest_path.size() + 1u);
   PPCContext work = refii::mods::Frame(ctx);
   work.r3.u32 = manager;
   work.r4.u32 = heap;

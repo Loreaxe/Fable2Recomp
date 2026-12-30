@@ -64,14 +64,14 @@ std::string FormatRefiiMainMenuBlockerTraceForLog() {
           const std::string& value,
           std::chrono::steady_clock::time_point timestamp) {
         if (value.empty()) {
-          return fmt::format("{}=none", label);
+          return std::format("{}=none", label);
         }
         const auto age_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                 now - timestamp)
                                 .count();
-        return fmt::format("{}=[{} age_ms={}]", label, value, age_ms);
+        return std::format("{}=[{} age_ms={}]", label, value, age_ms);
       };
-  return fmt::format("{} {} {} {} {} {} {}",
+  return std::format("{} {} {} {} {} {} {}",
                      format_entry("hash", trace.last_texture_hash,
                                   trace.texture_hash_at),
                      format_entry("texture", trace.last_texture_selection,

@@ -77,8 +77,9 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -169,7 +170,7 @@ void RaiseModeOpened(const uint8_t* base, uint32_t im, int32_t mode, bool was_op
 void OpenAndRaise(PPCContext& ctx, uint8_t* base, PPCFunc* original, int32_t mode) {
   const uint32_t im = ctx.r3.u32;
   const bool readable = base != nullptr && Plausible(im);
-  const bool was_open = readable && base[im + kImOpenFlag] != 0u;
+  const bool was_open = readable && refii::GuestByte(base, im + kImOpenFlag) != 0u;
   const int32_t previous = readable ? static_cast<int32_t>(LoadGuestU32(base, im + kImMode)) : -1;
   const uint32_t clears = g_im_clears;
   original(ctx, base);
@@ -207,7 +208,7 @@ REX_EXTERN(rex_InteractionMode_Set) {
   const uint32_t im = ctx.r3.u32;
   const uint32_t mode = ctx.r4.u32;
   const bool readable = base != nullptr && Plausible(im);
-  const bool was_open = readable && base[im + kImOpenFlag] != 0u;
+  const bool was_open = readable && refii::GuestByte(base, im + kImOpenFlag) != 0u;
   const int32_t previous = readable ? static_cast<int32_t>(LoadGuestU32(base, im + kImMode)) : -1;
   const uint32_t clears = g_im_clears;
   // The old mode's object goes with the set: its list takes no more steps (interaction_list_step.cpp).
@@ -233,7 +234,7 @@ REX_EXTERN(rex_InteractionMode_Set) {
 REX_EXTERN(rex_InteractionMode_Close) {
   const uint32_t im = ctx.r3.u32;
   const bool open = base != nullptr && Plausible(im) && LoadGuestU32(base, im + kImObject) != 0u;
-  const bool flagged = base != nullptr && Plausible(im) && base[im + kImOpenFlag] != 0u;
+  const bool flagged = base != nullptr && Plausible(im) && refii::GuestByte(base, im + kImOpenFlag) != 0u;
   const bool raise = flagged && modlua::Wants(kInteractionModeEvent);
   const uint32_t hero = raise ? seam::Deref(base, im + kImHeroRef) : 0u;
   const uint32_t target = raise ? seam::Deref(base, im + kImTargetRef) : 0u;

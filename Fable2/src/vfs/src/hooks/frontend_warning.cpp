@@ -15,7 +15,8 @@
 #include <string>
 #include <utility>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/gui_native_calls.h"
 #include "core/guest_build.h"
@@ -133,7 +134,7 @@ std::string FrontEndWideText(uint8_t* base, uint32_t handle) {
   const uint32_t length = std::min<uint32_t>(LoadGuestU32(base, rep + 4u), 4096u);
   std::string text;
   for (uint32_t i = 0; i < length; ++i) {
-    const uint32_t unit = (static_cast<uint32_t>(base[data + i * 2u]) << 8) | base[data + i * 2u + 1u];
+    const uint32_t unit = (static_cast<uint32_t>(GuestByte(base, data + i * 2u)) << 8) | GuestByte(base, data + i * 2u + 1u);
     if (unit == 0u || (unit >= 0xD800u && unit <= 0xDFFFu)) {
       break;
     }

@@ -2,7 +2,6 @@
 
 #include "core/host_asset_reader.h"
 
-#include <rex/system/xthread.h>
 
 namespace refii::vfs {
 inline namespace detail {
@@ -77,7 +76,7 @@ void RecordRefiiVfsOpenDecisionAudit(
   const std::string api_key =
       api.empty() ? std::string("RefiiVfsOpen") : std::string(api);
   const std::string decision_key =
-      tracing ? fmt::format("{}|{}|{}", api_key, ToString(shape), ToString(disposition))
+      tracing ? std::format("{}|{}|{}", api_key, ToString(shape), ToString(disposition))
               : std::string{};
   const std::string normalized_request = NormalizeLooseAssetKey(request_name);
   const std::string normalized_candidate = NormalizeLooseAssetKey(candidate);
@@ -102,7 +101,7 @@ void RecordRefiiVfsOpenDecisionAudit(
          IsTraceInterestingAsset(request_name) ||
          IsTraceInterestingAsset(candidate) ||
          IsTraceInterestingAsset(provider_relative))) {
-      unresolved_key = fmt::format("{}|0x{:08X}|{}|{}",
+      unresolved_key = std::format("{}|0x{:08X}|{}|{}",
                                    api_key,
                                    resource_hash,
                                    normalized_request,
@@ -112,7 +111,7 @@ void RecordRefiiVfsOpenDecisionAudit(
 
     if (unresolved_disposition && !normalized_request.empty()) {
       const std::string open_miss_key =
-          fmt::format("{}|{}|{}|0x{:08X}|{}|{}|{}|{}",
+          std::format("{}|{}|{}|0x{:08X}|{}|{}|{}|{}",
                       api_key,
                       ToString(shape),
                       ToString(disposition),
@@ -481,7 +480,7 @@ RefiiVfsOpenDisposition TryOpenRefiiVfsAsset(
     result.ownership = DecideRefiiVfsOwnershipForHash(request.resource_hash);
     LogRefiiVfsOwnershipDecision(request.api,
                                  caller_lr,
-                                 fmt::format("hash:0x{:08X}",
+                                 std::format("hash:0x{:08X}",
                                              request.resource_hash),
                                  result.ownership);
   }
@@ -638,7 +637,7 @@ void LogRefiiOwnedTextureStreamBuilt(uint8_t* base,
        IsMainMenuTextureHashTraceAsset(provider_key))) {
     RecordRefiiMainMenuBlockerEvent(
         "texture_stream_build",
-        fmt::format("RefiiOwned api={} lr=0x{:08X} hash=0x{:08X} request={} "
+        std::format("RefiiOwned api={} lr=0x{:08X} hash=0x{:08X} request={} "
                     "candidate={} object=0x{:08X} shape={}",
                     api,
                     caller_lr,

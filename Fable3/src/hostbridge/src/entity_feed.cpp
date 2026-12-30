@@ -100,8 +100,8 @@ constexpr uint32_t kBoneMorphWords = 7u;
 bool Plausible(uint32_t address) { return address >= 0x10000u && address < 0xC0000000u; }
 
 const uint8_t* GuestBase() {
-    rex::memory::Memory* memory = SafeKernelMemory();
-    return memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = SafeKernelMemory();
+    return memory == nullptr ? nullptr : memory->GetVirtualMembase();
 }
 
 uint32_t Word(const uint8_t* base, uint32_t address) {

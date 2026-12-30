@@ -35,7 +35,7 @@ jobs:
       preset: win-arm64-release-netplay
       msvc: arm64
       # Clang 22 here: this image carries Visual Studio 18, whose standard library refuses
-      # anything older (STL1000 "expected Clang 22 or newer").
+      # anything older (STL1000 "expected Clang 22 or newer"), and ReXGlue 0.16 asks for it on Windows.
       llvm_tag: llvmorg-22.1.8
       llvm: LLVM-22.1.8-woa64.exe
       artifact: windows-arm64

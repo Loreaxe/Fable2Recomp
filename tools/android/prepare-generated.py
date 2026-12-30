@@ -1,8 +1,9 @@
 """Prepare private PC-generated C++ for Android without changing its inputs.
 
-The pinned PC generator historically omits PPC memory barriers on the assumption
-that the host is x86. Restore exact missing barrier sites for ARM64, recognize
-the corrected generator output, and preserve matching headers/build metadata.
+ReXGlue 0.16 emits a host fence for every PPC memory barrier, on every platform: its
+output passes unchanged, and is checked for that. The generator before it omitted them on
+the assumption that the host is x86; exact missing sites of such older source are restored
+for ARM64. Matching headers and build metadata are preserved.
 Output is content-addressed and checked on reuse; ambiguous source is refused.
 No image, assets, save or generated module belongs in the distributable APK.
 """
@@ -17,6 +18,9 @@ SCHEMA = 1
 ARM64_GUARD = "defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)"
 LEGACY_GUARD = "defined(__aarch64__) || defined(_M_ARM64)"
 FENCE = b"std::atomic_thread_fence(std::memory_order_seq_cst);"
+# What ReXGlue 0.16 writes under each instruction's comment (sync and eieio full, lwsync acquire-release).
+GENERATOR_FENCES = {"sync": FENCE, "eieio": FENCE,
+                    "lwsync": b"std::atomic_thread_fence(std::memory_order_acq_rel);"}
 MARKER = b"// Refii checked ARM64 guest memory barriers"
 EXACT = re.compile(rb"^([ \t]*)// (sync|lwsync|eieio)[ \t]*(\r?\n|$)")
 POSSIBLE = re.compile(rb"^[ \t]*// (sync|lwsync|eieio)\b")
@@ -73,8 +77,13 @@ def restore_barriers(data: bytes) -> tuple[bytes, dict]:
                 counts[opcode]["existing"] += 1
             index += 4
             continue
-        if following and following[0].strip() == FENCE:
-            raise ValueError("Unconditional or ambiguous pre-existing barrier fence")
+        if following and following[0].strip() == GENERATOR_FENCES[opcode]:
+            out.extend([line, following[0]])
+            counts[opcode]["existing"] += 1
+            index += 2
+            continue
+        if following and following[0].strip().startswith(b"std::atomic_thread_fence("):
+            raise ValueError("A barrier's fence is not the one the generator writes for it")
         out.extend([line if line.endswith(b"\n") else line + newline,
                     ("#if " + ARM64_GUARD).encode() + newline,
                     indent + FENCE + newline, b"#endif" + newline])

@@ -27,8 +27,9 @@
 
 #include <cstdint>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "gui_statements.h"
 
@@ -53,7 +54,7 @@ void State(uint32_t box, bool held) {
 REX_EXTERN(rex_DisplayBox_Shown) {
   const uint32_t box = ctx.r3.u32;
   __imp__rex_DisplayBox_Shown(ctx, base);
-  if (base != nullptr && Plausible(box) && base[box + kBoxHolds] != 0u) {
+  if (base != nullptr && Plausible(box) && refii::GuestByte(base, box + kBoxHolds) != 0u) {
     State(box, true);
   }
 }
@@ -61,7 +62,7 @@ REX_EXTERN(rex_DisplayBox_Shown) {
 // (box).
 REX_EXTERN(rex_DisplayBox_Hidden) {
   const uint32_t box = ctx.r3.u32;
-  const bool held = base != nullptr && Plausible(box) && base[box + kBoxHolds] != 0u;
+  const bool held = base != nullptr && Plausible(box) && refii::GuestByte(base, box + kBoxHolds) != 0u;
   __imp__rex_DisplayBox_Hidden(ctx, base);
   if (held) {
     State(box, false);

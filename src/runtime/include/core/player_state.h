@@ -38,6 +38,10 @@ inline constexpr std::string_view kSaveFileName = "refii_player.txt";
 using SaveRootResolver = std::string (*)();
 void SetSaveRootResolver(SaveRootResolver resolver);
 
+/// The folder of a title in the profile's folder: its name from `pairs`, which is
+/// `4D5307F1=Fable 2;...` as the SDK's kernel.content_title_folders has it, else its id.
+std::string TitleFolder(std::string_view pairs, uint32_t title_id);
+
 /// Messages for the co-op peer, one per line, appended to `out` (at most `capacity` bytes): the
 /// owned players' values when they changed or are due a restatement, and this machine's
 /// operations on the players it does not own. Nothing outside a session (the caller sends nothing

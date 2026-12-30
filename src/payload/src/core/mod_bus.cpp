@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 namespace {
 

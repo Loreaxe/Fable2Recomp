@@ -341,6 +341,12 @@ public class ConsoleLanguageTests
 		}
 
 		string flag = Engine_ConsoleLanguage.ProfileArgument(true).Split('=')[0].TrimStart('-');
+		// The shared runtime defines the setting (scope `language`, name `over_profile`) and answers the game code.
+		string settings = File.ReadAllText(Path.Combine(root, "src/runtime/src/core/payload_settings.cpp"));
+		AssertThat(settings.Contains("rex::SettingOwner(\"language\")", StringComparison.Ordinal) &&
+				   settings.Contains("REX_SETTING(bool, over_profile, false,", StringComparison.Ordinal) &&
+				   settings.Contains($"refii_bridge_setting_{flag}(void)", StringComparison.Ordinal))
+			.OverrideFailureMessage("the runtime does not define " + flag).IsTrue();
 		foreach ((string source, string hook, string[] rows) in new[]
 				 {
 					 ("Fable2/src/vfs/src/hooks/language_current_stated.cpp", "rex_Languages_ApplyStored", new[]
@@ -356,10 +362,8 @@ public class ConsoleLanguageTests
 				 })
 		{
 			string text = File.ReadAllText(Path.Combine(root, source));
-			AssertThat(text.Contains($"REXCVAR_DEFINE_BOOL({flag}, false,", StringComparison.Ordinal))
-				.OverrideFailureMessage(source + " does not define " + flag).IsTrue();
 			int body = text.IndexOf($"REX_EXTERN({hook}) {{", StringComparison.Ordinal);
-			AssertThat(body >= 0 && text.IndexOf($"REXCVAR_GET({flag})", body, StringComparison.Ordinal) > body)
+			AssertThat(body >= 0 && text.IndexOf($"refii_bridge_setting_{flag}()", body, StringComparison.Ordinal) > body)
 				.OverrideFailureMessage(source + " does not ask " + flag).IsTrue();
 			foreach (string row in rows)
 			{

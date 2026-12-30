@@ -100,6 +100,6 @@ std::uint32_t GetAchievementsUiRequestCount();
 
 } // namespace refii::achievement
 
-// The adoption points' C entry (the payload hooks reach rexruntime by symbol, as RefiiGuestBase):
+// The adoption points' C entry (the payload hooks reach refii_runtime by symbol, as RefiiGuestBase):
 // BindUser above.
 extern "C" std::uint64_t RefiiAchievementBindUser(std::uint32_t user_index, const char* save);

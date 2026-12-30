@@ -175,8 +175,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -448,12 +449,12 @@ void PostQueued(const uint8_t* base, int32_t queue, uint32_t box) {
       .Add(Text(ReadLhString(base, box + kBoxText)));
   switch (refii::guest::ToTu3(vtable)) {
     case kVtMessage:
-      queued.Add(Boolean(base[box + kMessageDownload] != 0u))
+      queued.Add(Boolean(refii::GuestByte(base, box + kMessageDownload) != 0u))
           .Add(Text(ReadCharString(base, box + kMessageActionTag)))
           .Add(Number(static_cast<float>(static_cast<int32_t>(LoadGuestU32(base, box + kMessageOwner)))));
       break;
     case kVtNonInteractive:
-      queued.Add(Boolean(base[box + kMessageDownload] != 0u)).Add(Text(ReadCharString(base, box + kMessageActionTag)));
+      queued.Add(Boolean(refii::GuestByte(base, box + kMessageDownload) != 0u)).Add(Text(ReadCharString(base, box + kMessageActionTag)));
       break;
     case kVtYesNo:
     case kVtNatalQuery:
@@ -470,9 +471,9 @@ void PostQueued(const uint8_t* base, int32_t queue, uint32_t box) {
       queued.Add(Text(ReadCharString(base, box + 36u)))
           .Add(Text(ReadCharString(base, box + 44u)))
           .Add(Text(ReadCharString(base, box + 48u)))
-          .Add(Boolean(base[box + kCardShowA] != 0u))
-          .Add(Boolean(base[box + kCardShowY] != 0u))
-          .Add(Boolean(base[box + kCardHoldA] != 0u));
+          .Add(Boolean(refii::GuestByte(base, box + kCardShowA) != 0u))
+          .Add(Boolean(refii::GuestByte(base, box + kCardShowY) != 0u))
+          .Add(Boolean(refii::GuestByte(base, box + kCardHoldA) != 0u));
       break;
     default:
       break;
@@ -540,7 +541,7 @@ PPCContext Frame(const PPCContext& ctx, uint32_t bytes = 0x200u) {
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 /// Runs a pad handler `handler(box, {action, 0, 0}, player)` with Godot's answer; the handler's own
@@ -742,11 +743,11 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
     PPCContext work = Frame(ctx);
     work.r3.u64 = menu;
     if (menu_cancel) {
-      if (base[menu + kMenuCancelable] == 0u) {
+      if (GuestByte(base, menu + kMenuCancelable) == 0u) {
         return false;
       }
       // The guest's own cancel, any player's: `+13 = 1` then the close (0x82621F78..0x82621F7C).
-      base[menu + kMenuCancelled] = 1u;
+      GuestByte(base, menu + kMenuCancelled) = 1u;
       rex_MenuBox_Close(work, base);
       return true;
     }
@@ -845,7 +846,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
     case kVtAdjuster:
       // The value is Godot's until the answer: stored where the guest's answer reads it, on a box
       // that is still shown; the handler then applies its own gates (player, shown, the player's hero).
-      if (verb == "accept" && base[box + kBoxShown] != 0u) {
+      if (verb == "accept" && GuestByte(base, box + kBoxShown) != 0u) {
         StoreGuestU32(base, box + kAdjusterValue, static_cast<uint32_t>(static_cast<int32_t>(value)));
       }
       {
@@ -879,13 +880,13 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
       if (verb != "accept") {
         return false;
       }
-      if (base[box + kCardHoldA] == 0u) {
+      if (GuestByte(base, box + kCardHoldA) == 0u) {
         // A press card: its own handler with A.
         RunHandler(ctx, base, rex_AcceptHoldBox_HandleInput, box, kActionAPressed, player);
         return true;
       }
       // A held card whose hold Godot timed to the full: the answer the guest's fill would post.
-      if (base[box + kCardShowA] == 0u || base[box + kBoxShown] == 0u) {
+      if (GuestByte(base, box + kCardShowA) == 0u || GuestByte(base, box + kBoxShown) == 0u) {
         return false;
       }
       {
@@ -929,7 +930,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
       }
       // The handler's own test, made before the store: its pad and shown.
       const uint32_t rows = (LoadGuestU32(base, box + kQuestListEnd) - LoadGuestU32(base, box + kQuestListBegin)) >> 2;
-      if (base[box + kBoxShown] == 0u || LoadGuestU32(base, box + kQuestOwnerPad) != player || value < 0 ||
+      if (GuestByte(base, box + kBoxShown) == 0u || LoadGuestU32(base, box + kQuestOwnerPad) != player || value < 0 ||
           static_cast<uint32_t>(value) >= rows) {
         REXLOG_INFO("[fable3-boxes] answer '{}': not this box's player, or no such row of {}; refused", action, rows);
         return false;
@@ -951,7 +952,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
       if ((verb != "accept" && verb != "decline" && verb != "tier") || value < 0 || value > 2) {
         return false;
       }
-      if (base[box + kBoxShown] == 0u || LoadGuestU32(base, box + kWeddingOwnerPad) != player) {
+      if (GuestByte(base, box + kBoxShown) == 0u || LoadGuestU32(base, box + kWeddingOwnerPad) != player) {
         REXLOG_INFO("[fable3-boxes] answer '{}': not this box's player; refused", action);
         return false;
       }
@@ -976,17 +977,17 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
       }
       if (verb == "mute") {
         // The guest's left / right: muting only from audible, unmuting only from muted, each with its cue.
-        if (base[box + kBoxShown] != 0u && base[box + kChatWorking] != static_cast<uint8_t>(value)) {
+        if (GuestByte(base, box + kBoxShown) != 0u && GuestByte(base, box + kChatWorking) != static_cast<uint8_t>(value)) {
           PlayCue(ctx, base, value == 1 ? kChatMuteCue : kChatUnmuteCue);
-          base[box + kChatWorking] = static_cast<uint8_t>(value);
+          GuestByte(base, box + kChatWorking) = static_cast<uint8_t>(value);
         }
         return true;
       }
       // The owner test is the handler's (the entity's component 37): a refusal puts the byte back.
-      const uint8_t before = base[box + kChatWorking];
-      base[box + kChatWorking] = static_cast<uint8_t>(value);
+      const uint8_t before = GuestByte(base, box + kChatWorking);
+      GuestByte(base, box + kChatWorking) = static_cast<uint8_t>(value);
       if (RunHandler(ctx, base, rex_OrbChatBox_HandleInput, box, kActionSelect, player) != 1u) {
-        base[box + kChatWorking] = before;
+        GuestByte(base, box + kChatWorking) = before;
         REXLOG_INFO("[fable3-boxes] answer '{}': the chat box's handler refused it", action);
       }
       return true;
@@ -1001,7 +1002,7 @@ bool AnswerBoxAction(PPCContext& ctx, uint8_t* base, const char* action) {
       }
       const uint32_t page = LoadGuestU32(base, box + kStatsPage);
       const uint32_t rows = StatsRowCount(box, static_cast<int32_t>(page));
-      if (base[box + kBoxShown] == 0u || LoadGuestU32(base, box + kStatsOwnerPad) != player || page < 2u ||
+      if (GuestByte(base, box + kBoxShown) == 0u || LoadGuestU32(base, box + kStatsOwnerPad) != player || page < 2u ||
           page > 4u || value < 0 || static_cast<uint32_t>(value) >= rows) {
         REXLOG_INFO("[fable3-boxes] answer '{}': not this box's player, or no such row of page {}'s {}; refused",
                     action, page, rows);
@@ -1226,7 +1227,7 @@ REX_EXTERN(rex_MenuBox_Open) {
   g_menu = menu;
 
   Statement open("@MenuBox.Open");
-  open.Add(Text(ReadLhString(base, menu + kMenuTitle))).Add(Boolean(base[menu + kMenuCancelable] != 0u));
+  open.Add(Text(ReadLhString(base, menu + kMenuTitle))).Add(Boolean(refii::GuestByte(base, menu + kMenuCancelable) != 0u));
   for (const MenuRow& row : rows) {
     open.Add(Text((row.enabled ? "+" : "-") + row.tag));
   }
@@ -1236,10 +1237,10 @@ REX_EXTERN(rex_MenuBox_Open) {
 /// `@MenuBox.Close(result)` — 0 cancelled, else the 1-based row, as event 65 carries it.
 REX_EXTERN(rex_MenuBox_Close) {
   const uint32_t menu = ctx.r3.u32;
-  const bool was_open = base != nullptr && Plausible(menu) && base[menu + kMenuOpen] != 0u &&
+  const bool was_open = base != nullptr && Plausible(menu) && refii::GuestByte(base, menu + kMenuOpen) != 0u &&
                         LoadGuestU32(base, menu + 8u) != 0u;
   int32_t result = 0;
-  if (was_open && base[menu + kMenuCancelled] == 0u) {
+  if (was_open && refii::GuestByte(base, menu + kMenuCancelled) == 0u) {
     result = static_cast<int32_t>(LoadGuestU32(base, menu)) + 1;
   }
   __imp__rex_MenuBox_Close(ctx, base);
@@ -1256,7 +1257,7 @@ REX_EXTERN(rex_MenuBox_Close) {
 /// takes, 0 for any other, so nothing else changes for the caller.
 REX_EXTERN(rex_MenuBox_Input) {
   const uint32_t menu = ctx.r3.u32;
-  if (base == nullptr || !Plausible(menu) || base[menu + kMenuOpen] == 0u) {
+  if (base == nullptr || !Plausible(menu) || refii::GuestByte(base, menu + kMenuOpen) == 0u) {
     __imp__rex_MenuBox_Input(ctx, base);
     return;
   }

@@ -6,7 +6,7 @@
 # title's hooks), and each needs ONE copy process-wide. A static copy in each would have one
 # side filling a queue the other never sees, which is not a link error on Linux.
 #
-# NOT A TITLE LIBRARY. It is staged into bin/ beside rexruntime and refii_core, links no title
+# NOT A TITLE LIBRARY. It is staged into bin/ beside the SDK's libraries, links no title
 # code, and every title's instance (bin/<Title>/) and payload link the same file.
 #
 # The payload's side of these entries is in src/payload/src/core (REFII_PAYLOAD_CORE_SOURCES),
@@ -22,12 +22,23 @@ add_library(refii_runtime SHARED
     # Audio state, shared by three libraries: the voice hooks (the payload), the host audio
     # driver (refii_host) and the host bridge.
     ${REFII_RUNTIME_ROOT}/src/core/audio_state.cpp
-    # A config file that cannot be read keeps RexNet off for that start.
-    ${REFII_RUNTIME_ROOT}/src/core/config_file.cpp
     # Host side of the payload's log bridge and of the rex:: calls the generated code makes
     # (core/rex_payload_bridge.h). The payload is the caller, so these cannot sit in it.
     ${REFII_RUNTIME_ROOT}/src/core/log_bridge.cpp
     ${REFII_RUNTIME_ROOT}/src/core/rex_bridge_host.cpp
+    # The settings a title's payload reads: registered here, asked for through C.
+    ${REFII_RUNTIME_ROOT}/src/core/payload_settings.cpp
+    # The setting names of ReXGlue 0.10 in a player's config file.
+    ${REFII_RUNTIME_ROOT}/src/core/old_settings.cpp
+    # That file looked at before the SDK reads it: one spelling of RexNet's settings, and off if broken.
+    ${REFII_RUNTIME_ROOT}/src/core/config_file.cpp
+    # The settings nobody may change while the game runs: the save folders and the network ports.
+    ${REFII_RUNTIME_ROOT}/src/core/locked_settings.cpp
+    # Until step 6 of the ReXGlue 0.16 move: no writes to real saves (core/save_guard.h).
+    ${REFII_RUNTIME_ROOT}/src/core/save_guard.cpp
+    # What our own SDK answered and 0.16 does not yet, each behind its switch.
+    ${REFII_RUNTIME_ROOT}/src/core/guide_host.cpp
+    ${REFII_RUNTIME_ROOT}/src/core/sdk_seams.cpp
     # The queue the host posts onto the guest's tick thread, its counters and the guest frame.
     ${REFII_RUNTIME_ROOT}/src/core/guest_tick_queue.cpp
     # A title's tick pump states each step; a host thread walks a stalled step's guest back chain.
@@ -51,6 +62,8 @@ add_library(refii_runtime SHARED
     ${REFII_RUNTIME_ROOT}/src/core/coop_names.cpp
     # Refii's co-op channel told that the peer left the title's session.
     ${REFII_RUNTIME_ROOT}/src/core/coop_channel.cpp
+    # The co-op channel and the mod sync stream, on RexNet ports of our own.
+    ${REFII_RUNTIME_ROOT}/src/core/coop_transport.cpp
     # The host's asset reader: Godot's bank reads, called by the payload.
     ${REFII_RUNTIME_ROOT}/src/core/host_asset_reader.cpp
     # The movie the guest states: a title's Bink hooks write it, the host bridge's movie
@@ -115,6 +128,13 @@ target_link_libraries(refii_runtime
     PUBLIC
         rex::runtime
 )
+# config_file.cpp parses with the SDK's own copy of toml++.
+target_include_directories(refii_runtime SYSTEM PRIVATE
+    "${REFII_REXGLUE_SDK_SOURCE_DIR}/thirdparty/tomlplusplus/include")
+# The achievement seam's one instance (src/achievement/CMakeLists.txt).
+target_sources(refii_runtime PRIVATE $<TARGET_OBJECTS:refii_achievement>)
+target_include_directories(refii_runtime PRIVATE
+    $<TARGET_PROPERTY:refii_achievement,INTERFACE_INCLUDE_DIRECTORIES>)
 
 set_target_properties(refii_runtime PROPERTIES
     POSITION_INDEPENDENT_CODE ON

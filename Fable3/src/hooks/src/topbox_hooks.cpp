@@ -40,7 +40,8 @@
 #include <cstdint>
 #include <string>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "gui_statements.h"
 #include "../../vfs/include/fable3_guest_build.h"
@@ -110,7 +111,7 @@ REX_EXTERN(rex_HudTextBox_SetLines) {
       for (uint32_t line = begin; line + kLineSize <= end; line += kLineSize) {
         statement.Add(Text(Hex(LoadGuestU32(base, line))))
             .Add(Text(ReadLhString(base, line + kLineText)))
-            .Add(Boolean(base[line + kLineFlag] != 0u));
+            .Add(Boolean(refii::GuestByte(base, line + kLineFlag) != 0u));
       }
       statement.Post();
     }
@@ -153,10 +154,10 @@ REX_EXTERN(rex_TopBox_Post) {
       .Add(Number(LoadGuestF32(base, record + kMsgLifetime)))
       .Add(Text(Hex(LoadGuestU32(base, record + kMsgLabelA))))
       .Add(Text(Hex(LoadGuestU32(base, record + kMsgLabelY))))
-      .Add(Boolean(base[record + kMsgShowA] != 0u))
-      .Add(Boolean(base[record + kMsgHoldA] != 0u))
-      .Add(Boolean(base[record + kMsgShowY] != 0u))
-      .Add(Boolean(base[record + kMsgHoldY] != 0u))
+      .Add(Boolean(refii::GuestByte(base, record + kMsgShowA) != 0u))
+      .Add(Boolean(refii::GuestByte(base, record + kMsgHoldA) != 0u))
+      .Add(Boolean(refii::GuestByte(base, record + kMsgShowY) != 0u))
+      .Add(Boolean(refii::GuestByte(base, record + kMsgHoldY) != 0u))
       .Add(Number(static_cast<float>(static_cast<int32_t>(player))))
       .Post();
 }

@@ -182,7 +182,7 @@ The game code is compiled on your own machine from your own game files on every 
 
 | Tool | Version Requirement | Purpose |
 | :--- | :--- | :--- |
-| **Clang / LLVM** | `20.0+` (`clang` & `clang++`) | Compiling native C++ engine libraries and ReXGlue core |
+| **Clang / LLVM** | `20.0+`, on Windows `22.0+` (`clang` & `clang++`) | Compiling native C++ engine libraries and ReXGlue core |
 | **CMake** | `3.25+` | Cross-platform build system configuration |
 | **Ninja** | `1.11+` | High-speed multi-threaded build executor |
 | **.NET SDK** | `10.0+` | Building the Godot launcher and test suite |
@@ -206,7 +206,17 @@ cd Fable-Return-to-Albion
 git submodule update --init --recursive
 ```
 
-### 2. Configure with CMake Presets
+### 2. Build the ReXGlue SDK
+
+The SDK is a package our build finds. Build it once, and again after the submodule moves:
+
+```bash
+cmake -P cmake/refii_build_sdk.cmake
+```
+
+It goes to `out/sdk/<platform>`. The script names its options, among them the compiler (`-DCXX_COMPILER=...`, before `-P`).
+
+### 3. Configure with CMake Presets
 
 Choose the preset corresponding to your target platform:
 
@@ -235,7 +245,7 @@ cmake --preset macos-arm64-debug-netplay
 #### Android (ARM64)
 The APK is built by `tools/android/build-apk.py`, not a CMake preset: it needs the Android SDK and NDK, .NET 9 and Godot's Android templates with this project's engine patches. See [Build the APK](docs/android.md#build-the-apk); the `android-arm64` workflow builds it the same way on GitHub.
 
-### 3. Build & Package
+### 4. Build & Package
 
 ```bash
 cmake --build --preset win-amd64-debug-netplay
@@ -316,7 +326,7 @@ Join our community on [Discord](https://discord.gg/zVVtGbEsCR) to discuss develo
 
 - **Refii Engine & Launcher**: Licensed under the [MIT License](LICENSE).
 - **ReXGlue SDK**: Licensed under the BSD 3-Clause License, with portions derived from Xenia (BSD 3-Clause) and XenonRecomp (MIT).
-- **Not built or shipped**: The ReXGlue SDK submodule's source still holds the GNU binutils PowerPC disassembler (`thirdparty/disasm`, GPL-2.0-or-later) and an `include/rex/ppc/function.h` with code from UnleashedRecomp (GPL-3.0). The build uses this project's own versions in `rexglue-net/shadow` instead.
-- **Third-Party Notices**: Complete license acknowledgments for Godot, SDL3, Tracy, FFmpeg (LGPL), and the other bundled libraries can be found in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt), beside the binary in every desktop package, and under **Licences** in the launcher.
+- **Not built or shipped**: The ReXGlue SDK submodule holds the GNU binutils tools for PowerPC (`tools/binutils`, GPL-3.0), which only the SDK's own instruction tests run. The code generator uses this project's own PowerPC decoder.
+- **Third-Party Notices**: Complete license acknowledgments for Godot, SDL3, FFmpeg (LGPL), and the other bundled libraries can be found in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt), beside the binary in every desktop package, and under **Licences** in the launcher.
 
 This project is not affiliated with or endorsed by Microsoft or its studios.

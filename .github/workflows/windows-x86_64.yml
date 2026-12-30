@@ -34,8 +34,8 @@ jobs:
       runner: windows-2022
       preset: win-amd64-release-netplay
       msvc: x64
-      llvm_tag: llvmorg-20.1.8
-      llvm: LLVM-20.1.8-win64.exe
+      llvm_tag: llvmorg-22.1.8
+      llvm: LLVM-22.1.8-win64.exe
       artifact: windows-x86_64
 
   publish:

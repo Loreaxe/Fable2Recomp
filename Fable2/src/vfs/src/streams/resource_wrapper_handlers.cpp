@@ -75,7 +75,7 @@ bool TryHandleRefiiResourceWrapperWait(PPCContext& ctx,
   if (trace_menu_texture) {
       RecordRefiiMainMenuBlockerEvent(
           "wrapper_view",
-          fmt::format("{} lr=0x{:08X} ctr=0x{:08X} r3=0x{:08X} r4=0x{:08X} "
+          std::format("{} lr=0x{:08X} ctr=0x{:08X} r3=0x{:08X} r4=0x{:08X} "
                       "provider={} wrapper=0x{:08X} result={} "
                       "status_word=0x{:08X} buffer=0x{:08X} size={} requested={} read={} "
                       "offset={} owner=0x{:08X} words={} wrapper_words={} "
@@ -184,7 +184,7 @@ bool TryHandleRefiiResourceWrapperGetBytes(PPCContext& ctx,
   if (trace_parser_boundary && IsMainMenuTextureResourceHash(owner_hash)) {
     RecordRefiiMainMenuBlockerEvent(
         "texture_parser",
-        fmt::format("C340_GetBytes lr=0x{:08X} provider={} texture=0x{:08X} "
+        std::format("C340_GetBytes lr=0x{:08X} provider={} texture=0x{:08X} "
                     "hash=0x{:08X} wrapper=0x{:08X} buffer=0x{:08X} size={}",
                     ctx.lr,
                     NormalizeLooseAssetKey(view.provider_key),
@@ -214,7 +214,7 @@ bool TryHandleRefiiResourceWrapperGetBytes(PPCContext& ctx,
         IsResourceWrapperTextureTraceAsset(view.provider_key)) {
       RecordRefiiMainMenuBlockerEvent(
           "wrapper_view",
-          fmt::format("GetBytes lr=0x{:08X} ctr=0x{:08X} "
+          std::format("GetBytes lr=0x{:08X} ctr=0x{:08X} "
                       "r3=0x{:08X} r4=0x{:08X} provider={} "
                       "wrapper=0x{:08X} out=0x{:08X} out_before={} "
                       "out_after={} buffer=0x{:08X} size={} offset={} "
@@ -288,7 +288,7 @@ bool TryHandleRefiiResourceWrapperGetSize(PPCContext& ctx,
   if (trace_parser_boundary && IsMainMenuTextureResourceHash(owner_hash)) {
     RecordRefiiMainMenuBlockerEvent(
         "texture_parser",
-        fmt::format("C340_GetSize lr=0x{:08X} provider={} texture=0x{:08X} "
+        std::format("C340_GetSize lr=0x{:08X} provider={} texture=0x{:08X} "
                     "hash=0x{:08X} wrapper=0x{:08X} size={}",
                     ctx.lr,
                     NormalizeLooseAssetKey(view.provider_key),
@@ -317,7 +317,7 @@ bool TryHandleRefiiResourceWrapperGetSize(PPCContext& ctx,
         IsResourceWrapperTextureTraceAsset(view.provider_key)) {
       RecordRefiiMainMenuBlockerEvent(
           "wrapper_view",
-          fmt::format("GetSize lr=0x{:08X} ctr=0x{:08X} "
+          std::format("GetSize lr=0x{:08X} ctr=0x{:08X} "
                       "r3=0x{:08X} r4=0x{:08X} provider={} "
                       "wrapper=0x{:08X} size={} offset={} words={} "
                       "wrapper_words={} owner=0x{:08X} owner_words={}",
@@ -978,7 +978,7 @@ bool TryHandleRefiiResourceWrapperSlot36(PPCContext& ctx,
   if (trace_texture) {
     RecordRefiiMainMenuBlockerEvent(
         "wrapper_slot36",
-        fmt::format("lr=0x{:08X} provider={} wrapper=0x{:08X} "
+        std::format("lr=0x{:08X} provider={} wrapper=0x{:08X} "
                     "r3=0x{:08X} r4=0x{:08X} status={} status_word=0x{:08X} "
                     "buffer=0x{:08X} size={} requested={} read={} words={}",
                     ctx.lr,

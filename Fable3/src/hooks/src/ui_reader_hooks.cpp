@@ -56,8 +56,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/headless_presentation.h"
 #include "gui_statements.h"
@@ -111,8 +112,8 @@ PPCFunc* Resolved(uint32_t address) {
     return it->second;
   }
   PPCFunc* fn = nullptr;
-  for (PPCFuncMapping* mapping = PPCFuncMappings; mapping != nullptr && mapping->host != nullptr; ++mapping) {
-    if (static_cast<uint32_t>(mapping->guest) == address) {
+  for (const PPCFuncMapping* mapping = kPPCFuncMappings; mapping->address != 0u; ++mapping) {
+    if (static_cast<uint32_t>(mapping->address) == address) {
       fn = mapping->host;
       break;
     }
@@ -145,12 +146,12 @@ void StoreF32(uint8_t* base, uint32_t at, float value) {
   uint32_t bits = 0;
   std::memcpy(&bits, &value, sizeof bits);
   bits = __builtin_bswap32(bits);
-  std::memcpy(base + at, &bits, sizeof bits);
+  std::memcpy(refii::GuestAt(base, at), &bits, sizeof bits);
 }
 
 void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t v = __builtin_bswap32(value);
-  std::memcpy(base + at, &v, sizeof v);
+  std::memcpy(refii::GuestAt(base, at), &v, sizeof v);
 }
 
 /// The nearest timeline owner of `element` (GetCurrentSlide's 0x8227E48C), 0 when it is not a handle.
@@ -222,7 +223,7 @@ void SetMeters(PPCContext& ctx, uint8_t* base, uint32_t box, float value) {
 /// 0x82B873C0..0x82B873F0): r3 as the setter left it.
 uint32_t ToggleContents(PPCContext& ctx, uint8_t* base, uint32_t record, uint32_t presentation, uint32_t visible) {
   const uint32_t contents = LoadGuestU32(base, record + kIconContents);
-  if (base[record + kIconFlagMode] != 0u) {
+  if (refii::GuestByte(base, record + kIconFlagMode) != 0u) {
     return Call(ctx, base, kSetFlagActive, contents, presentation, visible, 0u).r3.u32;
   }
   return Call(ctx, base, kVisibilityToggle, contents, presentation, visible).r3.u32;
@@ -436,13 +437,13 @@ REX_EXTERN(rex_WorldIcon_ReleasedTick) {
   const uint32_t table = kIconTable;
   for (uint32_t slot = 0; slot < kIconSlots; ++slot) {
     const uint32_t record = table + slot * kIconStride;
-    if (base[record + kIconInUse] == 0u) {
+    if (refii::GuestByte(base, record + kIconInUse) == 0u) {
       HiddenTick(ctx, base, record, 0u);
     }
   }
   for (const uint32_t record : {static_cast<uint32_t>(kIconFill), static_cast<uint32_t>(kIconHero),
                                 static_cast<uint32_t>(kIconHenchman)}) {
-    if (base[record + kIconInUse] == 0u) {
+    if (refii::GuestByte(base, record + kIconInUse) == 0u) {
       HiddenTick(ctx, base, record, 0u);
     }
   }

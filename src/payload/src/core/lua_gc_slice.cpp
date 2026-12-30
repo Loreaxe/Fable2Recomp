@@ -1,6 +1,6 @@
 // refii — guest Lua GC slice step run against the real clock rather than host-throttled mftb.
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/rex_payload_bridge.h"
 

@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #define REFII_CRT_MATH_1(name, fn) \
   REX_EXTERN(name) { ctx.f1.f64 = fn(ctx.f1.f64); }

@@ -241,7 +241,7 @@ public class CoopNoOtherSaveTests
 		// and before the prompts say whether a save is chosen; with player two present it is left alone.
 		string screen = RepoSourceHelper.ReadRepoFile("Fable2/src/vfs/src/hooks/gui_screen_stub_coop.cpp");
 		string enter = Body(screen, "rex_lhGuiCoopScreen_OnEnter");
-		const string cleared = "if (base[h + 297u] == 0u) {\n    ClearChosenSave(ctx, base, s);\n  }";
+		const string cleared = "if (refii::GuestByte(base, h + 297u) == 0u) {\n    ClearChosenSave(ctx, base, s);\n  }";
 		AssertThat(CountOf(enter, "ClearChosenSave(")).IsEqual(1);
 		int at = enter.IndexOf(cleared, StringComparison.Ordinal);
 		AssertThat(at).OverrideFailureMessage("not cleared on player two's absence").IsGreater(0);

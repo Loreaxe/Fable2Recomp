@@ -38,8 +38,8 @@ constexpr uint32_t kHeroTwoSlot = 0x88u;
 constexpr uint32_t kDogRecords[] = {0xB8u, 0xC0u};
 
 const uint8_t* GuestBase() {
-    rex::memory::Memory* memory = refii::hostcore::SafeKernelMemory();
-    return memory == nullptr ? nullptr : memory->virtual_membase();
+    rex::kernel::GuestAddressSpace* memory = refii::hostcore::SafeKernelMemory();
+    return memory == nullptr ? nullptr : memory->GetVirtualMembase();
 }
 
 bool Live(const uint8_t* base, uint32_t entity) {

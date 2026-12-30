@@ -3,7 +3,8 @@
 #include <cstring>
 #include <vector>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_memory.h"
@@ -378,7 +379,7 @@ REX_EXTERN(rex_ParticleSubEmitter_Step) {
   refii_bridge_ensure_alternate_signal_stack();
   if (refii_bridge_is_classic_renderer() == 0 && refii_bridge_guest_gpu_present() == 0 && base != nullptr &&
       Plausible(ctx.r3.u32)) {
-    std::memset(base + ctx.r3.u32 + 20u, 0, sizeof(uint32_t));
+    std::memset(refii::GuestAt(base, ctx.r3.u32 + 20u), 0, sizeof(uint32_t));
     ctx.r3.u64 = 0u;
     return;
   }

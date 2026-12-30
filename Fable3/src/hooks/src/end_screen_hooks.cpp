@@ -74,9 +74,11 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include "box_answers.h"
+#include "core/hooked_frame.h"
 #include "core/rex_payload_bridge.h"
 #include "credits_roll_rule.h"
 #include "gui_statements.h"
@@ -220,7 +222,7 @@ REX_EXTERN(rex_CreditsScreen_HandleInput) {
 /// stated as `@Hud.Text` while it runs (EpilogueWriting).
 REX_EXTERN(rex_Epilogue_Show) {
   const uint32_t epilogue = ctx.r3.u32;
-  const bool closed = base != nullptr && Plausible(epilogue) && base[epilogue + kEpilogueOpen] == 0u;
+  const bool closed = base != nullptr && Plausible(epilogue) && refii::GuestByte(base, epilogue + kEpilogueOpen) == 0u;
   const std::string image = closed ? ReadCharString(base, ctx.r7.u32) : std::string();
   const int32_t renown = static_cast<int32_t>(ctx.r6.u32);
   EpilogueWriter(ctx, base, __imp__rex_Epilogue_Show);
@@ -253,14 +255,14 @@ REX_EXTERN(rex_Epilogue_AddItem) { EpilogueWriter(ctx, base, __imp__rex_Epilogue
 /// path is the show's image argument, kept in r26 (`mr r26,r7` 0x827A24EC / disc 0x8276B47C; read
 /// `lwz r11,0(r26)` / `lwz r4,0(r11)` 0x827A27B4..0x827A27C0 / disc 0x8276B744..0x8276B750).
 /// A [[midasm_hook]] at 0x827A27FC: `@Epilogue.Image(name hash, texture hash, path)`.
-void RefiiF3EpilogueScreenshot(PPCRegister& stack, PPCRegister& image) {
+void RefiiF3EpilogueScreenshot(PPCContext& ctx, PPCRegister& image) {
   const uint8_t* base = refii_bridge_rex_virtual_membase();
   if (base == nullptr) {
     return;
   }
   Statement("@Epilogue.Image")
       .Add(Text(Hex(LoadGuestU32(base, kEpilogueImageName))))
-      .Add(Text(Hex(LoadGuestU32(base, stack.u32 + 0x58u))))
+      .Add(Text(Hex(LoadGuestU32(base, refii::HookedFrame(ctx) + 0x58u))))
       .Add(Text(ReadCharString(base, image.u32, 260u)))
       .Post();
 }
@@ -268,7 +270,7 @@ void RefiiF3EpilogueScreenshot(PPCRegister& stack, PPCRegister& image) {
 /// `@Epilogue.Close` when the hide had an open screen to drop.
 REX_EXTERN(rex_Epilogue_Hide) {
   const uint32_t epilogue = ctx.r3.u32;
-  const bool open = base != nullptr && Plausible(epilogue) && base[epilogue + kEpilogueOpen] != 0u;
+  const bool open = base != nullptr && Plausible(epilogue) && refii::GuestByte(base, epilogue + kEpilogueOpen) != 0u;
   __imp__rex_Epilogue_Hide(ctx, base);
   if (open) {
     g_epilogue.store(0u);
@@ -279,7 +281,7 @@ REX_EXTERN(rex_Epilogue_Hide) {
 /// `@Credits.Open(document)` when the start ran the roll's init (SM+0x23 clear before).
 REX_EXTERN(rex_ScreenManager_StartCredits) {
   const uint32_t manager = ctx.r3.u32;
-  const bool idle = base != nullptr && Plausible(manager) && base[manager + kCreditsRunning] == 0u;
+  const bool idle = base != nullptr && Plausible(manager) && refii::GuestByte(base, manager + kCreditsRunning) == 0u;
   __imp__rex_ScreenManager_StartCredits(ctx, base);
   if (idle) {
     g_credits.store(true);
@@ -290,7 +292,7 @@ REX_EXTERN(rex_ScreenManager_StartCredits) {
 /// `@Credits.Close` when the end popped a running roll (SM+0x23 set before).
 REX_EXTERN(rex_ScreenManager_EndCredits) {
   const uint32_t manager = ctx.r3.u32;
-  const bool running = base != nullptr && Plausible(manager) && base[manager + kCreditsRunning] != 0u;
+  const bool running = base != nullptr && Plausible(manager) && refii::GuestByte(base, manager + kCreditsRunning) != 0u;
   const uint32_t from = static_cast<uint32_t>(ctx.lr);
   // Return addresses of the three `bl ScreenManager_EndCredits` (TU3 / disc rows in guest_addresses.inc).
   const char* branch = from == refii::guest::Address(0x82B75248u)   ? "the skip with a second player seated"
@@ -384,12 +386,12 @@ void StoreF32(uint8_t* base, uint32_t at, float value) {
   uint32_t bits;
   std::memcpy(&bits, &value, sizeof(bits));
   bits = __builtin_bswap32(bits);
-  std::memcpy(base + at, &bits, sizeof(bits));
+  std::memcpy(refii::GuestAt(base, at), &bits, sizeof(bits));
 }
 
 void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
   value = __builtin_bswap32(value);
-  std::memcpy(base + at, &value, sizeof(value));
+  std::memcpy(refii::GuestAt(base, at), &value, sizeof(value));
 }
 
 }  // namespace

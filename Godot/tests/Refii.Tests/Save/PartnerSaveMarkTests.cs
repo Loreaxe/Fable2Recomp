@@ -36,9 +36,8 @@ public class PartnerSaveMarkTests
 	[TestCase]
 	public void TheContentLayerLooksForTheSameKey()
 	{
-		string layer = RepoSourceHelper.ReadRepoFile("rexglue-net/shadow/rexglue-sdk/src/system/xam/content_manager.cpp");
+		string layer = RepoSourceHelper.ReadRepoFile("src/runtime/src/core/sdk_seams.cpp");
 		AssertThat(layer.Contains("\"\\\"" + SaveSidecar.PartnerSaveKey + "\\\"\"", StringComparison.Ordinal)).IsTrue();
-		AssertThat(layer.Contains("package_root / file_info.name", StringComparison.Ordinal)).IsTrue();
-		AssertThat(layer.Contains("\"" + SaveSidecar.FileName + "\"", StringComparison.Ordinal)).IsTrue();
+		AssertThat(layer.Contains("package / \"" + SaveSidecar.FileName + "\"", StringComparison.Ordinal)).IsTrue();
 	}
 }

@@ -53,7 +53,11 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_include_directories(refii_entity_walk_test PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/../vfs/include
         ${CMAKE_SOURCE_DIR}/src/runtime/include
-        ${CMAKE_SOURCE_DIR}/src/hostcore/include)
+        ${CMAKE_SOURCE_DIR}/src/hostcore/include
+        # core/guest_address.h needs the SDK's headers and its setting, not its libraries.
+        $<TARGET_PROPERTY:rex::runtime,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(refii_entity_walk_test PRIVATE
+        $<TARGET_PROPERTY:rex::runtime,INTERFACE_COMPILE_DEFINITIONS>)
     set_target_properties(refii_entity_walk_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     add_custom_command(TARGET refii_entity_walk_test POST_BUILD
         COMMAND refii_entity_walk_test

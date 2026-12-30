@@ -7,7 +7,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/gui_native_calls.h"
 #include "core/guest_build.h"
@@ -89,7 +90,7 @@ bool FrontEndContentChanged(PPCContext& ctx, uint8_t* base, uint32_t frame, uint
 // `XLaunchNewImage("default.xex", 0)` (title 0x826E3148 / 0x826C63A8, main menu 0x826DECC0 / 0x826C70E4):
 // the game restarts on its new content.
 void FrontEndRelaunch(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t scratch) {
-  std::memcpy(base + scratch, "default.xex", sizeof("default.xex"));
+  std::memcpy(GuestAt(base, scratch), "default.xex", sizeof("default.xex"));
   PPCContext work = ctx;
   work.r1.u32 = frame;
   work.r3.u32 = scratch;

@@ -12,7 +12,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -143,7 +144,7 @@ void ItemsScreenUpdate(PPCContext& ctx, uint8_t* base) {
     const uint32_t qm = LoadU32(base, Gui(base) + 28u);
     Call(ctx, base, s.frame, 0x82880BC0u, {LoadU32(base, qm + 60u) + 4u, id, h + 0x18Cu});
     const uint32_t item = LoadU32(base, h + 0x18Cu);
-    base[h + 0x55u] = item != 0u ? 1u : 0u;
+    GuestByte(base, h + 0x55u) = item != 0u ? 1u : 0u;
     // Stated as screen 15's "row" fill for the row's ticket (page_fills_stated.cpp): the name, the info line,
     // the dye swatch (shown, its tint), the A prompt's text and shown, the stars, the value line, the
     // description with its augment lines.
@@ -153,7 +154,7 @@ void ItemsScreenUpdate(PPCContext& ctx, uint8_t* base) {
     ClosePageFill(id);
     StoreU32(base, h + 0x1A0u, id);
   }
-  base[h + 0x170u] = type != 301u ? 1u : 0u;
+  GuestByte(base, h + 0x170u) = type != 301u ? 1u : 0u;
   if (type == 301u) {
     Call(ctx, base, s.frame, 0x828C3FD8u, {h + 0x80u});
   }
@@ -332,7 +333,7 @@ bool ItemsGuestArm(PPCContext& ctx, uint8_t* base, uint32_t h, uint32_t event, u
     }
     if (type == 311u) {
       Call(ctx, base, s.frame, 0x826B8218u, {LoadU32(base, g + 76u)});
-      base[h + 0x55u] = 1u;
+      refii::GuestByte(base, h + 0x55u) = 1u;
       refii::vfs::OpenPageFill(15u, "row");
       Call(ctx, base, s.frame, 0x829B5160u, {h + 0x60u});
       refii::vfs::ClosePageFill(LoadU32(base, h + 0x1A0u));
@@ -398,7 +399,7 @@ REX_EXTERN(rex_lhGuiItemsScreen_OnMenuEvent) {
   const uint32_t category = LoadU32(base, value);
   const uint32_t hero = Call(ctx, base, s.frame, 0x8229EE78u, {Call(ctx, base, s.frame, 0x821C7CE0u, {g})});
   const uint32_t comp137 = refii_mod_component(base, hero, 137u);
-  if (comp137 != 0u && base[comp137 + 0x49u] != 0u && category == 1u) {
+  if (comp137 != 0u && refii::GuestByte(base, comp137 + 0x49u) != 0u && category == 1u) {
     MakeString(ctx, base, s.frame, tag, chars, "GUI_CANNOT_EQUIP_WEAPON_WHILE_SWIMMING");
     const uint32_t refusal = Call(ctx, base, s.frame, 0x8230E0E8u, {wide, tag});
     Call(ctx, base, s.frame, 0x8236FA68u, {qm, refusal, 2u, 38u, 1u, 0u, 0u});  // lhGuiManager_OpenModal
@@ -509,9 +510,9 @@ REX_EXTERN(rex_lhGuiItemsScreen_OnExit) {
   const uint32_t h = ctx.r3.u32;
   const Scratch s = Claim(ctx);
   Call(ctx, base, s.frame, 0x826D5C30u, {h});
-  base[h + 0x55u] = 1u;
+  refii::GuestByte(base, h + 0x55u) = 1u;
   StoreU32(base, h + 0x1A4u, 0u);
   Call(ctx, base, s.frame, 0x828C3FD8u, {h + 0x80u});
   StoreU32(base, h + 0x178u, 0u);
-  Said("items (15)", "OnExit", h, base[h + 0x54u]);
+  Said("items (15)", "OnExit", h, refii::GuestByte(base, h + 0x54u));
 }

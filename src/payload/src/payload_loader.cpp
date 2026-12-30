@@ -7,7 +7,7 @@
 
 #include "refii_payload/payload.h"
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -52,7 +52,7 @@ std::string PayloadFileName() {
 
 struct State {
   ModuleHandle handle = nullptr;
-  const rex::PPCImageInfo* image = nullptr;
+  const rex::ppc::PPCImage* image = nullptr;
   std::string path;
   std::string requested_path;
   std::string error;
@@ -243,7 +243,7 @@ const std::string& LoadError() noexcept { return Get().error; }
 
 const std::string& ModulePath() noexcept { return Get().path; }
 
-const rex::PPCImageInfo& ImageConfig() {
+const rex::ppc::PPCImage& ImageConfig() {
   State& state = Get();
   if (state.image == nullptr) {
     std::string error;

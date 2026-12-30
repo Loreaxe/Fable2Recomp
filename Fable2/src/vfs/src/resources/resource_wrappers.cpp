@@ -740,7 +740,7 @@ bool MaybeAugmentRefiiSplitTextureWrapperPayloadView(
                 FormatGuestWords(base, combined_guest + header_size, 4));
     RecordRefiiMainMenuBlockerEvent(
         "wrapper_view",
-        fmt::format("combined split texture wrapper=0x{:08X} owner=0x{:08X} "
+        std::format("combined split texture wrapper=0x{:08X} owner=0x{:08X} "
                     "provider={} payload={} header_size={} payload_size={} "
                     "combined=0x{:08X}",
                     wrapper_guest,

@@ -1,7 +1,7 @@
 # refii - ReXGlue Recompiled Project
 #
 # This file is yours to edit. 'rexglue migrate' will NOT overwrite it.
-# SDK boilerplate lives in generated/rexglue.cmake.
+# The SDK side lives in cmake/refii_rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
 include(cmake/refii_compiler_cache.cmake)
@@ -62,6 +62,14 @@ function(refii_embed_long_paths_manifest target)
         "LINKER:/MANIFEST:EMBED"
         "LINKER:/MANIFESTINPUT:${REFII_LONG_PATHS_MANIFEST}")
 endfunction()
+
+# THE MOVE TO ReXGlue 0.16, until it is done: Fable 2's library folders against the installed SDK, without
+# the packaging and the staging.
+option(REFII_TRIAL_REXGLUE_016 "Build Fable 2's libraries against the installed ReXGlue SDK, and nothing else" OFF)
+if(REFII_TRIAL_REXGLUE_016)
+    include(cmake/refii_trial_016.cmake)
+    return()
+endif()
 
 option(REFII_STAGE_GODOT_BUILD "Stage the runtime and native DLLs into Godot/build" ON)
 
@@ -212,72 +220,17 @@ endif()
 include(cmake/refii_payload_sdk.cmake)
 include(cmake/refii_godot_export.cmake)
 include(cmake/refii_stage_godot.cmake)
-include(cmake/refii_optimize_rexglue.cmake)
-refii_rexglue_configure_sdk()
+refii_rexglue_use_sdk()
 if(REFII_BUILD_GENERATED_PAYLOAD AND NOT REFII_WINDOWS_INSTALL_INPUTS_ONLY)
     refii_rexglue_generate_sources_if_missing()
 endif()
-include(generated/rexglue.cmake)
 add_subdirectory(src/achievement)
-refii_rexglue_apply_shadow_overrides()
 
-# Immediately after the SDK's targets exist: the guest's runtime stays optimised whatever
-# configuration refii is built in, matching the recompiled payload. It is also what gets
-# staged for the install-time build and shipped, and a player should never receive a debug
-# runtime.
-refii_optimize_rexglue_targets("${CMAKE_BINARY_DIR}/rexglue-sdk-shadow")
-
-# Bink VIDEO decoding, for playing the game's .bik files in Godot without the guest.
-#
-# rexglue builds FFmpeg audio-only (XMA/WMA Pro), so the Bink decoder is present in
-# source but compiled out. Enabling it needs three things: the config flag (see
-# cmake/ffmpeg-bink/config.h, prepended to the include path so it wins over the SDK's),
-# the decoder itself, and the DSP helpers it calls into — blockdsp and hpeldsp are not
-# in the audio subset because nothing audio-only needs them.
-#
-# The decoder is reached directly through `ff_bink_decoder` rather than by registering it
-# in the SDK's generated codec_list.c, which would mean editing a pristine generated file
-# for no gain: avcodec_open2 takes the AVCodec outright.
-if(TARGET libavcodec)
-    set(_refii_ffmpeg_dir "${REFII_REXGLUE_SDK_SOURCE_DIR}/thirdparty/FFmpeg")
-    target_include_directories(libavcodec BEFORE PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ffmpeg-bink"
-    )
-    target_sources(libavcodec PRIVATE
-        "${_refii_ffmpeg_dir}/libavcodec/bink.c"
-        "${_refii_ffmpeg_dir}/libavcodec/binkdsp.c"
-        "${_refii_ffmpeg_dir}/libavcodec/binkaudio.c"
-        "${_refii_ffmpeg_dir}/libavcodec/blockdsp.c"
-        "${_refii_ffmpeg_dir}/libavcodec/hpeldsp.c"
-    )
-    message(STATUS "Refii: enabled the FFmpeg Bink video and audio decoders")
-endif()
-
-# Must come AFTER the block above: it links libavcodec, which only carries the Bink
-# decoder once those sources have been added to it.
+# Bink video and XMA audio for Godot, without the guest: our own FFmpeg build, then the two decoders.
+include(cmake/refii_ffmpeg.cmake)
 add_subdirectory(src/binkdecode)
 
-# XMA1/XMA2 audio for Godot. No source list of its own: wmaprodec.c is already compiled
-# for WMA Pro and defines ff_xma1_decoder/ff_xma2_decoder, which cmake/ffmpeg-bink's
-# config override enables.
 add_subdirectory(src/xmadecode)
-refii_define_rexglue_build_target()
-if(REFII_BUILD_GENERATED_PAYLOAD AND NOT REFII_WINDOWS_INSTALL_INPUTS_ONLY)
-    refii_define_rexglue_codegen_bootstrap_target()
-endif()
-
-# Must stay above the bootstrap return() below: rexcore's memory.cpp uses
-# SSSE3 intrinsics unconditionally, so the bootstrap build (which compiles
-# the SDK to produce the rexglue codegen tool) needs these flags too.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
-    # rexgraphics is the stable-tree target; the netplay SDK names it rexgpu-xenos.
-    foreach(_refii_rex_simd_target IN ITEMS rexcore rexaudio rexgraphics rexgpu-xenos)
-        if(TARGET "${_refii_rex_simd_target}")
-            target_compile_options("${_refii_rex_simd_target}" PRIVATE -mssse3)
-        endif()
-    endforeach()
-    unset(_refii_rex_simd_target)
-endif()
 
 function(refii_stage_windows_runtime_dlls target_name)
     if(NOT WIN32 OR NOT TARGET "${target_name}")
@@ -335,41 +288,10 @@ if(REFII_BUILD_SHADER_PIPELINE)
     add_subdirectory(src/shader)
 endif()
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/sources.cmake"
-)
-if(REFII_BUILD_GENERATED_PAYLOAD AND
-   NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/sources.cmake" AND
-   NOT REFII_WINDOWS_INSTALL_INPUTS_ONLY)
-    message(STATUS
-        "generated/sources.cmake is missing; configuring bootstrap build. "
-        "Build once to build ReXGlue and generate sources, then CMake can "
-        "regenerate with the full Refii source list."
-    )
-    return()
-endif()
 if(REFII_WINDOWS_INSTALL_INPUTS_ONLY)
     message(STATUS
         "Refii: configuring Windows install inputs without game-derived sources")
 endif()
-if(TARGET TracyClient AND NOT TARGET rex::TracyClient)
-    add_library(rex::TracyClient ALIAS TracyClient)
-endif()
-
-if(TARGET rexgpu-xenos)
-    # The netplay SDK builds the Xenos GPU plugin with hidden visibility,
-    # exporting only its plugin interface. Refii's Plume frontend subclasses
-    # GraphicsSystem/CommandProcessor directly, so it needs the full surface.
-    set_target_properties(rexgpu-xenos PROPERTIES
-        CXX_VISIBILITY_PRESET default
-        VISIBILITY_INLINES_HIDDEN OFF
-    )
-endif()
-
-if(TARGET SPIRV-Tools-static AND NOT TARGET rex::SPIRV-Tools-static)
-    add_library(rex::SPIRV-Tools-static ALIAS SPIRV-Tools-static)
-endif()
-
 # A TITLE library (one of a title's ReXGlue instance, staged into bin/<Title>/) also looks one
 # directory up, where the shared natives it links are staged.
 function(refii_apply_origin_rpath target_name)
@@ -427,41 +349,15 @@ function(refii_apply_generated_payload_compile_options target_name)
 
     refii_apply_recompiled_module_compile_options("${target_name}")
 
-    # -mfma: the recompiler lowers every PPC fmadd/fmsub to std::fma, and without the
-    # instruction that is a library call. Payload targets only: they are built on the machine
-    # that runs them, never shipped. The player's build gets FMA from zig targeting that CPU
-    # (GameCodeBuild.CompileFlags); a shipped library forcing it would not start on a CPU
-    # without FMA3.
-    if(REFII_TARGET_SUPPORTS_SSE41)
-        target_compile_options("${target_name}"
-            PRIVATE
-                $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-mfma>
-        )
-    endif()
+    refii_payload_cpu_options("${target_name}")
 
-    # x86-64 ONLY. The large model is there because the ~300 MB module overflows x86-64's
-    # 32-bit PC-relative relocations. AArch64's default model reaches +-4 GB through ADRP and
-    # the linker adds range thunks to far branches, and Clang refuses the large model for
-    # position-independent code there outright ("only allowed with -fno-pic").
-    if(UNIX AND NOT APPLE AND NOT ANDROID AND REFII_TARGET_SUPPORTS_SSE41)
-        target_compile_options("${target_name}" PRIVATE -mcmodel=large)
-    endif()
-
-    # The generated code logs too — ppc_trap is the one function in it that does, and it is
-    # what pulls spdlog and fmt into the payload. Same bridge as the hooks: see the shadowed
-    # rex/logging/macros.h.
+    # Nothing in the payload may reach a logger of its own: what logs goes through the bridge
+    # (src/runtime/include/core/rex_payload_bridge.h), as in the hooks.
     target_compile_definitions("${target_name}" PRIVATE REFII_PAYLOAD_LOG_BRIDGE=1)
 
     # Which executable generated/ was recompiled from: guest_build_stamp.cpp states it at load.
     if(REFII_GAME_VERSION STREQUAL "Fable2")
         target_compile_definitions("${target_name}" PRIVATE REFII_GUEST_BUILD_UNPATCHED=1)
-    endif()
-
-    # fmt LINKED IN, not imported. The bridge formats payload-side, so fmt has to resolve
-    # inside the module rather than crossing to the host — it is a pure formatter with no
-    # shared state, so a private copy is safe in a way a second spdlog registry would not be.
-    if(TARGET fmt::fmt)
-        target_link_libraries("${target_name}" PRIVATE fmt::fmt)
     endif()
 
     # Same as the hooks: the profiler is not part of a shipped payload, and TRACY_ENABLE
@@ -554,7 +450,7 @@ if(REFII_BUILD_UPSCALER)
     add_subdirectory(src/upscaler)
 endif()
 
-# Before Fable 2's vfs and refii_core: both reach the recompiled guest through this loader
+# Before Fable 2's vfs and refii_host: both reach the recompiled guest through this loader
 # rather than linking it, so that a release can be built on a machine that has no game
 # image and therefore no payload.
 add_subdirectory(src/payload)
@@ -573,144 +469,8 @@ if(REFII_BUILD_NATIVE_HOOKS)
     add_subdirectory(Fable3/src/hooks)
 endif()
 
-refii_rexglue_shadow_source(
-    REFII_REX_APP_SOURCE
-    "src/ui/rex_app.cpp"
-)
-set(REFII_CORE_SOURCES
-    ${REFII_REX_APP_SOURCE}
-)
-
-# refii_core is the RexGlue runtime layer.
-add_library(refii_core SHARED ${REFII_CORE_SOURCES})
-target_compile_definitions(refii_core
-    PRIVATE
-        REXGLUE_BUILD_CONFIG="$<CONFIG>"
-)
-target_include_directories(refii_core
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/generated
-)
-if(EXISTS "${REFII_REXGLUE_SHADOW_DIR}/include")
-    target_include_directories(refii_core BEFORE PUBLIC "${REFII_REXGLUE_SHADOW_DIR}/include")
-endif()
-if(REXSDK_DIR AND EXISTS "${REXSDK_DIR}/thirdparty/imgui/imgui.h")
-    target_include_directories(refii_core
-        PRIVATE
-            "${REXSDK_DIR}/thirdparty/imgui"
-            "${CMAKE_BINARY_DIR}/rexglue-sdk/include"
-    )
-endif()
-target_link_libraries(refii_core
-    PUBLIC
-        rex::runtime
-)
-set_target_properties(refii_core PROPERTIES
-    OUTPUT_NAME refii_core
-    LIBRARY_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
-)
-if(WIN32)
-    set_target_properties(refii_core PROPERTIES
-        WINDOWS_EXPORT_ALL_SYMBOLS ON
-    )
-endif()
-
 if(REFII_BUILD_GENERATED_PAYLOAD AND NOT REFII_WINDOWS_INSTALL_INPUTS_ONLY)
-    set(REFII_GENERATED_SOURCES
-        ${GENERATED_SOURCES}
-        ${REFII_HOOK_OBJECTS}
-        # The payload's shared sources (src/payload/src/core), as the install-time build
-        # compiles them from payload_core_sources.cmake.
-        $<TARGET_OBJECTS:refii_payload_core>
-        # The host ABI entry point, compiled in here exactly as the install-time project
-        # compiles it on the player's machine.
-        ${REFII_PAYLOAD_EXPORT_SOURCE}
-    )
-
-# refii_generated is the recomp/codegen payload, and it is SHARED on every platform
-# because it is built on the PLAYER'S machine from their own game image — a static
-# payload cannot be replaced after the app ships.
-#
-# Windows was static here to avoid exporting tens of thousands of generated PPC symbols
-# through an import lib. It no longer has to: nothing links this target. The host reaches
-# it through refii_payload, which resolves the ~50 symbols our own code names, so the
-# export list is that set plus one entry point rather than the whole image.
-set(REFII_GENERATED_LIBRARY_TYPE SHARED)
-add_library(refii_generated ${REFII_GENERATED_LIBRARY_TYPE} ${REFII_GENERATED_SOURCES})
-target_include_directories(refii_generated
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/generated
-)
-if(EXISTS "${REFII_REXGLUE_SHADOW_DIR}/include")
-    target_include_directories(refii_generated BEFORE PUBLIC "${REFII_REXGLUE_SHADOW_DIR}/include")
-endif()
-target_link_libraries(refii_generated
-    PUBLIC
-        refii_core
-    PRIVATE
-        ${REFII_LUA_LIBRARIES}
-        ${REFII_VFS_LIBRARIES}
-)
-set_target_properties(refii_generated PROPERTIES
-    OUTPUT_NAME refii_generated
-    ARCHIVE_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
-    LIBRARY_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${REFII_LIBRARY_OUTPUT_DIR}"
-    BUILD_RPATH "${REFII_RPATH_ORIGIN}"
-    INSTALL_RPATH "${REFII_RPATH_ORIGIN}"
-)
-# The recompiled guest payload is the ONE target where optimisation actually
-# decides framerate. Measured 2026-07-28: with the observer removed from the hook
-# path (per-call cost now microseconds), the present pump body down to 0.04ms and
-# the compose on its own thread, the pump spends ~231ms per frame purely BLOCKED
-# on the guest -- i.e. the guest thread executing this library is 100% of the
-# frame. It is ~150k recompiled PPC functions, and at Debug's -O0 that is
-# unoptimised throughout.
-#
-# This is scoped to refii_generated ALONE and deliberately does NOT change the
-# build type: every hand-written target (renderer, host, vfs, lua) stays at -O0
-# and fully debuggable, and there is no second build tree, so no extra disk
-# space. -g is kept so the generated frames still resolve in backtraces and
-# core dumps, which is how this project debugs hangs.
-#
-# COST: a full rebuild of this target at -O2 is SLOW (150k functions). It only
-# pays that when the generated sources change, which is rare. Set
-# REFII_OPTIMIZE_GENERATED=OFF to fall back to -O0 if a codegen bug needs
-# line-exact stepping through guest code.
-option(REFII_OPTIMIZE_GENERATED
-       "Compile the recompiled guest payload with optimisation even in Debug builds"
-       ON)
-if(REFII_OPTIMIZE_GENERATED)
-    if(MSVC)
-        target_compile_options(refii_generated PRIVATE $<$<CONFIG:Debug>:/O2>)
-    else()
-        target_compile_options(refii_generated PRIVATE $<$<CONFIG:Debug>:-O2 -g>)
-    endif()
-    message(STATUS "refii_generated: optimised (-O2) even in Debug; set REFII_OPTIMIZE_GENERATED=OFF to disable")
-endif()
-
-# The generated header, precompiled — the single biggest cost in rebuilding this target.
-#
-# Every recomp TU includes generated/refii_pch.h (config, SDK headers and the function
-# macros) plus its own per-file declaration header; refii_init.h is the full surface for
-# the init/register TUs and our hooks. Precompiling the pch header takes a TU from 17.7s to
-# 10.6s (clang 20, measured on the old single-header layout) with byte-identical objects.
-# rexglue_apply_recomp_settings() also pins REXGLUE_RECOMP_OPTIONS on the target so the
-# PCH is built in the same EH mode as the TUs that include it.
-#
-# Deliberately NOT applied to refii_hooks: those are our own sources with a different
-# include set, and they are a handful of files rather than 148.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/refii_pch.h" AND COMMAND rexglue_apply_recomp_settings)
-    rexglue_apply_recomp_settings(refii_generated "${CMAKE_CURRENT_SOURCE_DIR}/generated/refii_pch.h")
-    message(STATUS "refii_generated: precompiling generated/refii_pch.h (~40% faster rebuilds)")
-endif()
-
-unset(REFII_GENERATED_LIBRARY_TYPE)
+    refii_add_generated_payload("${CMAKE_SOURCE_DIR}/generated" refii_generated "")
 else()
     # No payload built here: the launcher's install-time build takes its include list from
     # the hooks target, which carries the same payload-shaped include set.
@@ -729,8 +489,7 @@ add_subdirectory(src/host)
 # The code generator the launcher loads to build the player's game code. BEFORE the host
 # bridge, whose staging target takes every native in the closure that exists when its
 # directory is processed: declared after it, the library built but never reached bin/.
-# Android's self-contained tool bundle supplies the separately audited executable
-# generator. Its runtime SDK deliberately excludes desktop rex::codegen targets.
+# The phone's generator is a program of its own around the same source (cmake/refii_android.cmake).
 if(NOT ANDROID)
     add_subdirectory(src/recompiler)
 endif()
@@ -748,13 +507,14 @@ refii_define_stage_godot()
 # Windows: the Tracy library is optional at run time. Every DLL that imports it delay-loads it, and
 # carries the failure hook that turns a missing file into "profiler not started" rather than a game
 # that will not load — an antivirus quarantining TracyClient.dll must not take the game with it.
-if(WIN32 AND TARGET TracyClient)
-    foreach(_refii_tracy_importer rexruntime refii_core refii_runtime refii_vfs refii_hostbridge refiii_hostbridge refii_lua refii_recompiler)
+# The SDK's own libraries do the same (REXGLUE_TRACY_OPTIONAL in cmake/refii_build_sdk.cmake).
+if(WIN32 AND TARGET rex::TracyClient)
+    foreach(_refii_tracy_importer refii_runtime refii_vfs refii_hostbridge refiii_hostbridge refii_lua refii_recompiler)
         if(TARGET ${_refii_tracy_importer})
             get_target_property(_refii_tracy_importer_type ${_refii_tracy_importer} TYPE)
             if(_refii_tracy_importer_type STREQUAL "SHARED_LIBRARY")
-                target_sources(${_refii_tracy_importer} PRIVATE "${CMAKE_SOURCE_DIR}/src/tracy/tracy_absent_win.cpp")
-                target_link_options(${_refii_tracy_importer} PRIVATE "LINKER:/DELAYLOAD:$<TARGET_FILE_NAME:TracyClient>")
+                target_sources(${_refii_tracy_importer} PRIVATE "${REFII_REXGLUE_SDK_SOURCE_DIR}/cmake/tracy_absent.cpp")
+                target_link_options(${_refii_tracy_importer} PRIVATE "LINKER:/DELAYLOAD:$<TARGET_FILE_NAME:rex::TracyClient>")
                 target_link_libraries(${_refii_tracy_importer} PRIVATE delayimp)
             endif()
         endif()
@@ -767,26 +527,16 @@ endif()
 refii_stage_payload_sdk()
 
 
-if(UNIX AND NOT APPLE)
-    target_link_options(refii_core
-        PRIVATE
-            -Wl,--whole-archive
-            $<TARGET_FILE:rex::runtime>
-            -Wl,--no-whole-archive
-            -Wl,--no-relax
-    )
-endif()
-
-refii_apply_recompiled_module_compile_options(refii_core)
 if(TARGET refii_generated)
     refii_apply_generated_payload_compile_options(refii_generated)
 endif()
+refii_define_stack_hook_check(refii_hooks refiii_hooks)
+refii_define_guest_address_check(refii_hooks refiii_hooks)
 refii_apply_generated_payload_compile_options(refii_hooks)
 refii_apply_generated_payload_compile_options(refii_payload_core)
 
 
 foreach(_refii_origin_rpath_target
-    refii_core
     refii_runtime
     refii_hostbridge
     refiii_hostbridge

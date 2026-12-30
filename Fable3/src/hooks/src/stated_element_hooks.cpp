@@ -52,8 +52,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "core/headless_presentation.h"
 #include "gui_statements.h"
@@ -87,7 +88,7 @@ const refii::guest::Addr kCollectorReserve{0x82C61E40u};  // (collector, capacit
 
 void StoreWord(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t v = __builtin_bswap32(value);
-  std::memcpy(base + at, &v, sizeof v);
+  std::memcpy(refii::GuestAt(base, at), &v, sizeof v);
 }
 
 bool Milestone(uint64_t n) { return n <= 16u || (n & (n - 1u)) == 0u; }
@@ -112,8 +113,8 @@ PPCFunc* Resolved(uint32_t address) {
     return it->second;
   }
   PPCFunc* fn = nullptr;
-  for (PPCFuncMapping* mapping = PPCFuncMappings; mapping != nullptr && mapping->host != nullptr; ++mapping) {
-    if (static_cast<uint32_t>(mapping->guest) == address) {
+  for (const PPCFuncMapping* mapping = kPPCFuncMappings; mapping->address != 0u; ++mapping) {
+    if (static_cast<uint32_t>(mapping->address) == address) {
       fn = mapping->host;
       break;
     }
@@ -296,7 +297,7 @@ REX_EXTERN(rex_GuiElement_OwnerOf) {
 
 REX_EXTERN(rex_HudParticle_Update) {
   if (base != nullptr && Plausible(ctx.r4.u32)) {
-    base[ctx.r4.u32] = 0u;
+    refii::GuestByte(base, ctx.r4.u32) = 0u;
   }
 }
 

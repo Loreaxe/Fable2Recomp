@@ -7,7 +7,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "core/stated_pose_bridge.h"
@@ -22,7 +23,7 @@ bool PlausibleGuest(uint32_t address) { return address >= 0x10000u && address < 
 
 uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   uint32_t raw = 0u;
-  std::memcpy(&raw, base + address, sizeof(raw));
+  std::memcpy(&raw, refii::GuestAt(base, address), sizeof(raw));
   return __builtin_bswap32(raw);
 }
 
@@ -55,5 +56,5 @@ REX_EXTERN(rex_lhSkeleton_PublishPoseBlock) {
   if (bones > kMaxBones) {
     bones = kMaxBones;
   }
-  refii_bridge_pose_published(entity, block, LoadGuestU32(base, block + 8u), base + buffer, bones);
+  refii_bridge_pose_published(entity, block, LoadGuestU32(base, block + 8u), refii::GuestAt(base, buffer), bones);
 }

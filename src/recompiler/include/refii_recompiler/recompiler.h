@@ -64,17 +64,23 @@ typedef int32_t (*refii_recompiler_progress_fn)(void* user, int32_t event, const
 // REFII_RECOMPILER_ABI_VERSION.
 REFII_RECOMPILER_EXPORT int32_t refii_recompiler_v1_abi_version(void);
 
-// The SDK version the generator was built from ("0.10.0-dev"). Static storage.
+// The SDK version the generator was built from ("0.16.1-dev"). Static storage.
 REFII_RECOMPILER_EXPORT const char* refii_recompiler_v1_sdk_version(void);
 
 // Generates the sources the manifest describes, writing wherever it says. Everything the
 // manifest holds is taken as written: the launcher produces the effective manifest with
 // absolute paths before calling this.
 //
-// Runs on the calling thread and returns when the generator does; `progress` is invoked
-// on that same thread. Returns REFII_RECOMPILER_OK on success and REFII_RECOMPILER_STOPPED
-// when the callback asked it to stop. On failure, writes a UTF-8 message into `error`
-// (NUL-terminated, truncated to `error_capacity`) and returns REFII_RECOMPILER_FAILED.
+// Runs on the calling thread and returns when the generator does. `progress` is invoked on that
+// thread for every event but a log line, which may come from one of the generator's own threads;
+// never two at a time. One run at a time, and none while a guest is up.
+//
+// The folder that holds the executable is indexed whole, links followed: it has to be the game's
+// own folder or one with the executable alone.
+//
+// Returns REFII_RECOMPILER_OK on success and REFII_RECOMPILER_STOPPED when the callback asked it
+// to stop. On failure, writes a UTF-8 message into `error` (NUL-terminated, truncated to
+// `error_capacity`) and returns REFII_RECOMPILER_FAILED.
 REFII_RECOMPILER_EXPORT int32_t refii_recompiler_v1_codegen(const char* manifest_path,
                                                             refii_recompiler_progress_fn progress,
                                                             void* user, char* error,

@@ -61,8 +61,9 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 #include <rex/ppc/context.h>
 #include "coop_camera.h"
 #include "core/payload_bridge.h"
@@ -113,7 +114,7 @@ void Once(std::atomic<bool>& said, const char* what) {
 
 void StoreU32(uint8_t* base, uint32_t at, uint32_t value) {
   const uint32_t be = __builtin_bswap32(value);
-  std::memcpy(base + at, &be, sizeof(be));
+  std::memcpy(refii::GuestAt(base, at), &be, sizeof(be));
 }
 
 /// A copy of `ctx` with the stack pointer moved below the caller's frame.
@@ -145,7 +146,7 @@ uint32_t PartnerNode(const PPCContext& ctx, uint8_t* base) {
     return 0u;
   }
   node = (call.r3.u32 + 15u) & ~15u;
-  std::memset(base + node, 0, kBlockAt + kBlockBytes);
+  std::memset(refii::GuestAt(base, node), 0, kBlockAt + kBlockBytes);
   PPCContext construct = Frame(ctx);
   construct.r3.u32 = node;
   rex_SceneView_Construct(construct, base);

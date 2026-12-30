@@ -32,7 +32,7 @@ permissions:
 # The unit and feature tests are a developer's gate, run by every local build; here they are
 # skipped, so every cold runner does not spend its time on the same suite.
 # The standard arm64 runner has three cores and 7 GB: one compile per core, and RexNet's cargo
-# capped at two jobs (passed at configure) so rustc and a C++ link do not stack up on the memory.
+# capped at two jobs (passed to the SDK build) so rustc and a C++ link do not stack up on the memory.
 env:
   REFII_NO_TESTS: '1'
   # Another place to take the pinned Godot from (repository variable); unset is its release page.
@@ -99,8 +99,13 @@ jobs:
           key: cargo-macos-${{ inputs.arch }}-${{ hashFiles('rexglue-net/rexglue-sdk/src/rexnet/core/Cargo.lock') }}
           restore-keys: cargo-macos-${{ inputs.arch }}-
 
+      # The SDK is a package our build finds (cmake/refii_rexglue.cmake). The checkout is shallow and
+      # the SDK names its version by its tags, so they are fetched.
+      - name: Build the ReXGlue SDK
+        run: cmake -DFETCH_TAGS=ON -DEXTRA=-DREXGLUE_REXNET_CARGO_JOBS=2 -P cmake/refii_build_sdk.cmake
+
       - name: Configure
-        run: cmake --preset "${{ inputs.preset }}" -DREXGLUE_REXNET_CARGO_JOBS=2
+        run: cmake --preset "${{ inputs.preset }}"
 
       # No virtual display: packaging compiles every shader first (refii_shader_check), on the
       # runner's own Metal device.

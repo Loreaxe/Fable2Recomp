@@ -49,28 +49,15 @@
 #endif
 
 #include <achievement/achievement_runtime.h>
-#include <rex/chrono/clock.h>
-#include <rex/cvar.h>
-#include <rex/logging.h>
-#include <rex/system/kernel_state.h>
+#include "core/rex_log.h"
+#include "core/title_access.h"
+
+#include <rex/kernel/heap.h>
 
 #include "core/host_asset_reader.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
-#include <rex/memory/utils.h>
-#include <rex/system/mmio_handler.h>
-#include <rex/system/xmemory.h>
-#include <rex/rex_app.h>
-#include <rex/ui/windowed_app.h>
-
-#include <rex/filesystem/entry.h>
-#include <rex/filesystem/vfs.h>
-#include <rex/perf/counter.h>
-#include <rex/runtime.h>
-#include <rex/system/thread_state.h>
-#include <rex/system/xsocket.h>
-#include <rex/system/xthread.h>
 
 #include <array>
 #include <set>
@@ -87,7 +74,6 @@
 #include "host_core.h"
 #include "host_tracy.h"
 #include "hang_watchdog.h"
-#include "lifecycle_android.h"
 #include "shutdown_save_wait.h"
 #include "core/traced_mutex.h"
 #include "core/audio_state.h"
@@ -97,7 +83,7 @@
 
 using namespace refii::hostcore;
 
-// The runtime's own (rexglue shadow content_manager.cpp).
+// core/sdk_seams.cpp.
 extern "C" int32_t RefiiContentWriteInProgress();
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -141,7 +127,7 @@ extern "C" {
 ///
 /// Returns 1 on success. On failure returns 0 and `out` carries the reason.
 ///
-/// This is the gate for hosting the guest inside Godot. `rex::memory::Memory::Initialize` maps a
+/// This is the gate for hosting the guest inside Godot. `GuestAddressSpace::Initialize` maps a
 /// 4.5 GB file-backed region (the full 4 GB guest space plus 512 MB physical) and then
 /// tries to place its views at 1<<32 .. 1<<63, taking the first base where every view
 /// lands. It is NOT a single fixed address — that is the assumption worth killing early,
@@ -153,16 +139,16 @@ extern "C" {
 /// its own problem.
 REFII_HOST_ABI_EXPORT int RefiiHostProbeGuestMemory(char* out, std::size_t capacity) {
     try {
-        auto memory = std::make_unique<rex::memory::Memory>();
+        auto memory = std::make_unique<rex::kernel::GuestAddressSpace>();
         if (!memory->Initialize()) {
-            WriteOut("rex::memory::Memory::Initialize failed: no continuous 4.5 GB block was "
+            WriteOut("GuestAddressSpace::Initialize failed: no continuous 4.5 GB block was "
                      "available at any of the 32 candidate bases",
                      out, capacity);
             return 0;
         }
 
-        const auto* virtual_base = memory->virtual_membase();
-        const auto* physical_base = memory->physical_membase();
+        const auto* virtual_base = memory->GetVirtualMembase();
+        const auto* physical_base = memory->GetPhysicalMembase();
 
         char buffer[256];
         std::snprintf(buffer, sizeof(buffer),
@@ -223,20 +209,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostStart(const char* game_directory, const char*
 
     std::vector<std::string> parsed = SplitArguments(arguments);
 
-    ApplyEmbeddedEnvironment();
-
-    // The host owns presentation. Two switches, and they are not the same thing:
-    //
-    //   REX_EMBED_HEADLESS=1  no window, no ImGui drawer, no presentation setup.
-    //
-    // NOT REX_HEADLESS: that name maps to the existing `headless` KERNEL cvar, which
-    // suppresses XAM UI dialogs. Setting it changed guest dialog behaviour as a silent
-    // side effect of asking for no window.
-    //
-    // REX_EMBED_HEADLESS is also what tells RefiiApp::OnPreSetup there is no guest GPU: without
-    // it the SDK defaults gpu_plugin to "xenos" and dlopens librexgpu-xenosd.so from beside
-    // the executable, which embedded is Godot's directory, and the boot fails.
-    SetEnvironmentValue("REX_EMBED_HEADLESS", "1");
+    InstallEmbeddedFailureHandlers();
 
     // Pass the game directory as an explicit flag, not just positionally.
     //
@@ -332,8 +305,8 @@ REFII_HOST_ABI_EXPORT int RefiiHostStatus(char* out, std::size_t capacity) {
 #ifdef __linux__
 /// Unlinks guest memory arenas whose process is gone.
 ///
-/// `rex::system::Memory::Initialize` backs the guest's 4 GB + 512 MB address space with a POSIX
-/// shared-memory object named `xenia_memory_<host tick count>` (system/xmemory.cpp). /dev/shm is
+/// `GuestAddressSpace::Initialize` backs the guest's 4 GB + 512 MB address space with a POSIX
+/// shared-memory object named `xenia_memory_<host tick count>` (the SDK's memory_posix.cpp). /dev/shm is
 /// RAM, and an shm object outlives its creator: a run that aborts or is killed never unlinks its
 /// arena, so every crashed session permanently costs whatever that arena had touched. Measured
 /// 2026-08-19 — 16 abandoned arenas, 5.9 GB resident, on a machine that had pushed 26 GB into
@@ -410,6 +383,36 @@ void ReclaimAbandonedGuestArenas() {
 }
 #endif  // __linux__
 
+}  // extern "C"
+
+namespace {
+
+/// The process's SIGINT and SIGTERM handlers as they were when this was made.
+class HostSignalHandlers {
+public:
+#ifdef _WIN32
+    // SetConsoleCtrlHandler keeps a list, so the host's handler stays in it.
+    void PutBack() {}
+#else
+    HostSignalHandlers() {
+        sigaction(SIGINT, nullptr, &interrupt_);
+        sigaction(SIGTERM, nullptr, &terminate_);
+    }
+    void PutBack() {
+        sigaction(SIGINT, &interrupt_, nullptr);
+        sigaction(SIGTERM, &terminate_, nullptr);
+    }
+
+private:
+    struct sigaction interrupt_ {};
+    struct sigaction terminate_ {};
+#endif
+};
+
+}  // namespace
+
+extern "C" {
+
 REFII_HOST_ABI_EXPORT int RefiiHostInitialize(const char* game_directory, const char* arguments,
                         char* out, std::size_t capacity) {
     HostedGuest& hosted = Hosted();
@@ -432,56 +435,32 @@ REFII_HOST_ABI_EXPORT int RefiiHostInitialize(const char* game_directory, const 
     }
 
     try {
-        StartAndroidPlatform();  // lifecycle_android.h
 #ifdef __linux__
         ReclaimAbandonedGuestArenas();
 #endif
-        ApplyEmbeddedEnvironment();
+        InstallEmbeddedFailureHandlers();
 
-        // argv[0] then the flags. The game directory goes as an explicit flag, not
-        // positionally: embedded, GetExecutableFolder() is the HOST's directory, so the
-        // guest finds no config of its own and would fall back to a relative default.
-        std::vector<std::string> owned;
-        owned.emplace_back("refii");
-        for (const std::string& argument : SplitArguments(arguments)) {
-            owned.push_back(argument);
-        }
-        owned.push_back("--game_data_root=" + directory.string());
-        // The title's config file names its logs: refii.toml -> refii_NNN.log, refiii.toml ->
-        // refiii_NNN.log, in the one logs folder both titles share.
-        if (const std::string stem = RefiiGetConfigPath().stem().string(); !stem.empty()) {
-            owned.push_back("--log_prefix=" + stem);
-        }
-        // ... in the title's own logs folder (logs/Fable2, logs/Fable3) when the host states one.
-        if (const std::filesystem::path& logs = RefiiGetLogDirectory(); !logs.empty()) {
-            owned.push_back("--log_dir=" + logs.string());
-        }
+        // The game directory goes as an explicit flag, not positionally: embedded, the
+        // executable folder is the HOST's directory, so the guest finds no config of its own
+        // and would fall back to a relative default. The config file, the logs folder and the
+        // logs' name are the app's own (RefiiApp::OnConfigure, CreateRefiiApp).
+        std::vector<std::string> given = SplitArguments(arguments);
+        given.push_back("--game_data_root=" + directory.string());
 
-        std::vector<char*> argv;
-        argv.reserve(owned.size());
-        for (std::string& argument : owned) {
-            argv.push_back(argument.data());
-        }
+        // The app takes SIGINT and SIGTERM for itself on the way up. Here they are the host's:
+        // Godot and .NET have their own, and closing the game is theirs to order.
+        HostSignalHandlers host_signals;
 
-        rex::cvar::Init(static_cast<int>(argv.size()), argv.data());
-        rex::cvar::ApplyEnvironment();
-
-        // No display, no window system and no SDL: the stepped guest's context is its
-        // UI-thread queue alone (hosted_app_context.h).
-        hosted.context = std::make_unique<HostedAppContext>();
-
-        hosted.app = CreateRefiiApp(*hosted.context);
-        if (!hosted.app) {
-            hosted.status = "CreateRefiiApp returned null";
+        hosted.app = CreateRefiiApp();
+        std::string error;
+        if (!hosted.app->Start(given, error)) {
+            hosted.app->Close();
+            hosted.app.reset();
+            hosted.status = "the title did not start: " + error;
             WriteOut(hosted.status, out, capacity);
             return 0;
         }
-
-        if (!hosted.app->OnInitialize()) {
-            hosted.status = "guest OnInitialize failed";
-            WriteOut(hosted.status, out, capacity);
-            return 0;
-        }
+        host_signals.PutBack();
 
         hosted.initialized = true;
         InstallLastResortFaultHandler();
@@ -515,8 +494,7 @@ REFII_HOST_ABI_EXPORT int RefiiHostInitialize(const char* game_directory, const 
 ///
 /// This is the loop body the guest would otherwise run for itself, minus the blocking
 /// wait. Headless there are no window or input events to dispatch — the only work is the
-/// pending UI-thread functions, and ExecutePendingFunctionsFromUIThread services those
-/// directly.
+/// pending UI-thread functions, and Pump(0) runs those and never waits for one.
 REFII_HOST_ABI_EXPORT int RefiiHostStep(void) {
     HostedGuest& hosted = Hosted();
     if (!hosted.initialized || hosted.finished) {
@@ -528,13 +506,13 @@ REFII_HOST_ABI_EXPORT int RefiiHostStep(void) {
             refii::hostcore::Title().before_step();
         }
 
-        hosted.context->ExecutePendingFunctionsFromUIThread();
+        const bool alive = hosted.app->Pump(0);
 
         if (refii::hostcore::Title().after_step != nullptr) {
             refii::hostcore::Title().after_step();
         }
 
-        if (hosted.context->HasQuitFromUIThread()) {
+        if (!alive) {
             hosted.finished = true;
             hosted.status = "guest requested quit";
             return 0;
@@ -581,9 +559,7 @@ int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds bu
             const bool saved = refii::hostcore::WaitForSave(
                 [] { return RefiiContentWriteInProgress() != 0; },
                 [&hosted] {
-                    if (hosted.context) {
-                        hosted.context->ExecutePendingFunctionsFromUIThread();
-                    }
+                    (void)hosted.app->Pump(0);
                     refii::PreciseSleepFor(std::chrono::milliseconds(1));
                 });
             REXLOG_INFO("Refii shutdown: {} after {} ms",
@@ -593,43 +569,19 @@ int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds bu
                             std::chrono::steady_clock::now() - start).count());
         }
 
-        // Ask the runtime to stop, then PUMP while it does.
+        // Ask the guest's threads to stop, then PUMP while they do.
         //
-        // TerminateTitle runs on its own thread, but it queues work back to the UI thread
-        // — and this call is made from that thread. Blocking here instead of pumping is
-        // therefore self-defeating: the work that would finish the shutdown is sitting in
-        // a queue that only this thread drains, so the grace period always expires and
-        // the runtime is abandoned with its threads live.
-        auto* app = dynamic_cast<rex::ReXApp*>(hosted.app.get());
-        if (app != nullptr) {
-            app->RequestShutdown();
-        } else if (hosted.context && !hosted.context->HasQuitFromUIThread()) {
-            hosted.context->QuitFromUIThread();
-        }
+        // A stopping guest queues work back to the UI thread — and this call is made from that
+        // thread. Blocking here instead of pumping is therefore self-defeating: the work that
+        // would finish the shutdown is sitting in a queue that only this thread drains.
+        std::string pending;
+        const bool stopped = hosted.app->StopGuest(budget, pending);
 
-        bool stopped = app == nullptr;
-        if (app != nullptr && hosted.context) {
-            const auto deadline = std::chrono::steady_clock::now() + budget;
-            while (std::chrono::steady_clock::now() < deadline) {
-                hosted.context->ExecutePendingFunctionsFromUIThread();
-
-                if (app->ShutdownThreadsFinished()) {
-                    stopped = true;
-                    break;
-                }
-
-                refii::PreciseSleepFor(std::chrono::milliseconds(1));
-            }
-        }
-
-        // Only once the guest has stopped: OnDestroy ends in runtime_.reset(), which frees
-        // every XThread, and a straggler (one spinning on a D3D fence never reaches a kernel
-        // wait, so TerminateTitle cannot stop it) would read the freed object on its next
-        // kernel call. The leak path below must leave the runtime intact.
+        // Only once the guest has stopped: Close frees every guest thread's object, and before
+        // that waits for the thread with no limit. The leak path below must leave the runtime
+        // intact.
         if (stopped) {
-            if (hosted.app) {
-                hosted.app->InvokeOnDestroy();
-            }
+            hosted.app->Close();
 #ifndef _WIN32
             fault::Reinstall();
 #endif
@@ -637,8 +589,6 @@ int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds bu
             // The guest really stopped, so its memory can go back and a later session is
             // possible within this process.
             hosted.app.reset();
-            hosted.context.reset();
-            rex::ShutdownLogging();
 
             hosted.initialized = false;
             hosted.finished = true;
@@ -656,22 +606,19 @@ int ShutdownHosted(char* out, std::size_t capacity, std::chrono::milliseconds bu
         // is a SIGSEGV in the host: the launcher crashed on closing the game window,
         // having previously been killed outright by the runtime's own std::_Exit.
         //
-        // Logging is left up for the same reason: ShutdownLogging frees loggers a
-        // straggler may still write through.
+        // Logging is left up for the same reason: the app ends it, and a straggler may still
+        // write through it.
         //
         // The cost is that the runtime's memory is held until the process exits. That is
         // affordable because a session is single-shot regardless — the runtime keeps
         // process-global state (memory map, kernel, MMIO handler) and cannot be started
         // twice, which GameWindow already enforces.
         (void)hosted.app.release();
-        (void)hosted.context.release();
 
         hosted.initialized = false;
         hosted.finished = true;
         // Name what is stuck. "Play twice in one session" is blocked on exactly this,
         // and a bare "left resident" gives the next person nothing to start from.
-        const std::string pending =
-            app != nullptr ? app->ShutdownThreadsPending() : std::string("unknown");
         hosted.status =
             "shut down (runtime left resident; still running: " +
             (pending.empty() ? std::string("none") : pending) + ")";

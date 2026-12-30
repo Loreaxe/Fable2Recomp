@@ -42,6 +42,7 @@
 #include <string>
 
 #include "vfs_hooks_private.h"
+#include "core/guest_address.h"
 #include "core/guest_state.h"
 #include "core/payload_bridge.h"
 #include "core/payload_bridge_fable2.h"
@@ -155,18 +156,18 @@ REX_EXTERN(rex_lhLoadingScreen_ChooseArt) {
     const uint32_t body = refii::vfs::LoadGuestU32(base, screen + kArt);
     const std::string art = refii::vfs::ReadGuestLhString(base, screen + kArt);
     const uint32_t kind = refii::vfs::LoadGuestU32(base, screen + kType);
-    refii_bridge_stated_value(kLoadingQuitFade, base[screen + kQuitFade] != 0u ? 1u : 0u);
+    refii_bridge_stated_value(kLoadingQuitFade, refii::GuestByte(base, screen + kQuitFade) != 0u ? 1u : 0u);
     refii_bridge_loading_screen_art(screen, kind, body, art.data(), static_cast<uint32_t>(art.size()));
     REXLOG_INFO("Refii loading screen: {:08X} chose '{}' (type {}, quit fade {})", screen, art, kind,
-                base[screen + kQuitFade]);
+                refii::GuestByte(base, screen + kQuitFade));
 }
 
 REX_EXTERN(rex_lhLoadingScreen_UpdateAndRender) {
     REX_FUNC_PROLOGUE();
     const uint32_t screen = ctx.r3.u32;
     __imp__rex_lhLoadingScreen_UpdateAndRender(ctx, base);
-    refii_bridge_loading_screen_updated(screen, GuestFloat(base, screen + kFade), base[screen + kRequested] != 0u ? 1 : 0,
-                                        base[screen + kDone] != 0u ? 1 : 0);
+    refii_bridge_loading_screen_updated(screen, GuestFloat(base, screen + kFade), refii::GuestByte(base, screen + kRequested) != 0u ? 1 : 0,
+                                        refii::GuestByte(base, screen + kDone) != 0u ? 1 : 0);
 }
 
 REX_EXTERN(rex_lhLoadingScreen_Dtor) {

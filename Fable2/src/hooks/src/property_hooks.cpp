@@ -44,7 +44,8 @@
 #include <vector>
 
 #include <rex/ppc/context.h>
-#include <rex/ppc/func.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -304,7 +305,7 @@ REX_EXTERN(rex_CECPlayerProperties_RecordIncome) {
   const uint32_t record = ctx.r3.u32;
   __imp__rex_CECPlayerProperties_RecordIncome(ctx, base);
   refii_bridge_property_list_record_field(record, REFII_PROPERTY_FIELD_INCOME, static_cast<int32_t>(ctx.r3.u32));
-  if (Heap(record) && base[record + 15u] != 0u && RefiiPropertyCondition(Uid(base, record)) <= 0.0f) {
+  if (Heap(record) && refii::GuestByte(base, record + 15u) != 0u && RefiiPropertyCondition(Uid(base, record)) <= 0.0f) {
     ctx.r3.u64 = 0u;
   }
   if (t_payout_rents != nullptr && Heap(record)) {

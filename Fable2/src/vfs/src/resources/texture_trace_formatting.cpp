@@ -11,7 +11,7 @@ std::string FormatGuestObjectVTableSlots(uint8_t* base,
   }
 
   const uint32_t vtable_guest = LoadGuestU32(base, object_guest);
-  return fmt::format("vtable=0x{:08X} slots={}",
+  return std::format("vtable=0x{:08X} slots={}",
                      vtable_guest,
                      FormatGuestWordsIfPointer(base, vtable_guest, slot_count));
 }
@@ -110,7 +110,7 @@ std::string FormatBikPpcStreamSummary(uint8_t* base, uint32_t stream_guest) {
   const uint32_t slot36 =
       valid_vtable ? LoadGuestU32(base, vtable_guest + 36) : 0;
 
-  return fmt::format("loose={} match={} provider={} path={} words={} "
+  return std::format("loose={} match={} provider={} path={} words={} "
                      "vtable=0x{:08X} slot12=0x{:08X} slot16=0x{:08X} "
                      "slot20=0x{:08X} slot24=0x{:08X} slot28=0x{:08X} "
                      "slot32=0x{:08X} slot36=0x{:08X} slots={}",
@@ -138,7 +138,7 @@ std::string FormatBikBufferedNativeShape(uint8_t* base,
   }
   const uint32_t vtable_guest = LoadGuestU32(base, stream_guest);
   const uint32_t pending_request = LoadGuestU32(base, stream_guest + 36);
-  return fmt::format(
+  return std::format(
       "stream=0x{:08X} words80={} vtable=0x{:08X} slots={} "
       "fields begin=0x{:08X}:0x{:08X} current=0x{:08X}:0x{:08X} "
       "size28=0x{:08X} size32=0x{:08X} pending=0x{:08X} "
@@ -163,7 +163,7 @@ std::string FormatRefiiReadRequestShape(uint8_t* base,
   if (base == nullptr || request_guest < 0x10000) {
     return {};
   }
-  return fmt::format("request=0x{:08X} words={} status24=0x{:08X} "
+  return std::format("request=0x{:08X} words={} status24=0x{:08X} "
                      "bytes124={} bytes176={} requested192={} offset200={}",
                      request_guest,
                      FormatGuestWordsIfPointer(base, request_guest, 20),
@@ -468,7 +468,7 @@ void MaybeLogStartupLuaGetCachedShapeVerdict(uint8_t* base,
   const std::string normalized = NormalizeLooseAssetKey(name);
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!emitted.insert(fmt::format("{}|0x{:08X}|0x{:08X}",
+    if (!emitted.insert(std::format("{}|0x{:08X}|0x{:08X}",
                                     normalized,
                                     lr,
                                     stream_guest))

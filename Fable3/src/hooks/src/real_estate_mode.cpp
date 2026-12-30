@@ -68,8 +68,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -135,7 +136,7 @@ void LogOnce(bool& logged, const char* what) {
 
 void StoreU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 void PlaySelectCue(PPCContext& ctx, uint8_t* base) {
@@ -221,7 +222,7 @@ REX_EXTERN(rex_RealEstate_Input) {
   const uint32_t mode = ctx.r3.u32;
   const uint32_t action = base != nullptr && Plausible(ctx.r4.u32) ? LoadGuestU32(base, ctx.r4.u32) : 0u;
   if (t_lever_id < 0 || action != kActionA || base == nullptr || !Plausible(mode) ||
-      base[mode + InputBlocked()] != 0u) {
+      refii::GuestByte(base, mode + InputBlocked()) != 0u) {
     __imp__rex_RealEstate_Input(ctx, base);
     return;
   }

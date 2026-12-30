@@ -1,8 +1,7 @@
 # Host-side loader for the recompiled guest payload.
 #
-# STATIC and dependency-free on purpose: both refii_core and refii_vfs need it, and
-# refii_vfs does not link refii_core. A shared library here would put a third module in
-# the load order for the sake of one dlopen.
+# STATIC and dependency-free on purpose: refii_host and refii_vfs both need it. A shared library here
+# would put another module in the load order for the sake of one dlopen.
 
 set(REFII_PAYLOAD_ROOT ${CMAKE_CURRENT_LIST_DIR})
 
@@ -17,6 +16,7 @@ set_target_properties(refii_payload PROPERTIES
 target_include_directories(refii_payload
     PUBLIC
         ${REFII_PAYLOAD_ROOT}/include
+        ${REFII_RUNTIME_INCLUDE_DIRS}
 )
 
 target_link_libraries(refii_payload
@@ -86,12 +86,12 @@ target_link_libraries(refii_payload_core
     PRIVATE
         rex::runtime
 )
-# The payload logs through C (see the shadowed rex/logging/macros.h) and carries no profiler:
+# The payload logs through C (core/rex_payload_bridge.h) and carries no profiler:
 # TRACY_ENABLE arrives as an INTERFACE define from rex::runtime, so -U undoes it.
 target_compile_definitions(refii_payload_core PRIVATE REFII_PAYLOAD_LOG_BRIDGE=1)
 if(NOT MSVC)
     target_compile_options(refii_payload_core PRIVATE "-UTRACY_ENABLE" "-UTRACY_MANUAL_LIFETIME" "-UTRACY_DELAYED_INIT" "-UTRACY_ON_DEMAND" "-UTRACY_FIBERS" "-UTRACY_IMPORTS" "-UREXGLUE_ENABLE_PROFILING")
-    # rex_bridge_payload.cpp DEFINES rex:: symbols librexruntime also defines; exported, the
+    # rex_bridge_payload.cpp DEFINES rex:: symbols the SDK also defines; exported, the
     # payload's copies would capture the host's references (it is dlopen'd RTLD_GLOBAL) and
     # refii_bridge_rex_* -> rex::* -> refii_bridge_rex_* recurses. A visibility pragma is not
     # enough: out-of-line members inherit the class's visibility, so it is the compile option.

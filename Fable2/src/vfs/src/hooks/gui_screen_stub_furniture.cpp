@@ -9,7 +9,7 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"

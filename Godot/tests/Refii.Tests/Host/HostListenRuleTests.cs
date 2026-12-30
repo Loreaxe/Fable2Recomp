@@ -2,91 +2,138 @@ namespace Refii.Tests;
 
 using System;
 using System.IO;
+using System.Linq;
 using GdUnit4;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// The game's listening ports follow one setting: open when <c>rexnet = true</c>, closed when
-/// <c>rexnet = false</c> (rexglue-net/shadow/rexglue-sdk/src/system/host_listen_rule.h). The title's
-/// listen() is the only place the game process makes a listening socket for other machines, so it
-/// goes through the rule and nothing else calls the host's listen(). The debug channel is Godot's
-/// own and stays on 127.0.0.1. The rule is run against real sockets, both states, by
-/// tools/tests/host_listen_rule_test.cpp.
+/// The game's ports follow one setting: open to other machines while <c>rexnet.enabled</c> is on,
+/// closed while it is off. The host locks the SDK's <c>net.open_ports</c> to it before the title starts
+/// (src/runtime/src/core/locked_settings.cpp), and the SDK's guest sockets ask that setting before they
+/// bind, listen, connect or send. The debug channel is Godot's own and stays on 127.0.0.1.
+/// These tests read the sources. The rule is run by src/runtime/tests/p0_runtime_test.cpp (the lock)
+/// and by the SDK's tests/unit/kernel/net_test.cpp (real sockets, both states).
 /// </summary>
 [TestSuite]
 public sealed class HostListenRuleTests
 {
-    private const string Socket = "rexglue-net/shadow/rexglue-sdk/src/system/xsocket.cpp";
-    private const string Rule = "rexglue-net/shadow/rexglue-sdk/src/system/host_listen_rule.h";
+    private const string Lock = "src/runtime/src/core/locked_settings.cpp";
+    private const string App = "src/host/refii_app.h";
+    private const string SdkSource = "rexglue-net/rexglue-sdk/src";
+    private const string Sockets = SdkSource + "/xam/socket_object.cpp";
 
-    private static string ListenBody()
+    /// <summary>The body of a top level C++ function, from the text it starts with to its closing brace.</summary>
+    private static string Body(string file, string start)
     {
-        string source = RepoSourceHelper.ReadRepoFile(Socket);
-        int from = source.IndexOf("\nX_STATUS XSocket::Listen(int backlog) {", StringComparison.Ordinal);
-        AssertThat(from).OverrideFailureMessage("XSocket::Listen is not defined").IsGreaterEqual(0);
+        string source = RepoSourceHelper.ReadRepoFile(file);
+        int from = source.IndexOf("\n" + start, StringComparison.Ordinal);
+        AssertThat(from).OverrideFailureMessage($"{file}: '{start}' is not defined").IsGreaterEqual(0);
         int to = source.IndexOf("\n}\n", from, StringComparison.Ordinal);
+        AssertThat(to).OverrideFailureMessage($"{file}: '{start}' has no end").IsGreater(from);
         return source.Substring(from, to - from);
     }
+
+    private static void Has(string text, string part, string otherwise) =>
+        AssertThat(text.Contains(part, StringComparison.Ordinal)).OverrideFailureMessage(otherwise).IsTrue();
+
+    /// <summary>The first text stands in the source, and before the second.</summary>
+    private static void Before(string text, string first, string second, string otherwise)
+    {
+        int at = text.IndexOf(first, StringComparison.Ordinal);
+        AssertThat(at).OverrideFailureMessage(otherwise).IsGreaterEqual(0);
+        AssertThat(text.IndexOf(second, StringComparison.Ordinal)).OverrideFailureMessage(otherwise).IsGreater(at);
+    }
+
+    /// <summary>A checkout without the SDK submodule has nothing to read.</summary>
+    private static bool HasSdkSource() =>
+        Directory.Exists(Path.Combine(RepoSourceHelper.RepoRoot, SdkSource.Replace('/', Path.DirectorySeparatorChar)));
 
     [TestCase]
     public void TheRule_HasOneInput_TheRexNetSetting()
     {
-        string rule = RepoSourceHelper.ReadRepoFile(Rule);
-        AssertThat(rule.Contains(
-            "constexpr bool HostListenOpen(bool rexnet_setting) { return rexnet_setting; }", StringComparison.Ordinal))
-            .OverrideFailureMessage("the rule is no longer the rexnet setting alone").IsTrue();
-        AssertThat(rule.Contains("return HostListenOpen(rexnet_setting) && host_listen() == 0;", StringComparison.Ordinal))
-            .OverrideFailureMessage("the host's listen() no longer waits for the rule").IsTrue();
+        string source = RepoSourceHelper.ReadRepoFile(Lock);
+        Has(source, "kOnline = \"rexnet.enabled\";", "the rule no longer reads rexnet.enabled");
+        Has(source, "kOpenPorts = \"net.open_ports\";", "the rule no longer sets net.open_ports");
+
+        string body = Body(Lock, "rex::Result<void> LockPortsToRexNet(");
+        Has(body, "online.has_value() ? (*online)->GetText() : std::string(\"false\");",
+            "the ports are no longer the RexNet setting alone, closed in a build without RexNet");
+        Has(body, "return settings.SetText(SettingLayer::kLock, kOpenPorts, open);",
+            "net.open_ports is not locked, so another setting could open the ports");
+        AssertThat(body.Split("settings.Find(").Length - 1)
+            .OverrideFailureMessage("the rule reads a second setting").IsEqual(1);
     }
 
     [TestCase]
-    public void TheTitlesListen_AsksTheRuleWithTheSetting()
+    public void TheHost_LocksThePorts_BeforeTheTitleStarts()
     {
-        string body = ListenBody();
-        AssertThat(body.Contains("rexnet_setting = REXCVAR_GET(rexnet);", StringComparison.Ordinal))
-            .OverrideFailureMessage("XSocket::Listen does not read the rexnet setting").IsTrue();
-        AssertThat(body.Contains("bool rexnet_setting = false;", StringComparison.Ordinal))
-            .OverrideFailureMessage("a build without RexNet must keep the port closed").IsTrue();
-        AssertThat(body.Contains(
-            "if (!ListenOnHost(rexnet_setting, [&] { return listen(native_handle_, backlog); })) {\n    return X_STATUS_UNSUCCESSFUL;",
-            StringComparison.Ordinal))
-            .OverrideFailureMessage("XSocket::Listen does not put the host's listen() behind the rule").IsTrue();
+        string source = RepoSourceHelper.ReadRepoFile(App);
+        Before(source, "= Init(", "refii::settings::LockPortsToRexNet(REX_SETTINGS())",
+            "the ports are locked before the settings are read");
+        Before(source, "refii::settings::LockPortsToRexNet(REX_SETTINGS())", "= LaunchTitle()",
+            "the title starts before its ports are locked");
     }
 
     [TestCase]
-    public void TheTitlesUdpBind_AsksTheRuleWithTheSetting()
+    public void TheTitlesSockets_AskTheRule()
     {
-        string source = RepoSourceHelper.ReadRepoFile(Socket);
-        int from = source.IndexOf("\nX_STATUS XSocket::Bind(", StringComparison.Ordinal);
-        AssertThat(from).OverrideFailureMessage("XSocket::Bind is not defined").IsGreaterEqual(0);
-        string body = source.Substring(from, source.IndexOf("\n}\n", from, StringComparison.Ordinal) - from);
-        AssertThat(body.Contains("rexnet_setting = REXCVAR_GET(rexnet);", StringComparison.Ordinal))
-            .OverrideFailureMessage("XSocket::Bind does not read the rexnet setting").IsTrue();
-        AssertThat(body.Contains(
-            "host_name.sin_addr = HostUdpBindAddress(rexnet_setting, name->sin_addr);", StringComparison.Ordinal))
-            .OverrideFailureMessage("a UDP socket is no longer bound where the rule says").IsTrue();
-        AssertThat(body.Contains("bind(native_handle_, (sockaddr*)name, name_len)", StringComparison.Ordinal))
-            .OverrideFailureMessage("XSocket::Bind binds the title's own address past the rule").IsFalse();
-    }
-
-    [TestCase]
-    public void NothingElseInTheShadowTree_ListensOnTheHost()
-    {
-        string root = Path.Combine(RepoSourceHelper.RepoRoot, "rexglue-net", "shadow", "rexglue-sdk", "src");
-        int calls = 0;
-        foreach (string file in Directory.EnumerateFiles(root, "*.cpp", SearchOption.AllDirectories))
+        if (!HasSdkSource())
         {
-            string text = File.ReadAllText(file);
-            for (int at = text.IndexOf(" listen(", StringComparison.Ordinal); at >= 0;
-                 at = text.IndexOf(" listen(", at + 1, StringComparison.Ordinal))
-            {
-                calls++;
-                AssertThat(file.Replace('\\', '/').EndsWith("/src/system/xsocket.cpp", StringComparison.Ordinal))
-                    .OverrideFailureMessage($"{file} calls the host's listen() outside the rule").IsTrue();
-            }
+            return;
         }
 
-        AssertThat(calls).OverrideFailureMessage("host listen() calls in the shadow tree").IsEqual(1);
+        Has(Body(Sockets, "bool ArePortsOpen() {"), "GetXAMSettings().open_ports;",
+            "the guest sockets do not read net.open_ports");
+        Has(RepoSourceHelper.ReadRepoFile(SdkSource + "/xam/net_settings.h"), "REX_SETTING(bool, open_ports, false,",
+            "net.open_ports is no longer closed by default");
+        Before(Body(Sockets, "kernel::X_STATUS SocketObject::Bind("),
+            "if (!ArePortsOpen() && !IsLoopback(host)) {", "socket.Bind(", "Bind goes past the rule");
+        Before(Body(Sockets, "kernel::X_STATUS SocketObject::Listen("),
+            "!ArePortsOpen() && !KeepListenerLocal(*this)", "socket.Listen(", "Listen goes past the rule");
+        Before(Body(Sockets, "kernel::X_STATUS SocketObject::Connect("),
+            "if (!IsWithinReach(host)) {", "socket.Connect(", "Connect goes past the rule");
+        Before(Body(Sockets, "int SocketObject::SendTo("),
+            "!IsWithinReach(nto)", "socket.SendTo(", "SendTo goes past the rule");
+    }
+
+    [TestCase]
+    public void NothingElseInTheSdk_ListensForTheTitle()
+    {
+        if (!HasSdkSource())
+        {
+            return;
+        }
+
+        string root = Path.Combine(RepoSourceHelper.RepoRoot, SdkSource.Replace('/', Path.DirectorySeparatorChar));
+        string[] files = Directory.EnumerateFiles(root, "*.cpp", SearchOption.AllDirectories)
+            .Where(file => File.ReadAllText(file).Contains("socket.Listen(", StringComparison.Ordinal))
+            .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
+            .ToArray();
+        AssertThat(string.Join(", ", files)).IsEqual("xam/socket_object.cpp");
+
+        // The host's own listen() has one caller for each platform, the socket class under it.
+        string[] raw = Directory.EnumerateFiles(root, "*.cpp", SearchOption.AllDirectories)
+            .Where(file => File.ReadAllText(file).Contains(" listen(", StringComparison.Ordinal))
+            .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToArray();
+        AssertThat(string.Join(", ", raw)).IsEqual("base/socket_posix.cpp, base/socket_win.cpp");
+    }
+
+    /// <summary>The player has one switch, RexNet on or off. These two are not offered beside it.</summary>
+    [TestCase]
+    public void NoMenu_OffersThePortsOrTheTestSetting()
+    {
+        string root = Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src");
+        foreach (string file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            foreach (string name in new[] { "net.open_ports", "rexnet.loopback_only" })
+            {
+                AssertThat(text.Contains($"\"{name}\"", StringComparison.Ordinal))
+                    .OverrideFailureMessage($"{file} offers {name}").IsFalse();
+            }
+        }
     }
 
     [TestCase]

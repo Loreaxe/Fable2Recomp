@@ -1,6 +1,6 @@
 // refii — unified Modern-mode cloth simulation dispatch suppression.
 
-#include <rex/ppc.h>
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 

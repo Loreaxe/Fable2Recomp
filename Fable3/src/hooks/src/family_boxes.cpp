@@ -101,8 +101,9 @@
 #include <cstdlib>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "box_answers.h"
 #include "gui_statements.h"
@@ -226,7 +227,7 @@ REX_EXTERN(rex_BedBox_Show) {
   Statement bed("@Screen.Bed");
   bed.Add(Text(Hex(box)))
       .Add(Text(Hex(LoadGuestU32(base, kBedSleepTitle))))
-      .Add(Text(Hex(LoadGuestU32(base, base[box + kBedGroup] != 0u ? kBedSexTitleGroup : kBedSexTitle))));
+      .Add(Text(Hex(LoadGuestU32(base, refii::GuestByte(base, box + kBedGroup) != 0u ? kBedSexTitleGroup : kBedSexTitle))));
   for (uint32_t i = 0; i < kBedSleepOptions; ++i) {
     bed.Add(Text(Hex(TagAt(base, kBedSleepTags, i))));
   }
@@ -241,7 +242,7 @@ REX_EXTERN(rex_BedBox_Show) {
   }
   bed.Post();
   PlayGuestCue(ctx, base, kBedOpenCue);
-  base[box + kBoxShown] = 1u;
+  refii::GuestByte(base, box + kBoxShown) = 1u;
   PPCContext work = seam::Frame(ctx);
   work.r3.u64 = box;
   rex_DisplayBox_Shown(work, base);
@@ -300,7 +301,7 @@ bool AnswerFamilyBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vtab
       }
       if (verb == "row" || verb == "option") {
         const int64_t pad = BoxOwnerPad(ctx, base, box + kBedHeroRef);
-        if (base[box + kBoxShown] == 0u || (pad != kNoOwnerTest && pad != static_cast<int64_t>(player))) {
+        if (GuestByte(base, box + kBoxShown) == 0u || (pad != kNoOwnerTest && pad != static_cast<int64_t>(player))) {
           REXLOG_INFO("[fable3-boxes] answer '{}': not shown or not this box's player; refused", action);
           return false;
         }
@@ -310,7 +311,7 @@ bool AnswerFamilyBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vtab
             return false;
           }
           PlayGuestCue(ctx, base, kBedStepCue);
-          if (row == 0u || base[box + kBedOffered] != 0u) {
+          if (row == 0u || GuestByte(base, box + kBedOffered) != 0u) {
             seam::StoreU32(base, box + kBedRow, row);
           }
           return true;
@@ -325,7 +326,7 @@ bool AnswerFamilyBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vtab
         const uint32_t row = LoadGuestU32(base, box + kBedRow);
         if (row == 0u && to < kBedSleepOptions) {
           seam::StoreU32(base, box + kBedSleep, to);
-        } else if (row == 1u && base[box + kBedCycle] != 0u && to < kBedSexOptions) {
+        } else if (row == 1u && GuestByte(base, box + kBedCycle) != 0u && to < kBedSexOptions) {
           seam::StoreU32(base, box + kBedSex, to);
         }
         return true;
@@ -340,8 +341,8 @@ bool AnswerFamilyBox(PPCContext& ctx, uint8_t* base, uint32_t box, uint32_t vtab
       if (verb == "sex") {
         // The stick reaches the row only when offered (0x82B8E458); left / right move its option only
         // when it cycles (0x82B8E280 / 0x82B8E39C), so without that it stays the opener's 0.
-        if (!ok || option >= kBedSexOptions || base[box + kBedOffered] == 0u ||
-            (option != 0u && base[box + kBedCycle] == 0u)) {
+        if (!ok || option >= kBedSexOptions || GuestByte(base, box + kBedOffered) == 0u ||
+            (option != 0u && GuestByte(base, box + kBedCycle) == 0u)) {
           REXLOG_INFO("[fable3-boxes] answer '{}': the bed menu does not offer it; refused", action);
           return false;
         }

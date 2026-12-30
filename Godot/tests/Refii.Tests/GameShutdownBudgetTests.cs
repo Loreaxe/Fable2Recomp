@@ -34,7 +34,8 @@ public sealed class GameShutdownBudgetTests
 		AssertThat(lifecycle).Contains("REFII_HOST_ABI_EXPORT int RefiiHostShutdownWithin(char* out, std::size_t capacity,");
 		AssertThat(lifecycle).Contains("return ShutdownHosted(out, capacity, kShutdownPumpBudget);");
 		AssertThat(lifecycle).Contains("asked < kShutdownPumpBudget");
-		AssertThat(lifecycle).Contains("const auto deadline = std::chrono::steady_clock::now() + budget;");
+		AssertThat(lifecycle).Contains("hosted.app->StopGuest(budget, pending)");
+		AssertThat(FileText("src/host/refii_app.h")).Contains("if (elapsed >= budget) {");
 
 		string session = FileText("Godot/src/game/GameSession.cs");
 		AssertThat(session).Contains("HostBridge.Shutdown(ShutdownWithinMs(GameChildProcess.IsChild))");

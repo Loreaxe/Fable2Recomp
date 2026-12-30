@@ -257,7 +257,7 @@ bool ReadSyntheticBankEntryByIndex(
 }
 
 std::string DescribeSyntheticBankEntry(const BankManifestEntry& entry) {
-  return fmt::format("root={} entry={} offset={} size={} stored={} "
+  return std::format("root={} entry={} offset={} size={} stored={} "
                      "compressed={}",
                      entry.manifest_root.generic_string(),
                      entry.relative_path,
@@ -280,7 +280,7 @@ std::string DescribeSyntheticBankEntryWindow(
     if (!ReadSyntheticBankEntryByIndex(bank_template, index, &entry)) {
       return;
     }
-    description += fmt::format(" {}[#{} {}]",
+    description += std::format(" {}[#{} {}]",
                                label,
                                index,
                                DescribeSyntheticBankEntry(entry));

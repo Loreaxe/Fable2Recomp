@@ -132,7 +132,7 @@ void LogRefiiVfsOwnershipDecision(std::string_view api,
       decision.kind == RefiiVfsOwnershipKind::RefiiOwned ||
       decision.kind == RefiiVfsOwnershipKind::NativeOnly;
   if (owned_or_native) {
-    const std::string key = fmt::format("RefiiVfsOwnership:{}:{}:{}",
+    const std::string key = std::format("RefiiVfsOwnership:{}:{}:{}",
                                         api,
                                         normalized_request,
                                         normalized_candidate);
@@ -423,7 +423,7 @@ bool IsRefiiTextureResolution(std::string_view request_name,
 std::string TextureResolutionCacheKey(uint32_t resource_hash,
                                       std::string_view request_name,
                                       std::string_view candidate) {
-  return fmt::format("{}|0x{:08X}|{}|{}",
+  return std::format("{}|0x{:08X}|{}|{}",
                      GetLooseAssetRoot().lexically_normal().string(),
                      resource_hash,
                      NormalizeLooseAssetKey(request_name),
@@ -477,7 +477,7 @@ void LogRefiiOwnedTextureResolution(std::string_view api,
 
   if (!first_log &&
       !ShouldLogRepeatedVfsTraceOperation(
-          fmt::format("RefiiTextureOwnership:{:08X}:{}",
+          std::format("RefiiTextureOwnership:{:08X}:{}",
                       resource_hash,
                       normalized_request),
           main_menu_texture ? 32 : 48)) {
@@ -532,7 +532,7 @@ void LogRefiiOwnedTextureResolution(std::string_view api,
   if (main_menu_texture) {
     RecordRefiiMainMenuBlockerEvent(
         "texture_selection",
-        fmt::format("RefiiOwned api={} lr=0x{:08X} hash=0x{:08X} request={} "
+        std::format("RefiiOwned api={} lr=0x{:08X} hash=0x{:08X} request={} "
                     "candidate={} provider={} split={} header={} payload={} "
                     "combined={} source={}",
                     api,

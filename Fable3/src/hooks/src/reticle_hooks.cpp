@@ -58,7 +58,8 @@
 #include <cstdio>
 #include <string>
 
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_ppc.h"
 
 #include "core/payload_bridge.h"
 #include "gui_statements.h"
@@ -130,7 +131,7 @@ void State(int player, int slot, uint32_t object, bool active) {
 
 /// Player `player`'s `slot` record, as its setter left it; `aimer` the ranged aimer (0 for none).
 void StateRecord(const uint8_t* base, int player, int slot, uint32_t record, uint32_t aimer) {
-  const bool active = base[record] != 0u;
+  const bool active = refii::GuestByte(base, record) != 0u;
   if (slot == 1) {
     g_ranged_locked[player] = active && LoadGuestU32(base, record + 0x20u) != 0u;
   }
@@ -205,8 +206,8 @@ REX_EXTERN(rex_HudReticule_UpdateSpellTarget) {
   }
 
   // The store's own branch: `lbz r11,0x236F(r29)` / `beq` 0x827274FC..0x82727518 picks player one's array.
-  const int player = base[caster + 0x236Fu] != 0u ? 0 : 1;
-  const bool active = base[record] != 0u;
+  const int player = refii::GuestByte(base, caster + 0x236Fu) != 0u ? 0 : 1;
+  const bool active = refii::GuestByte(base, record) != 0u;
   StateRecord(base, player, 0, record, 0u);
   State(player, 0, active ? Resolve(base, caster) : 0u, active);
 }

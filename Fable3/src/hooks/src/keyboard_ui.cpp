@@ -31,8 +31,9 @@
 #include <mutex>
 #include <string>
 
-#include <rex/logging.h>
-#include <rex/ppc.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
+#include "core/rex_ppc.h"
 
 #include "gui_statements.h"
 
@@ -66,12 +67,12 @@ Pending g_pending;
 
 void StoreGuestU32(uint8_t* base, uint32_t address, uint32_t value) {
   const uint32_t swapped = __builtin_bswap32(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 void StoreGuestU16(uint8_t* base, uint32_t address, uint16_t value) {
   const uint16_t swapped = __builtin_bswap16(value);
-  std::memcpy(base + address, &swapped, sizeof(swapped));
+  std::memcpy(refii::GuestAt(base, address), &swapped, sizeof(swapped));
 }
 
 /// A NUL-terminated UTF-16BE string at `address`, as UTF-8.

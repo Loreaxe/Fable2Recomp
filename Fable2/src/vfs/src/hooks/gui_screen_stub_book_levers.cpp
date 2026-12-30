@@ -8,7 +8,8 @@
 #include <initializer_list>
 #include <string>
 
-#include <rex/logging.h>
+#include "core/guest_address.h"
+#include "core/rex_log.h"
 
 #include "core/guest_build.h"
 #include "core/refii_mod.h"
@@ -79,7 +80,7 @@ bool DispatchPauseBack(PPCContext& ctx, uint8_t* base, uint32_t screen) {
     for (uint32_t i = 0; i < 16u; i += 4u) {
       StoreU32(base, h + 0x17Cu + i, 0u);
     }
-    base[h + 0x55u] = 1u;
+    GuestByte(base, h + 0x55u) = 1u;
     REXLOG_INFO("Refii guest-tick pump: PauseBack — the items book's target list back to its rows");
     return true;
   }
@@ -97,7 +98,7 @@ bool DispatchPauseBack(PPCContext& ctx, uint8_t* base, uint32_t screen) {
     for (uint32_t i = 0; i < 16u; i += 4u) {
       StoreU32(base, h + 0xE4u + i, 0u);
     }
-    base[h + 0x59u] = 1u;
+    GuestByte(base, h + 0x59u) = 1u;
     Call(ctx, base, s.frame, 0x826D7E90u, {LoadU32(base, g + 8u), h + 0x2Cu});
     const uint32_t key = s.data + 0x40u;
     StoreU32(base, key, refii::guest::ScreenId(15u));
