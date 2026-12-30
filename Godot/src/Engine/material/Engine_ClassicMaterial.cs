@@ -1439,13 +1439,7 @@ public static class Engine_ClassicMaterial
         {
             return null;
         }
-        string renderMode = mode == 3
-            ? "unshaded, blend_add, depth_draw_never, cull_back"
-            : "unshaded, blend_mix, depth_draw_never, cull_back";
-        // Godot's additive blend still scales by alpha, and the opaque draw's is no blend factor.
-        string defines = mode is 1 or 2
-            ? "#define XR_ALPHA_OUT(a) ((a) * ALPHA)"
-            : "#define XR_ALPHA_OUT(a) (ALPHA)";
+        (string renderMode, string defines) = OverlayState(mode);
         defines = WithOwnerRow(defines, part);
         Shader? shader = Engine_ClassicShaders.Compose(vertex, pixel, renderMode, 0, defines);
         compiling = shader is not null && !Engine_ClassicShaders.Settled(shader);
@@ -1471,6 +1465,22 @@ public static class Engine_ClassicMaterial
         ApplyFable3Axes(result, pixelTokens);
         return result;
     }
+
+    /// <summary>
+    /// The render state of an overlay entry's blend mode (`sub_82CE9308`): 0 replaces the skin where the
+    /// alpha test passes, 1 and 2 blend by alpha, 3 adds.
+    /// </summary>
+    /// <remarks>
+    /// The replacing one is an opaque draw, so that the blended surfaces, the water and everything
+    /// reading the opaque picture find it on the skin; the entry's render priority puts it after the
+    /// skin at equal depth. Godot's additive blend still scales by alpha.
+    /// </remarks>
+    internal static (string RenderMode, string Defines) OverlayState(int mode) => mode switch
+    {
+        0 => ("unshaded, depth_draw_opaque, cull_back", ""),
+        3 => ("unshaded, blend_add, depth_draw_never, cull_back", "#define XR_ALPHA_OUT(a) (ALPHA)"),
+        _ => ("unshaded, blend_mix, depth_draw_never, cull_back", "#define XR_ALPHA_OUT(a) ((a) * ALPHA)"),
+    };
 
     /// <summary>Sets a parameter on a source and on the light-group variants already made from it.</summary>
     public static void SetWithVariants(ShaderMaterial source, StringName parameter, Variant value)

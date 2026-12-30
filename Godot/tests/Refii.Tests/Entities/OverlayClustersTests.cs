@@ -108,4 +108,20 @@ public class OverlayClustersTests
         AssertThat(adapted.EndsWith("ps = ps_g_OverlayColour.z;", StringComparison.Ordinal)).IsTrue();
         AssertThat(Engine_ClassicBlockFable3.AdaptOverlayStage("PSHADER_STANDARDMATERIAL_X", stage)).IsEqual(stage);
     }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ACutOutOverlayIsAnOpaqueDraw()
+    {
+        (string cut, string cutDefines) = Engine_ClassicMaterial.OverlayState(0);
+        AssertThat(cut.Contains("depth_draw_opaque", StringComparison.Ordinal)).IsTrue();
+        AssertThat(cut.Contains("blend_", StringComparison.Ordinal)).IsFalse();
+        AssertThat(cutDefines).IsEmpty();
+        foreach (int mode in new[] { 1, 2, 3 })
+        {
+            string blended = Engine_ClassicMaterial.OverlayState(mode).RenderMode;
+            AssertThat(blended.Contains(mode == 3 ? "blend_add" : "blend_mix", StringComparison.Ordinal)).IsTrue();
+            AssertThat(blended.Contains("depth_draw_never", StringComparison.Ordinal)).IsTrue();
+        }
+    }
 }
