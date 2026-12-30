@@ -751,7 +751,7 @@ public partial class Engine_SkyEnvironmentNode : WorldEnvironment
         _liveToneMap ??= new ToneMapTheme { HasAny = true };
         for (int field = 0; field < ToneMapTheme.ParamCount; field++)
         {
-            _liveToneMap.V[field] = Refii.Models.Engine_ClassicTheme.Param(field < 32 ? 21 + field : 86 + field - 32);
+            _liveToneMap.V[field] = Refii.Models.Engine_ClassicTheme.Param(ToneMapTheme.ThemeParamOf(field));
             _liveToneMap.Present[field] = true;
         }
         return _liveToneMap;

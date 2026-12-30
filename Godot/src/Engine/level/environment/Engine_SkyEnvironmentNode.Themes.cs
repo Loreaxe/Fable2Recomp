@@ -28,6 +28,17 @@ public partial class Engine_SkyEnvironmentNode
     /// </summary>
     private readonly Dictionary<uint, (WaterTheme Start, WaterTheme? End)?> _paintedWaterThemes = new();
 
+    /// <summary>
+    /// Each painted day set's tone mapping and clouds at both ends of the current step, by hash; folded at
+    /// the layer's live weight (<see cref="ToneMapNow"/>, <see cref="CloudsNow"/>).
+    /// </summary>
+    private readonly Dictionary<uint, (ToneMapTheme Start, ToneMapTheme? End)?> _paintedToneMaps = new();
+
+    private readonly Dictionary<uint, (CloudTheme Start, CloudTheme? End)?> _paintedClouds = new();
+
+    private readonly ToneMapTheme _toneMapPaintedBlend = new();
+    private readonly CloudTheme _cloudPaintedBlend = new();
+
     private readonly WaterTheme _waterPaintedBlend = new();
     private readonly WaterTheme _waterPaintedLayerBlend = new();
 
@@ -515,6 +526,25 @@ public partial class Engine_SkyEnvironmentNode
             }
         }
 
+        _paintedToneMaps.Clear();
+        _paintedClouds.Clear();
+        if (LightingGdbs.Count != 0 && Painted is { Any: true } paintedLook)
+        {
+            foreach (Refii.Lighting.Engine_PaintedDaySets.Layer layer in paintedLook.Layers)
+            {
+                _paintedToneMaps[layer.Hash] = Engine_ThemeTimeline.TryExtractToneMapBlended(
+                        LightingGdbs, stepStartTime, layer.Hash, out ToneMapTheme toneFrom)
+                    ? (toneFrom, Engine_ThemeTimeline.TryExtractToneMapBlended(
+                        LightingGdbs, stepEndTime, layer.Hash, out ToneMapTheme toneTo) ? toneTo : null)
+                    : null;
+                _paintedClouds[layer.Hash] = Engine_ThemeTimeline.TryExtractCloudsBlended(
+                        LightingGdbs, stepStartTime, layer.Hash, out CloudTheme cloudsFrom)
+                    ? (cloudsFrom, Engine_ThemeTimeline.TryExtractCloudsBlended(
+                        LightingGdbs, stepEndTime, layer.Hash, out CloudTheme cloudsTo) ? cloudsTo : null)
+                    : null;
+            }
+        }
+
         if (LightingGdbs.Count != 0)
         {
             if (Engine_ThemeTimeline.TryExtractWaterBlended(
@@ -833,6 +863,60 @@ public partial class Engine_SkyEnvironmentNode
         ToneMapTheme composed = ComposeGuestToneLayer(baseTheme, _guestBlendLayers, _guestScripted);
         _guestBlend ??= new ToneMapTheme();
         return ComposeGuestToneLayer(composed, _guestStackLayers, _guestBlend);
+    }
+
+    /// <summary>The level's tone mapping with every painted layer folded over it at its live weight.</summary>
+    private ToneMapTheme ToneMapNow(ToneMapTheme level, float w)
+    {
+        ToneMapTheme now = level;
+        if (Painted is { Any: true } painted)
+        {
+            foreach (Refii.Lighting.Engine_PaintedDaySets.Layer layer in painted.Layers)
+            {
+                if (layer.Weight > 0f &&
+                    _paintedToneMaps.TryGetValue(layer.Hash, out var stated) && stated is { } pair)
+                {
+                    if (ReferenceEquals(now, level))
+                    {
+                        now = _toneMapPaintedBlend;
+                        now.CopyFrom(level);
+                    }
+
+                    Engine_EnvironmentTheme.FoldPaintedToneMap(now, pair.End is { } end && w > 0f
+                        ? Engine_ThemeTimeline.BlendPaintedToneMap(pair.Start, end, w)
+                        : pair.Start, layer.Weight);
+                }
+            }
+        }
+
+        return now;
+    }
+
+    /// <summary>The level's clouds with every painted layer folded over them at its live weight.</summary>
+    private CloudTheme CloudsNow(CloudTheme level, float w)
+    {
+        CloudTheme now = level;
+        if (Painted is { Any: true } painted)
+        {
+            foreach (Refii.Lighting.Engine_PaintedDaySets.Layer layer in painted.Layers)
+            {
+                if (layer.Weight > 0f &&
+                    _paintedClouds.TryGetValue(layer.Hash, out var stated) && stated is { } pair)
+                {
+                    if (ReferenceEquals(now, level))
+                    {
+                        now = _cloudPaintedBlend;
+                        now.CopyFrom(level);
+                    }
+
+                    Engine_EnvironmentTheme.FoldPaintedClouds(now, pair.End is { } end && w > 0f
+                        ? Engine_ThemeTimeline.BlendPaintedClouds(pair.Start, end, w)
+                        : pair.Start, layer.Weight);
+                }
+            }
+        }
+
+        return now;
     }
 
     private WaterTheme WaterNow(float w)

@@ -42,6 +42,8 @@ public static class Engine_ThemeTimeline
 
         public readonly Dictionary<(uint Hash, float Time), LightingTheme> PaintedLighting = new();
         public readonly Dictionary<(uint Hash, float Time), SkyTheme> PaintedSky = new();
+        public readonly Dictionary<(uint Hash, float Time), CloudTheme> PaintedClouds = new();
+        public readonly Dictionary<(uint Hash, float Time), ToneMapTheme> PaintedToneMap = new();
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Memo>
@@ -434,6 +436,110 @@ public static class Engine_ThemeTimeline
         theme = BlendToneMap(a, b, bracket.Weight);
         theme.SourceTimeOfDay = targetTime - MathF.Floor(targetTime);
         return true;
+    }
+
+    private delegate bool ExtractPainted<T>(IReadOnlyList<byte[]> gdbs, float time, uint daySetHash, out T theme);
+
+    /// <summary>
+    /// One painted day set's block at a time, between its own two hours. What only one of them states is
+    /// taken as it stands there: the other hour leaves it to the level, not to a default.
+    /// </summary>
+    private static bool PaintedBlended<T>(
+        IReadOnlyList<byte[]> gdbs, float targetTime, uint daySetHash,
+        Dictionary<(uint Hash, float Time), T> kept, ExtractPainted<T> extract, Func<T, T, float, T> blend, out T theme)
+        where T : class, new()
+    {
+        bool At(float time, out T at)
+        {
+            if (kept.TryGetValue((daySetHash, time), out at!))
+            {
+                return true;
+            }
+
+            if (!extract(gdbs, time, daySetHash, out at))
+            {
+                return false;
+            }
+
+            kept[(daySetHash, time)] = at;
+            return true;
+        }
+
+        Memo memo = MemoFor(gdbs);
+        if (!memo.PaintedTimes.TryGetValue(daySetHash, out List<float>? times))
+        {
+            times = Engine_LightingTheme.DaySetTimes(gdbs, daySetHash);
+            memo.PaintedTimes[daySetHash] = times;
+        }
+
+        if (times.Count < 2)
+        {
+            theme = new T();
+            return times.Count != 0 && At(times[0], out theme);
+        }
+
+        Bracket bracket = Resolve(times, targetTime);
+        bool okA = At(bracket.TimeA, out T a);
+        bool okB = At(bracket.TimeB, out T b);
+        theme = okA && okB ? blend(a, b, bracket.Weight) : okA ? a : b;
+        return okA || okB;
+    }
+
+    /// <summary>The tone mapping of ONE PAINTED day set at a time (or of its Fable 3 <c>.envtheme</c>).</summary>
+    public static bool TryExtractToneMapBlended(
+        IReadOnlyList<byte[]> gdbs, float targetTime, uint daySetHash, out ToneMapTheme theme)
+    {
+        if (Engine_EnvironmentTheme.CarriesEnvThemes(gdbs))
+        {
+            theme = new ToneMapTheme();
+            return Engine_EnvThemeFile.TryMapTheme(daySetHash, out Engine_EnvThemeFile painted, out _) &&
+                Engine_EnvironmentTheme.TryExtractToneMapEnvTheme(painted, targetTime, theme);
+        }
+
+        return PaintedBlended(gdbs, targetTime, daySetHash, MemoFor(gdbs).PaintedToneMap,
+            Engine_EnvironmentTheme.TryExtractToneMap, BlendPaintedToneMap, out theme);
+    }
+
+    /// <summary>The clouds of ONE PAINTED day set at a time (or of its Fable 3 <c>.envtheme</c>).</summary>
+    public static bool TryExtractCloudsBlended(
+        IReadOnlyList<byte[]> gdbs, float targetTime, uint daySetHash, out CloudTheme theme)
+    {
+        if (Engine_EnvironmentTheme.CarriesEnvThemes(gdbs))
+        {
+            theme = new CloudTheme();
+            return Engine_EnvThemeFile.TryMapTheme(daySetHash, out Engine_EnvThemeFile painted, out _) &&
+                Engine_EnvironmentTheme.TryExtractCloudsEnvTheme(painted, targetTime, theme);
+        }
+
+        return PaintedBlended(gdbs, targetTime, daySetHash, MemoFor(gdbs).PaintedClouds,
+            Engine_EnvironmentTheme.TryExtractClouds, BlendPaintedClouds, out theme);
+    }
+
+    /// <summary>Two hours of one painted day set: <see cref="BlendToneMap"/> over what each states.</summary>
+    public static ToneMapTheme BlendPaintedToneMap(ToneMapTheme a, ToneMapTheme b, float w)
+    {
+        var o = new ToneMapTheme { HasAny = a.HasAny || b.HasAny };
+        for (int i = 0; i < ToneMapTheme.ParamCount; i++)
+        {
+            o.Present[i] = a.Present[i] || b.Present[i];
+            if (o.Present[i])
+            {
+                o.V[i] = LerpStated(a.Present[i], a.V[i], b.Present[i], b.V[i], w);
+            }
+        }
+
+        return o;
+    }
+
+    /// <summary>Two hours of one painted day set: what each states, folded as its layer will be.</summary>
+    public static CloudTheme BlendPaintedClouds(CloudTheme a, CloudTheme b, float w)
+    {
+        // A field only the later hour states is there in full, so it goes in first, under the mix.
+        CloudTheme o = Engine_EnvironmentTheme.UnstatedClouds();
+        Engine_EnvironmentTheme.FoldPaintedClouds(o, b, 1f);
+        Engine_EnvironmentTheme.FoldPaintedClouds(o, a, 1f);
+        Engine_EnvironmentTheme.FoldPaintedClouds(o, b, w);
+        return o;
     }
 
     /// <summary>

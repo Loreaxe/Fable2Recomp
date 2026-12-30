@@ -103,6 +103,10 @@ public sealed class ToneMapTheme
 
     public bool IsPresent(ToneMapParam param) => Present[(int)param];
 
+    /// <summary>Where a field stands among the title's theme parameters: 0..31 are 21..52, the six
+    /// depth-of-field ones 86..91.</summary>
+    public static int ThemeParamOf(int field) => field < 32 ? 21 + field : 86 + field - 32;
+
     public static uint HashOf(ToneMapParam param) => FieldHashes[(int)param];
 
     public static float DefaultOf(ToneMapParam param) => Defaults[(int)param];

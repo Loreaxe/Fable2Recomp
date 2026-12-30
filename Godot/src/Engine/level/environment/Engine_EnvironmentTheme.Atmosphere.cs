@@ -215,6 +215,24 @@ public static partial class Engine_EnvironmentTheme
         return extractor is not null && extractor.ExtractCloudsRecord(recordHash, theme, overridesOnly);
     }
 
+    /// <summary>
+    /// The clouds of ONE painted day set, by its record hash: only what the theme standing at the time
+    /// states itself, to be folded over the level's own (<see cref="FoldPaintedClouds"/>).
+    /// </summary>
+    public static bool TryExtractClouds(
+        IReadOnlyList<byte[]> gdbs, float targetTime, uint daySetHash, out CloudTheme theme)
+    {
+        theme = UnstatedClouds();
+        var extractor = Extractor.Create(gdbs);
+        if (extractor is null)
+        {
+            return false;
+        }
+
+        extractor.TargetTime = targetTime;
+        return extractor.ExtractCloudsPainted(daySetHash, theme);
+    }
+
     /// <summary>Extracts a Fable 3 <c>.envtheme</c> cloud block at <paramref name="time"/>.</summary>
     public static bool TryExtractCloudsEnvTheme(Engine_EnvThemeFile file, float time, CloudTheme theme) =>
         Extractor.ApplyEnvThemeClouds(Engine_EnvThemeFile.Evaluate(new[] { file }, time), time, theme);
@@ -393,6 +411,63 @@ public static partial class Engine_EnvironmentTheme
 
             theme.SourceTimeOfDay = dayTime;
             theme.HasAny = ApplySkyThemeRecord(dayTheme, theme, overridesOnly: true);
+            return theme.HasAny;
+        }
+
+        public bool ExtractCloudsPainted(uint daySetHash, CloudTheme theme)
+        {
+            RecordRef daySet = LookupFirst(daySetHash);
+            if (!daySet.Valid || !SelectThemeFromDaySet(daySet, out RecordRef dayTheme, out float dayTime))
+            {
+                return false;
+            }
+
+            theme.SourceTimeOfDay = dayTime;
+            theme.HasAny = ApplyCloudThemeRecord(dayTheme, theme, overridesOnly: true);
+            foreach (CloudLayerTheme layer in theme.Layers)
+            {
+                theme.LayerCount += layer.Enabled ? 1 : 0;
+            }
+
+            return theme.HasAny;
+        }
+
+        /// <summary>
+        /// A painted day set's tone mapping: the fields the theme standing at the time states itself, on
+        /// the group path the title registers each under. A field inherited anywhere on that path is left
+        /// to the level's theme.
+        /// </summary>
+        public bool ExtractToneMapPainted(uint daySetHash, ToneMapTheme theme)
+        {
+            RecordRef daySet = LookupFirst(daySetHash);
+            if (!daySet.Valid || !SelectThemeFromDaySet(daySet, out RecordRef dayTheme, out float dayTime))
+            {
+                return false;
+            }
+
+            theme.SourceTimeOfDay = dayTime;
+            for (int i = 0; i < ToneMapTheme.ParamCount; i++)
+            {
+                RecordRef record = dayTheme;
+                foreach (string group in Engine_ClassicThemeParams.All[ToneMapTheme.ThemeParamOf(i)].Group.Split(','))
+                {
+                    uint hash = Refii.Core.Engine_GameHash.Fnv1(group);
+                    record = Stated(record, true, (hash, (byte)0xFF)) ? ResolveRecordField(record, hash) : default;
+                    if (!record.Valid)
+                    {
+                        break;
+                    }
+                }
+
+                uint field = ToneMapTheme.FieldHashes[i];
+                if (record.Valid && Stated(record, true, (field, (byte)3)) && ReadFloat(record, field, out float value))
+                {
+                    theme.V[i] = value;
+                    theme.Present[i] = true;
+                    theme.HasAny = true;
+                }
+            }
+
             return theme.HasAny;
         }
 

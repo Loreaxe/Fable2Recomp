@@ -74,7 +74,7 @@ public partial class Engine_SkyEnvironmentNode
             CloudTheme baseCloud = _cloudStepEnd is { } cloudEnd && w > 0f
                 ? Engine_ThemeTimeline.BlendCloudsInto(cloudStart, cloudEnd, w, _cloudBlended)
                 : cloudStart;
-            CloudTheme cloudTheme = WithGuestClouds(baseCloud);
+            CloudTheme cloudTheme = WithGuestClouds(CloudsNow(baseCloud, w));
             if (ResolveCloudsNode() is { } clouds)
             {
                 Engine_Clouds.Update(clouds, cloudTheme, frame.MainLightDirection, frame.MainLightColour);
@@ -85,9 +85,9 @@ public partial class Engine_SkyEnvironmentNode
 
         if (_toneMapStepStart is { } toneStart)
         {
-            _toneMapTheme = _toneMapStepEnd is { } toneEnd && w > 0f
+            _toneMapTheme = ToneMapNow(_toneMapStepEnd is { } toneEnd && w > 0f
                 ? Engine_ThemeTimeline.BlendToneMapInto(toneStart, toneEnd, w, _toneMapBlended)
-                : toneStart;
+                : toneStart, w);
         }
     }
 

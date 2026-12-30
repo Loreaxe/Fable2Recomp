@@ -535,6 +535,102 @@ public sealed class BugsPerfAndPostPr121Tests
     }
 
     [TestCase]
+    public void PaintedDaySetToneMapAndClouds_FoldOnlyWhatTheyState()
+    {
+        // The fields' own hashes and the group path they are read on are the title's.
+        for (int i = 0; i < ToneMapTheme.ParamCount; i++)
+        {
+            Engine_ClassicThemeParams.Param param = Engine_ClassicThemeParams.All[ToneMapTheme.ThemeParamOf(i)];
+            AssertThat(param.Index).IsEqual(ToneMapTheme.ThemeParamOf(i));
+            AssertThat(Refii.Core.Engine_GameHash.Fnv1(param.Field)).IsEqual(ToneMapTheme.FieldHashes[i]);
+        }
+
+        static uint FloatBits(float v) => unchecked((uint)BitConverter.SingleToInt32Bits(v));
+        static uint H(string s) => Refii.Core.Engine_GameHash.Fnv1(s);
+        const uint baseClamp = 0x63000001u, paintClamp = 0x63000002u, baseTone = 0x63000003u, paintTone = 0x63000004u;
+        const uint baseLayer = 0x63000005u, paintLayer = 0x63000006u, baseClouds = 0x63000007u, paintClouds = 0x63000008u;
+        const uint baseTheme = 0x63000009u, paintTheme = 0x6300000Au, plainTheme = 0x6300000Bu;
+        const uint nightKey = 0x6300000Cu, dayKey = 0x6300000Du, daySet = 0x6300000Eu;
+
+        var db = new GdbPatchDatabase();
+        void Add(uint hash, params GdbPatchProperty[] fields)
+        {
+            var entry = new GdbPatchEntry(hash, 0x01);
+            foreach (GdbPatchProperty field in fields)
+            {
+                entry.Properties.Add(field);
+            }
+
+            db.Entries.Add(entry);
+        }
+
+        static GdbPatchProperty Ref(uint field, uint to) => new(field, GdbFieldType.Reference, to);
+        static GdbPatchProperty Num(uint field, float v) => new(field, GdbFieldType.Float, FloatBits(v));
+        uint avgFloor = ToneMapTheme.HashOf(ToneMapParam.AvgLumLowerBound), whiteFloor = ToneMapTheme.HashOf(ToneMapParam.MaxLumLowerBound);
+        uint exposure = ToneMapTheme.HashOf(ToneMapParam.MiddleGray);
+
+        Add(baseClamp, Num(avgFloor, 0f), Num(whiteFloor, 0f));
+        Add(paintClamp, Ref(GdbView.HashParent, baseClamp), Num(avgFloor, 0.15f));
+        Add(baseTone, Num(exposure, 0.43f), Ref(H("AdvancedContrastClamping"), baseClamp));
+        Add(paintTone, Ref(GdbView.HashParent, baseTone), Ref(H("AdvancedContrastClamping"), paintClamp));
+        Add(baseLayer, Num(EnvHash.Transparency, 0.8f), Num(EnvHash.VelocityX, 10f), Num(EnvHash.VelocityY, 20f));
+        Add(paintLayer, Ref(GdbView.HashParent, baseLayer), Num(EnvHash.Transparency, 0.3f), Num(EnvHash.VelocityX, 4f));
+        Add(baseClouds, Ref(EnvHash.Layer1, baseLayer));
+        Add(paintClouds, Ref(GdbView.HashParent, baseClouds), Ref(EnvHash.Layer1, paintLayer));
+        Add(baseTheme, Ref(EnvHash.ToneMappingRecord, baseTone), Ref(EnvHash.Clouds, baseClouds));
+        Add(paintTheme, Ref(GdbView.HashParent, baseTheme),
+            Ref(EnvHash.ToneMappingRecord, paintTone), Ref(EnvHash.Clouds, paintClouds));
+        Add(plainTheme, Ref(GdbView.HashParent, baseTheme));
+        Add(nightKey, Num(EnvHash.TimeOfDay, 0f), Ref(EnvHash.Theme, paintTheme));
+        Add(dayKey, Num(EnvHash.TimeOfDay, 12f), Ref(EnvHash.Theme, plainTheme));
+        Add(daySet, Ref(0x63000091u, dayKey), Ref(0x63000092u, nightKey));
+        byte[][] gdb = { GdbWriter.Serialize(db) };
+
+        // Only the one floor the painted theme gives a value of its own.
+        AssertThat(Engine_ThemeTimeline.TryExtractToneMapBlended(gdb, 0f, daySet, out ToneMapTheme tone)).IsTrue();
+        AssertThat(tone.IsPresent(ToneMapParam.AvgLumLowerBound)).IsTrue();
+        AssertThat(tone[ToneMapParam.AvgLumLowerBound]).IsEqual(0.15f);
+        AssertThat(tone.IsPresent(ToneMapParam.MaxLumLowerBound)).IsFalse();
+        AssertThat(tone.IsPresent(ToneMapParam.MiddleGray)).IsFalse();
+
+        // A quarter of the day on, the hour that states nothing takes nothing away.
+        AssertThat(Engine_ThemeTimeline.TryExtractToneMapBlended(gdb, 0.25f, daySet, out ToneMapTheme later)).IsTrue();
+        AssertThat(later[ToneMapParam.AvgLumLowerBound]).IsEqual(0.15f);
+        AssertThat(Engine_ThemeTimeline.TryExtractToneMapBlended(gdb, 0f, 0x630000FFu, out _)).IsFalse();
+
+        // A straight line by the layer's weight; what the area leaves out stays the level's.
+        var level = new ToneMapTheme { HasAny = true };
+        level[ToneMapParam.AvgLumLowerBound] = 0.05f;
+        level[ToneMapParam.MaxLumLowerBound] = 0.7f;
+        Engine_EnvironmentTheme.FoldPaintedToneMap(level, tone, 0.5f);
+        AssertThat(level[ToneMapParam.AvgLumLowerBound]).IsEqualApprox(0.1f, 1e-5f);
+        AssertThat(level[ToneMapParam.MaxLumLowerBound]).IsEqual(0.7f);
+
+        AssertThat(Engine_ThemeTimeline.TryExtractCloudsBlended(gdb, 0f, daySet, out CloudTheme clouds)).IsTrue();
+        var sky = new CloudTheme { HasAny = true };
+        CloudLayerTheme first = sky.Layers[0];
+        first.Enabled = true;
+        (first.Transparency, first.VelocityX, first.VelocityY, first.Height) = (0.8f, 10f, 20f, 500f);
+        Engine_EnvironmentTheme.FoldPaintedClouds(sky, clouds, 0.5f);
+        AssertThat(first.Transparency).IsEqualApprox(0.55f, 1e-5f);
+        AssertThat(first.VelocityX).IsEqualApprox(7f, 1e-5f);
+        AssertThat(first.VelocityY).IsEqual(20f);
+        AssertThat(first.Height).IsEqual(500f);
+        AssertThat(sky.LayerCount).IsEqual(1);
+
+        // A cloud layer the level lacks comes in from clear, moving as the area states.
+        var bare = new CloudTheme();
+        Engine_EnvironmentTheme.FoldPaintedClouds(bare, clouds, 0.5f);
+        AssertThat(bare.Layers[0].Transparency).IsEqualApprox(0.15f, 1e-5f);
+        AssertThat(bare.Layers[0].VelocityX).IsEqual(4f);
+        AssertThat(float.IsFinite(bare.Layers[0].VelocityY)).IsTrue();
+
+        CloudTheme mixed = Engine_ThemeTimeline.BlendPaintedClouds(clouds, clouds, 0.5f);
+        AssertThat(mixed.Layers[0].Transparency).IsEqualApprox(0.3f, 1e-5f);
+        AssertThat(float.IsNaN(mixed.Layers[0].VelocityY)).IsTrue();
+    }
+
+    [TestCase]
     public void MagicCircleLifecycle_ClearsOnSpellCastAndZeroFrameFade()
     {
         AssertThat(GameFx.IsSpellChargerSlideActive(null, 2, null)).IsTrue();
