@@ -282,7 +282,7 @@ PPC_EXTERN_FUNC(__imp__rex_lhProfile_SetSubtitlesEnabled);
 PPC_EXTERN_FUNC(__imp__rex_lhFrontEndMode_Enter);
 PPC_EXTERN_FUNC(__imp__rex_lhFrontEndMode_Exit);
 PPC_EXTERN_FUNC(__imp__rex_lhSyncEvent_Wait);
-PPC_EXTERN_FUNC(__imp__rex_lhRenderCommandStream_Drain); // the command-stream drain; headless it spins its whole budget
+PPC_EXTERN_FUNC(__imp__rex_lhRenderCommandStream_Drain); // the command-stream drain; without a GPU it spins its whole budget
 PPC_EXTERN_FUNC(__imp__rex_CECGraphicAppearance_SetHighlightColour); // CECGraphicAppearance: states the highlight RGBA
 PPC_EXTERN_FUNC(__imp__rex_CECGraphicAppearanceStaticMesh_SetMesh); // component 4: states the model (static_mesh_stated.cpp)
 PPC_EXTERN_FUNC(__imp__rex_CECGraphicAppearanceAnimatedMesh_SetMesh); // component 6: states the model (animated_mesh_stated.cpp)

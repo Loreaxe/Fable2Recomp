@@ -144,13 +144,13 @@ REX_EXTERN(rex_lhApp_RunStartupLoop) {
   }
 }
 
-/// The command-stream drain, which headless spends its whole budget waiting for a GPU.
+/// The command-stream drain, which without a guest GPU spends its whole budget waiting for one.
 ///
 /// The startup movie's constructor `sub_82389040` asks the "3D Engine" thread for the D3D
 /// device (`sub_823889A8`: `stb` 1 to `engine+192` at `0x823889CC`, then an infinite wait at
 /// `0x823889F8`). Only `0x823882B4` releases it, reached once per engine-loop iteration with the
 /// engine critical section held from `0x82388270` to `0x8238832C`; the requester needs that
-/// lock, so it waits a whole frame. Headless, this drain runs its full budget (one presentation
+/// lock, so it waits a whole frame. Without a GPU, this drain runs its full budget (one presentation
 /// period per slot, four slots a frame) inside that hold.
 ///
 /// The guest's own early-out ends it: at `0x822DFE68` it returns immediately when `force == 0`
@@ -165,15 +165,10 @@ REX_EXTERN(rex_lhRenderCommandStream_Drain) {
   refii::vfs::EnsureAlternateSignalStack();
   REX_FUNC_PROLOGUE();
 
-  // Headless only: with a renderer attached the producer can publish while this spins.
-  static const bool headless = [] {
-    const char* value = std::getenv("REX_EMBED_HEADLESS");
-    return value != nullptr && value[0] == '1';
-  }();
-
   // Not gated on `force`: callers already pass force 0 but a future deadline, so the
   // early-out's deadline test fails. The deadline is the lever.
-  if (headless) {
+  // Only without a guest GPU: with one, the producer can publish while this spins.
+  if (refii_bridge_guest_gpu_present() == 0) {
     const uint32_t slot_index = ctx.r4.u32;
     const uint32_t slot =
         slot_index < 4u
