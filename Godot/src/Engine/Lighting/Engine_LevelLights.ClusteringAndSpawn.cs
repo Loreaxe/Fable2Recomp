@@ -101,7 +101,8 @@ public static partial class Engine_LevelLights
 			ReadFloat(views, component, FlickeringRadiusRange, 0.0f),
 			ReadBool(views, component, IgnoreZoning, false),
 			LightPoint1: ReadString(views, component, LightPoint1),
-			LightPoint2: ReadString(views, component, LightPoint2));
+			LightPoint2: ReadString(views, component, LightPoint2),
+			Baked: ReadBool(views, component, BakedLight, false));
 
 		return true;
 	}
@@ -293,7 +294,12 @@ public static partial class Engine_LevelLights
 			}
 		}
 
-		ClusterCompatiblePointLights(resolved, placementModels);
+		// Merging spares the modern renderer lights. Fable 3's classic lamps are only summed up, each
+		// at its own place (Engine_ClassicBakedLamps).
+		if (!classic || !Refii.Models.Engine_ClassicTokensFable3.Active)
+		{
+			ClusterCompatiblePointLights(resolved, placementModels);
+		}
 
 		duplicate = dup;
 		duplicateElsewhere = dupElsewhere;
@@ -949,6 +955,10 @@ public static partial class Engine_LevelLights
 
 		if (Refii.Core.Engine_RendererMode.ClassicActive)
 		{
+			if (Refii.Models.Engine_ClassicTokensFable3.Active && Engine_ClassicBakedLampSet.Of(resolved) is { } lamps)
+			{
+				container.AddChild(lamps);
+			}
 			return 0;
 		}
 

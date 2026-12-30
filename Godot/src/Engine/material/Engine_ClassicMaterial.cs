@@ -337,7 +337,10 @@ public static class Engine_ClassicMaterial
                 break;
             default:
                 pixelTokens = Engine_ClassicTokensFable3.StandardPixelTokens(
-                    ambient, 1, false, false, specular, false, false, material.FresnelClass,
+                    ambient, 1, false, false, specular, false,
+                    // SH is the owner's count of folded lamps. Its owners share a material, so a mesh
+                    // that takes them always asks, and one no lamp reaches reads zeros.
+                    Engine_ClassicOwnersFable3.TakesLamps(info?.GlobalLightingMode ?? 0, ambient), material.FresnelClass,
                     material.SelfIllumination.Length != 0, material.EnvironmentMap.Length != 0);
                 vertexTokens = Engine_ClassicTokensFable3.StandardVertexTokens(ambient, false, specular);
                 break;

@@ -1870,7 +1870,9 @@ public partial class GameEntities : Node3D
                         ? toWorld * rec.DrawnTransform.Origin
                         : (node.IsInsideTree() ? toWorld * node.Transform.Origin : Vector3.Zero);
                     long generation = Refii.Lighting.Engine_LevelBakedLighting.LightingGeneration;
-                    if (rec.LastLitGen != generation || rec.LastLitAt.DistanceSquaredTo(at) > 0.25f)
+                    const float classicStep = Refii.Models.Engine_ClassicOwnersFable3.Step;
+                    if (rec.LastLitGen != generation || rec.LastLitAt.DistanceSquaredTo(at) >
+                        (Refii.Models.Engine_ClassicOwnersFable3.Active ? classicStep * classicStep : 0.25f))
                     {
                         rec.LastLitAt = at;
                         rec.LastLitGen = generation;
@@ -3261,18 +3263,38 @@ public partial class GameEntities : Node3D
             return;
         }
 
-        Vector3 local = root.GlobalTransform.AffineInverse() * node.GlobalPosition;
+        // Fable 3's classic lights a body at its model's centre, and all that is drawn with it there.
+        Vector3 place = node.GlobalPosition;
+        bool centred = Refii.Models.Engine_ClassicOwnersFable3.Active;
+        if (centred)
+        {
+            place = Refii.Models.Engine_ClassicOwnersFable3.CentreOf(geometry);
+            Refii.Models.Engine_ClassicOwnersFable3.Place(geometry, place);
+        }
+        Vector3 local = root.GlobalTransform.AffineInverse() * place;
         Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(geometry, local, sky.Lighting);
         if (Refii.Physics.Engine_ClothBody.Of(node) is { } cloth)
         {
+            if (centred)
+            {
+                Refii.Models.Engine_ClassicOwnersFable3.Place(cloth, place);
+            }
             Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(cloth, local, sky.Lighting);
         }
         if (Refii.Entities.Engine_OverlayClusters.Of(geometry) is { } overlays)
         {
+            if (centred)
+            {
+                Refii.Models.Engine_ClassicOwnersFable3.Place(overlays, place);
+            }
             Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(overlays, local, sky.Lighting);
         }
         if (node.GetNodeOrNull<GeometryInstance3D>(InteriorChildPath) is { } interior)
         {
+            if (centred)
+            {
+                Refii.Models.Engine_ClassicOwnersFable3.Place(interior, place);
+            }
             Refii.Lighting.Engine_LevelBakedLighting.LightEntityAt(interior, local, sky.Lighting);
         }
     }

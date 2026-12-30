@@ -109,6 +109,9 @@ public static partial class Engine_LevelLights
 	// Fable 3 GraphicAppearanceLightComponent additions (IDA 0x827CE880):
 	public const uint SpriteOnly = 0x3B248FE0;
 
+	/// <summary>Baked into the lightmaps; the title draws nothing with it (Engine_ClassicBakedLamps).</summary>
+	public const uint BakedLight = 0x6E1F0DEA;
+
 	public const uint LightPoint1 = 0x38535D04;
 
 	public const uint LightPoint2 = 0x38535D07;
@@ -430,7 +433,8 @@ public static partial class Engine_LevelLights
 		bool IsSyntheticFlame = false,
 		bool IsFloatingAmbient = false,
 		string? LightPoint1 = null,
-		string? LightPoint2 = null);
+		string? LightPoint2 = null,
+		bool Baked = false);
 
 	/// <summary>
 	/// Builds the region's placed lights under <paramref name="container"/>, and returns how many.

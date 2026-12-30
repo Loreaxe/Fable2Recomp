@@ -6,7 +6,8 @@ namespace Refii.Models;
 
 /// <summary>
 /// What Fable 3's translated shaders read of the placement they draw, in one texture array (global
-/// `xr_owner_constants`), a row a placement: nine registers of ambient harmonics, then its sphere.
+/// `xr_owner_constants`), a row a placement: nine registers of ambient harmonics, its sphere, then nine
+/// of the baked lamps around it.
 /// </summary>
 /// <remarks>
 /// g_PRTConstants (VS c113..c121) is the owner's order-3 harmonic set, uploaded per draw
@@ -14,7 +15,8 @@ namespace Refii.Models;
 /// from (`sub_8220D208`). Every placement of a model shares its materials, so the composed stage
 /// takes both from here by the instance uniform <see cref="RowUniform"/>. A negative row names a
 /// batch: copy i reads the i-th row behind it. Row 0 is no placement's and reads as zeros, which is
-/// what the title uploads for an owner without a sample (`unk_83564C50`).
+/// what the title uploads for an owner without a sample (`unk_83564C50`). The lamps are the pixel
+/// stage's g_DynamicSHConstants (Engine_ClassicBakedLamps); the first one's w says there are any.
 ///
 /// A LAYER IS UPLOADED ALONE. A character's row changes as it walks and a level's thousands of
 /// props never do; as one image each step would have sent them all.
@@ -27,8 +29,11 @@ public static class Engine_ClassicOwnerRows
     /// <summary>The composition switch: a stage pair that reads its owner's row.</summary>
     public const string Define = "#define XR_OWNER_ROW_FETCH";
 
-    /// <summary>Texels a row: the nine harmonics and the sphere.</summary>
-    public const int Registers = Harmonics + 1;
+    /// <summary>Texels a row: the nine harmonics, the sphere and the nine of the lamps.</summary>
+    public const int Registers = Lamps + Harmonics;
+
+    /// <summary>The first register of the lamps.</summary>
+    public const int Lamps = Harmonics + 1;
 
     public const int Harmonics = Refii.Lighting.LightProbeField.ShCoefficients;
 
@@ -85,9 +90,10 @@ public static class Engine_ClassicOwnerRows
 
     /// <summary>
     /// Writes one row: the harmonics as (r, g, b, 0) in the file's own order, which is the
-    /// registers' (zeros when there are none), and the sphere in the model file's axes.
+    /// registers' (zeros when there are none), the sphere in the model file's axes, and the lamps'
+    /// harmonics likewise.
     /// </summary>
-    public static void Write(int row, ReadOnlySpan<Vector3> harmonics, Vector4 sphere)
+    public static void Write(int row, ReadOnlySpan<Vector3> harmonics, Vector4 sphere, ReadOnlySpan<Vector3> lamps = default)
     {
         if (row <= 0 || row >= _next)
         {
@@ -103,6 +109,12 @@ public static class Engine_ClassicOwnerRows
         }
         int s = Harmonics * 4;
         (into[s], into[s + 1], into[s + 2], into[s + 3]) = (sphere.X, sphere.Y, sphere.Z, sphere.W);
+        for (int i = 0; i < Harmonics && i < lamps.Length; i++)
+        {
+            int at = (Lamps + i) * 4;
+            (into[at], into[at + 1], into[at + 2]) = (lamps[i].X, lamps[i].Y, lamps[i].Z);
+        }
+        into[(Lamps * 4) + 3] = lamps.IsEmpty ? 0f : 1f;
     }
 
     /// <summary>A row's float4s as they stand, for the tests.</summary>
@@ -112,7 +124,7 @@ public static class Engine_ClassicOwnerRows
         return new Vector4(at[0], at[1], at[2], at[3]);
     }
 
-    /// <summary>Where a row starts in its layer's floats: texel ((row mod 64) x 10, row / 64), row by row.</summary>
+    /// <summary>Where a row starts in its layer's floats: texel ((row mod 64) x 19, row / 64), row by row.</summary>
     private static int Offset(int row)
     {
         return (row % RowsPerLayer) * Registers * 4;
@@ -165,11 +177,13 @@ public static class Engine_ClassicOwnerRows
         _dirty.Clear();
     }
 
+    /// <summary>A layer on its way out: a walking character sends one several times a second.</summary>
+    private static readonly byte[] Upload = new byte[LayerFloats * 4];
+
     private static Image ImageOf(float[] layer)
     {
-        var bytes = new byte[LayerFloats * 4];
-        Buffer.BlockCopy(layer, 0, bytes, 0, bytes.Length);
-        return Image.CreateFromData(Across * Registers, Down, false, Image.Format.Rgbaf, bytes);
+        Buffer.BlockCopy(layer, 0, Upload, 0, Upload.Length);
+        return Image.CreateFromData(Across * Registers, Down, false, Image.Format.Rgbaf, Upload);
     }
 
     private static void Register()
@@ -193,12 +207,14 @@ public static class Engine_ClassicOwnerRows
 
     private const string Harmonic = "vs_g_PRTConstants[";
     private const string Strength = "ps_g_FresnelLightingPSConstants[0].z";
+    private const string LampConstants = "ps_g_DynamicSHConstants";
     private const string PositionLine = "\tPOSITION = XR_D3D_CLIP";
 
     /// <summary>
     /// A pair composed with <see cref="Define"/>: the vertex stage's harmonics come from the row,
     /// and a pixel stage's Fresnel strength is scaled by the owner's weight
-    /// (<see cref="Engine_ClassicFresnelFable3"/>), which the vertex stage works out.
+    /// (<see cref="Engine_ClassicFresnelFable3"/>), which the vertex stage works out. A pixel stage's
+    /// lamps are read from the row once, and only where the row has any.
     /// </summary>
     internal static void Adapt(ref string vertex, ref string pixel)
     {
@@ -208,7 +224,24 @@ public static class Engine_ClassicOwnerRows
             vertex = vertex.Replace($"{Harmonic}{i}]", $"xr_owner({i}, INSTANCE_ID)", StringComparison.Ordinal);
         }
         int position = vertex.LastIndexOf(PositionLine, StringComparison.Ordinal);
-        if (position < 0 || !pixel.Contains(Strength, StringComparison.Ordinal))
+        if (position < 0)
+        {
+            return;
+        }
+        string declaration = $"uniform vec4 {LampConstants}[{Harmonics}];";
+        int entry = pixel.IndexOf("void fragment()", StringComparison.Ordinal);
+        entry = entry < 0 ? -1 : pixel.IndexOf('{', entry);
+        if (entry >= 0 && pixel.Contains(declaration, StringComparison.Ordinal))
+        {
+            pixel = pixel.Insert(entry + 1,
+                $"\n\tvec4 {LampConstants}[{Harmonics}];\n\tfor (int lamp = 0; lamp < {Harmonics}; lamp++)\n\t{{\n" +
+                $"\t\t{LampConstants}[lamp] = v_xr_lamps == 0 ? vec4(0.0) : xr_owner_at({Lamps} + lamp, v_xr_lamps);\n\t}}\n");
+            pixel = pixel.Replace(declaration, string.Empty, StringComparison.Ordinal);
+            vertex = vertex.Insert(position, $"\tv_xr_lamps = xr_owner_lamps({Lamps}, INSTANCE_ID);\n");
+            vertex = vertex.Insert(vertex.IndexOf("void vertex()", StringComparison.Ordinal), "varying flat int v_xr_lamps;\n");
+            position = vertex.LastIndexOf(PositionLine, StringComparison.Ordinal);
+        }
+        if (!pixel.Contains(Strength, StringComparison.Ordinal))
         {
             return;
         }

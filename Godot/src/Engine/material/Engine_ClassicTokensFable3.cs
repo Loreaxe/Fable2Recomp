@@ -172,9 +172,9 @@ public static class Engine_ClassicTokensFable3
 
     /// <summary>
     /// An overlay cluster's, over the tokens of the part it is drawn on: the ambient, specular and
-    /// Fresnel state is the part's own draw's, still standing (`sub_82CE9308`). The last two name no
-    /// axis of the table; they are the booleans every overlay stage reads at run time, FR the
-    /// part's g_DoFresnelLighting and ABD g_AlphaBlendDiffuse, set for blend modes 0 and 1
+    /// Fresnel state is the part's own draw's, still standing (`sub_82CE9308`). The last three name no
+    /// axis of the table; they are the booleans every overlay stage reads at run time, SH the part's
+    /// g_DoSHLighting, FR its g_DoFresnelLighting and ABD g_AlphaBlendDiffuse, set for blend modes 0 and 1
     /// (`sub_82CFF788`).
     /// </summary>
     public static List<string> OverlayPixelTokens(IEnumerable<string> part, int mode)
@@ -184,7 +184,7 @@ public static class Engine_ClassicTokensFable3
         return new List<string>
         {
             "LGHTS1", "MIST0", "AMB" + V("AMB"), Bit("SP", V("SP") != 0),
-            Bit("STSP", V("STSP") != 0), Bit("FR", V("FR") != 0), Bit("ABD", mode is 0 or 1),
+            Bit("STSP", V("STSP") != 0), Bit("SH", V("SH") != 0), Bit("FR", V("FR") != 0), Bit("ABD", mode is 0 or 1),
         };
     }
 

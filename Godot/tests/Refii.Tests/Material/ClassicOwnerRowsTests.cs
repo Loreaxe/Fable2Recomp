@@ -3,6 +3,7 @@ namespace Refii.Tests.Material;
 using System;
 using GdUnit4;
 using Godot;
+using Refii.Lighting;
 using Refii.Models;
 using static GdUnit4.Assertions;
 
@@ -73,6 +74,100 @@ public class ClassicOwnerRowsTests
         AssertThat(Engine_ClassicOwnersFable3.For(0, 2, true)).IsEqual(Engine_ClassicOwnersFable3.Reads.Sphere);
         AssertThat(Engine_ClassicOwnersFable3.For(1, 2, true))
             .IsEqual(Engine_ClassicOwnersFable3.Reads.Ambient | Engine_ClassicOwnersFable3.Reads.Sphere);
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ARowSaysWhetherItHasLamps()
+    {
+        int row = Engine_ClassicOwnerRows.Acquire();
+        Engine_ClassicOwnerRows.Write(row, Set(3f), Vector4.One, Set(5f));
+        AssertThat(Engine_ClassicOwnerRows.Read(row, 0)).IsEqual(new Vector4(3f, 0f, 0f, 0f));
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Lamps)).IsEqual(new Vector4(5f, 0f, 0f, 1f));
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Registers - 1).X).IsEqual(13f);
+        Engine_ClassicOwnerRows.Write(row, Set(3f), Vector4.One);
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Lamps)).IsEqual(Vector4.Zero);
+        Engine_ClassicOwnerRows.Release(row, 1);
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ThePixelStageReadsItsLampsFromTheRow()
+    {
+        string vertex = Vertex;
+        string pixel = "uniform vec4 ps_g_DynamicSHConstants[9];\nvoid fragment()\n{\n\tr0 = ps_g_DynamicSHConstants[8];\n}\n";
+        Engine_ClassicOwnerRows.Adapt(ref vertex, ref pixel);
+        AssertThat(pixel.Contains("uniform vec4 ps_g_DynamicSHConstants", StringComparison.Ordinal)).IsFalse();
+        int filled = pixel.IndexOf("xr_owner_at(10 + lamp, v_xr_lamps)", StringComparison.Ordinal);
+        AssertThat(filled > pixel.IndexOf('{') && filled < pixel.IndexOf("r0 =", StringComparison.Ordinal)).IsTrue();
+        int declared = vertex.IndexOf("varying flat int v_xr_lamps;", StringComparison.Ordinal);
+        int written = vertex.IndexOf("v_xr_lamps = xr_owner_lamps(10, INSTANCE_ID);", StringComparison.Ordinal);
+        AssertThat(declared >= 0 && declared < vertex.IndexOf("void vertex()", StringComparison.Ordinal)).IsTrue();
+        AssertThat(written > declared && written < vertex.IndexOf("\tPOSITION", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    public void ALampIsFoldedByItsDirectionAndDistance()
+    {
+        var into = new Vector3[Engine_ClassicOwnerRows.Harmonics];
+        var lamp = new Engine_ClassicBakedLamps.Lamp(new Vector3(0f, 0f, 2f), new Vector3(1f, 0.5f, 0f), 8f, false, default, -1f);
+        AssertThat(Engine_ClassicBakedLamps.Add(lamp, Vector3.Zero, into)).IsTrue();
+        // Three quarters of it are left at a quarter of its range; it stands on the guest's z.
+        AssertThat(into[0].X).IsEqualApprox(0.75f * 0.8862269f, 1e-5f);
+        AssertThat(into[0].Y).IsEqualApprox(into[0].X * 0.5f, 1e-6f);
+        AssertThat(into[2].X).IsEqualApprox(0.75f * 1.0233267f, 1e-5f);
+        AssertThat(into[6].X).IsEqualApprox(0.75f * 2f * 0.2477080f, 1e-5f);
+        foreach (int empty in new[] { 1, 3, 4, 5, 7, 8 })
+        {
+            AssertThat(into[empty].Length()).IsEqualApprox(0f, 1e-6f);
+        }
+        // Out of range, and too dim to count: nothing.
+        AssertThat(Engine_ClassicBakedLamps.Add(lamp, new Vector3(0f, 0f, -6f), into)).IsFalse();
+        AssertThat(Engine_ClassicBakedLamps.Add(lamp with { Colour = new Vector3(0.0035f, 0f, 0f) }, Vector3.Zero, into)).IsFalse();
+    }
+
+    [TestCase]
+    public void ASpotFoldsOnlyInsideItsCone()
+    {
+        var into = new Vector3[Engine_ClassicOwnerRows.Harmonics];
+        var spot = new Engine_ClassicBakedLamps.Lamp(new Vector3(0f, 0f, 2f), Vector3.One, 8f, true, new Vector3(0f, 0f, -1f), 0.5f);
+        AssertThat(Engine_ClassicBakedLamps.Add(spot, Vector3.Zero, into)).IsTrue();
+        AssertThat(into[0].X).IsEqualApprox(0.75f * 0.8862269f, 1e-5f);
+        AssertThat(Engine_ClassicBakedLamps.Add(spot with { Direction = new Vector3(0f, 0f, 1f) }, Vector3.Zero, into)).IsFalse();
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ARegionsLampsComeAndGoWithIt()
+    {
+        Engine_LevelLights.ResolvedLightInstance Light(uint entity, bool baked, bool active, Vector3 at) => new(entity, 0, entity,
+            new Engine_LevelLights.LightPlacement(Vector3.One, 1f, 8f, Engine_LevelLights.LightTypePoint, 0f, 0f, 0f, false,
+                active, string.Empty, 0f, 0f, 0f, Baked: baked), new Transform3D(Basis.Identity, at), "lamp");
+        var into = new Vector3[Engine_ClassicOwnerRows.Harmonics];
+        AssertThat(Engine_ClassicBakedLampSet.Of(new[] { Light(1, false, true, Vector3.Zero), Light(2, true, false, Vector3.Zero) }) is null).IsTrue();
+        var region = new Node3D { Position = new Vector3(100f, 0f, 0f) };
+        region.AddChild(Engine_ClassicBakedLampSet.Of(new[] { Light(1, false, true, Vector3.Zero), Light(2, true, true, new Vector3(0f, 2f, 0f)) }));
+        int before = Engine_ClassicBakedLamps.Count;
+        var root = ((SceneTree)Engine.GetMainLoop()).Root;
+        root.AddChild(region);
+        AssertThat(Engine_ClassicBakedLamps.Count).IsEqual(before + 1);
+        // Two metres above the region's origin is two along the guest's z.
+        AssertThat(Engine_ClassicBakedLamps.Gather(Refii.Core.Engine_GuestCoords.GodotToGuest(new Vector3(100f, 0f, 0f)), into)).IsEqual(1);
+        AssertThat(into[2].X).IsEqualApprox(0.75f * 1.0233267f, 1e-4f);
+        root.RemoveChild(region);
+        AssertThat(Engine_ClassicBakedLamps.Count).IsEqual(before);
+        AssertThat(Engine_ClassicBakedLamps.Gather(Refii.Core.Engine_GuestCoords.GodotToGuest(new Vector3(100f, 0f, 0f)), into)).IsEqual(0);
+        region.Free();
+    }
+
+    [TestCase]
+    public void AMeshThatTakesTheLampsAsksForThem()
+    {
+        AssertThat(Engine_ClassicOwnersFable3.TakesLamps(1, 2)).IsTrue();
+        AssertThat(Engine_ClassicOwnersFable3.TakesLamps(0, 2)).IsFalse();
+        AssertThat(Engine_ClassicOwnersFable3.TakesLamps(2, 3)).IsFalse();
+        var part = Engine_ClassicTokensFable3.StandardPixelTokens(2, 1, false, false, false, false, true, false, false, false);
+        AssertThat(Engine_ClassicTokensFable3.OverlayPixelTokens(part, 0).Contains("SH1")).IsTrue();
     }
 
     private const string Vertex =

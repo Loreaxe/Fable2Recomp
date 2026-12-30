@@ -182,15 +182,22 @@ vec4 xr_prt(int index) {
 #endif
 
 // A Fable 3 placement's own constants (Engine_ClassicOwnerRows), on the slot Fable 2's transfer row
-// has above: 64 rows across and 16 down a layer, ten texels each. A negative row is a batch's, one
+// has above: 64 rows across and 16 down a layer, nineteen texels each. A negative row is a batch's, one
 // behind the other by copy; row 0 is nobody's and reads as zeros.
 #ifdef XR_OWNER_ROW_FETCH
 global uniform sampler2DArray xr_owner_constants;
 instance uniform int xr_owner_row : instance_index(14) = 0;
+vec4 xr_owner_at(int index, int row) {
+	return texelFetch(xr_owner_constants, ivec3((row & 63) * 19 + index, (row >> 6) & 15, row >> 10), 0);
+}
 vec4 xr_owner(int index, int copy) {
 	int row = xr_owner_row < 0 ? copy - xr_owner_row : xr_owner_row;
-	return row == 0 ? vec4(0.0)
-		: texelFetch(xr_owner_constants, ivec3((row & 63) * 10 + index, (row >> 6) & 15, row >> 10), 0);
+	return row == 0 ? vec4(0.0) : xr_owner_at(index, row);
+}
+// The row to read the baked lamps of, 0 where none reaches the placement.
+int xr_owner_lamps(int first, int copy) {
+	int row = xr_owner_row < 0 ? copy - xr_owner_row : xr_owner_row;
+	return row == 0 || xr_owner_at(first, row).w == 0.0 ? 0 : row;
 }
 
 // The theme's part of a Fresnel material's strength (Engine_ClassicFresnelFable3): the sphere is

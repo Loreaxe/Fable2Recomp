@@ -192,7 +192,8 @@ public static class Engine_LevelBakedLighting
 
 	/// <summary>
 	/// Samples the probe field for a runtime entity at its current place and writes its
-	/// lighting. Re-samples once it has moved more than two metres from the last sample, and
+	/// lighting. Re-samples once it has moved more than two metres from the last sample (Fable 3's
+	/// classic: a step of Engine_ClassicOwnersFable3, which the title takes every frame), and
 	/// always when it has none; the bake does not move, the entity does.
 	/// Stores the result in a managed <see cref="RuntimeProbeCache"/> to avoid per-relight
 	/// <c>Godot.Collections.Array</c> and <c>SetMeta</c>/<c>GetMeta</c> Variant allocations.
@@ -203,7 +204,9 @@ public static class Engine_LevelBakedLighting
 		if (probes is not null && probes.HasData)
 		{
 			RuntimeProbeCache cache = RuntimeProbes.GetOrCreateValue(node);
-			bool sampled = cache.HasSampledAt && cache.SampledAt.DistanceSquaredTo(regionLocal) < 4f;
+			const float step = Refii.Models.Engine_ClassicOwnersFable3.Step * 0.5f;
+			bool sampled = cache.HasSampledAt && cache.SampledAt.DistanceSquaredTo(regionLocal) <
+				(Refii.Models.Engine_ClassicOwnersFable3.Active ? step * step : 4f);
 			if (!sampled)
 			{
 				var gamePosition = new Vector3(regionLocal.X, regionLocal.Z, regionLocal.Y);

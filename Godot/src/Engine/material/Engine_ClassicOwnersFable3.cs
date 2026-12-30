@@ -7,7 +7,7 @@ namespace Refii.Models;
 
 /// <summary>
 /// Gives every Fable 3 placement its row of <see cref="Engine_ClassicOwnerRows"/>: the ambient of a
-/// probe-lit draw (AMB2), and the sphere a Fresnel material's distance is measured from.
+/// probe-lit draw (AMB2), the baked lamps around it, and the sphere a Fresnel material's distance is measured from.
 /// </summary>
 /// <remarks>
 /// THE TITLE'S RULE. Only a mesh of GlobalLightingMode 1 takes a sample (`sub_82210AE0`
@@ -19,9 +19,15 @@ namespace Refii.Models;
 /// Each material says for itself what it reads (<see cref="Reads"/>), so a composite or a body
 /// variant built from other meshes' surfaces needs nothing more.
 ///
-/// KNOWN GAPS: the title eases a moving owner's sample over 30 frames (`sub_82227558`), here it
-/// steps every two metres; the lights it folds into a second harmonic set (g_DynamicSHConstants)
-/// are not fed.
+/// WHERE AND WHEN. The title samples at the centre of the model's box (owner+0x140, `sub_82213CD0`)
+/// and folds the lamps at the centre of its sphere (owner+0x70). While an owner moves it takes the
+/// whole sample every frame (`sub_821C21D8`). Only one that has stood for more than a frame goes
+/// through the ease (`sub_82227558`: a tenth of a new sample at a time, thirty times, then nothing),
+/// and since the place no longer changes that ends where it began: there is nothing to copy. Here a
+/// moving owner is sampled every <see cref="Step"/>, both at its sphere's centre.
+///
+/// KNOWN GAPS: a placed prop's ambient is sampled at its origin, because it is stored before its model
+/// is read; the static specular of the two nearest baked lamps (STSP, g_SpecularLights) is not fed.
 /// </remarks>
 public static class Engine_ClassicOwnersFable3
 {
@@ -34,6 +40,12 @@ public static class Engine_ClassicOwnersFable3
         Sphere = 2,
     }
 
+    /// <summary>How far an owner moves, in metres, before it is lit again.</summary>
+    public const float Step = 0.25f;
+
+    /// <summary>The rows are this title's and in use.</summary>
+    public static bool Active => Engine_ClassicMaterial.Active && Engine_ClassicTokensFable3.Active;
+
     /// <summary>On a classic material: its <see cref="Reads"/>.</summary>
     public static readonly StringName ReadsMeta = "xenos_owner_reads";
 
@@ -41,8 +53,18 @@ public static class Engine_ClassicOwnersFable3
     public static Reads For(byte globalLightingMode, int ambient, bool fresnel) =>
         (globalLightingMode == 1 && ambient == 2 ? Reads.Ambient : Reads.None) | (fresnel ? Reads.Sphere : Reads.None);
 
+    /// <summary>
+    /// Whether such a mesh takes the baked lamps. The gate is the ambient's (0x82C89474..0x82C89488;
+    /// a group's is its byte +0x105, set for a mode 1 part, `sub_82C8C3E0`).
+    /// </summary>
+    public static bool TakesLamps(byte globalLightingMode, int ambient) =>
+        (For(globalLightingMode, ambient, false) & Reads.Ambient) != 0;
+
     private sealed class State
     {
+        /// <summary>The body's centre for a part drawn beside it (<see cref="Place"/>).</summary>
+        public Vector3? Centre;
+        public Vector3[]? Lamps;
         public ulong MeshId;
         public Reads Reads;
         public int Row, Rows;
@@ -55,6 +77,40 @@ public static class Engine_ClassicOwnersFable3
 
     /// <summary>Placements holding rows, for the log.</summary>
     public static int Count { get; private set; }
+
+    /// <summary>
+    /// The world centre of a node's model, which is where it is lit; its cloth, overlays and the like
+    /// take it too (<see cref="Place"/>).
+    /// </summary>
+    public static Vector3 CentreOf(GeometryInstance3D node) => node is MeshInstance3D { Mesh: { } mesh }
+        ? node.GlobalTransform * ModelCentre(SphereOf(mesh)) : node.GlobalPosition;
+
+    /// <summary>States where <paramref name="node"/> is lit, for the next <see cref="Apply"/>.</summary>
+    public static void Place(GeometryInstance3D node, Vector3 centre) => States.GetOrCreateValue(node).Centre = centre;
+
+    /// <summary>A sphere's centre in the model's Godot axes: the file's (x, y, z) is Godot's (x, z, -y).</summary>
+    private static Vector3 ModelCentre(Vector4 sphere) => new(sphere.X, sphere.Z, -sphere.Y);
+
+    /// <summary>The lamps at each copy's centre, nine colours a copy; null where none reaches any.</summary>
+    private static Vector3[]? LampsOf(GeometryInstance3D node, State state, int copies)
+    {
+        if (Engine_ClassicBakedLamps.Count == 0 || !node.IsInsideTree())
+        {
+            return null;
+        }
+        const int each = Engine_ClassicOwnerRows.Harmonics;
+        var all = new Vector3[copies * each];
+        Transform3D world = node.GlobalTransform;
+        Vector3 centre = ModelCentre(state.Sphere);
+        MultiMesh? batch = copies > 1 ? (node as MultiMeshInstance3D)?.Multimesh : null;
+        int added = 0;
+        for (int i = 0; i < copies; i++)
+        {
+            Vector3 at = batch is not null ? world * (batch.GetInstanceTransform(i) * centre) : state.Centre ?? world * centre;
+            added += Engine_ClassicBakedLamps.Gather(Refii.Core.Engine_GuestCoords.GodotToGuest(at), all.AsSpan(i * each, each));
+        }
+        return added == 0 ? null : all;
+    }
 
     /// <summary>
     /// Applies or refreshes the placement's row; cheap when nothing changed. Main thread, from the
@@ -94,8 +150,11 @@ public static class Engine_ClassicOwnersFable3
         Vector3[]? sample = (state.Reads & Reads.Ambient) != 0
             ? Engine_LevelBakedLighting.HarmonicsOf(node) ?? state.Sample
             : null;
-        int rows = copies > 1 && sample is not null && sample.Length == copies * Engine_ClassicOwnerRows.Harmonics ? copies : 1;
-        if (!swapped && state.Row != 0 && state.Rows == rows && Same(sample, state.Sample))
+        bool perCopy = copies > 1 && sample is not null && sample.Length == copies * Engine_ClassicOwnerRows.Harmonics;
+        Vector3[]? lamps = (state.Reads & Reads.Ambient) != 0 ? LampsOf(node, state, copies) : null;
+        // One lamp near one copy is enough for each to want its own row.
+        int rows = perCopy || (copies > 1 && lamps is not null) ? copies : 1;
+        if (!swapped && state.Row != 0 && state.Rows == rows && Same(sample, state.Sample) && Same(lamps, state.Lamps))
         {
             return;
         }
@@ -119,13 +178,16 @@ public static class Engine_ClassicOwnersFable3
                 };
             }
         }
+        const int each = Engine_ClassicOwnerRows.Harmonics;
         for (int r = 0; r < rows; r++)
         {
             Engine_ClassicOwnerRows.Write(state.Row + r,
-                sample is null ? default : sample.AsSpan(r * Engine_ClassicOwnerRows.Harmonics, Engine_ClassicOwnerRows.Harmonics),
-                state.Sphere);
+                sample is null ? default : sample.AsSpan(perCopy ? r * each : 0, each),
+                state.Sphere,
+                lamps is null ? default : lamps.AsSpan(r * each, each));
         }
         state.Sample = sample;
+        state.Lamps = lamps;
         node.SetInstanceShaderParameter(Engine_ClassicOwnerRows.RowUniform, rows > 1 ? -state.Row : state.Row);
     }
 
