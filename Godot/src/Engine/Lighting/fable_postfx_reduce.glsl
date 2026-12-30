@@ -221,6 +221,14 @@ void main() {
 		// so dividing by `s_scalar[2]` (`p99_bins`) converts the parabolic band half-width into `[0, 1]` CDF space.
 		s_scalar[2] = max((float(CURVE_SIZE) / RANGE) * eff_p99 * prev_exp, 256.0);
 		s_scalar[1] = (max(eff_p99, 0.2) * params.contrast.z) / s_scalar[2];
+		if (params.reserved1.z > 0.5) {
+			// THE CLASSIC BAND IS THE TITLE'S, in both games (`sub_8217E428`, Fable 3 `sub_82C83318`):
+			// the ramp ends at the smoothed 99th percentile itself and the half-width is
+			// max(p99, 0.2) * maxDeviation in cumulative units, not over the bins. Divided by them
+			// the band is closed and the contrast enhancement never leaves the ramp.
+			s_scalar[2] = max((float(CURVE_SIZE) / RANGE) * state.v[S_SM_P99] * prev_exp, 256.0);
+			s_scalar[1] = max(state.v[S_SM_P99], 0.2) * params.contrast.z;
+		}
 		state.v[S_CDF_INV_P99_BINS] = 1.0 / s_scalar[2];
 		state.v[S_CDF_DEV_SCALE] = s_scalar[1];
 		s_scalar[3] = inv_white_sq;

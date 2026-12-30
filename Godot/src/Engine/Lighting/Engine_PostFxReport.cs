@@ -51,6 +51,9 @@ public static class Engine_PostFxReport
             $"avgLB={tv[(int)Refii.Level.ToneMapParam.AvgLumLowerBound]:0.000} " +
             $"maxLB={tv[(int)Refii.Level.ToneMapParam.MaxLumLowerBound]:0.000} " +
             $"contrastClamp={tv[(int)Refii.Level.ToneMapParam.ContrastClamping]:0.000} " +
+            $"enhance={tv[(int)Refii.Level.ToneMapParam.ContrastEnhancement]:0.000} " +
+            $"enhanceExponent={tv[(int)Refii.Level.ToneMapParam.ContrastEnhancementExponent]:0.000} " +
+            $"maxDeviation={tv[(int)Refii.Level.ToneMapParam.ContrastMaxDeviation]:0.000} " +
             $"brightness={tv[(int)Refii.Level.ToneMapParam.Brightness]:0.000} " +
             $"saturation={tv[(int)Refii.Level.ToneMapParam.Saturation]:0.000} " +
             $"darkLift={Engine_PostFxParams.DarkLift:0.00} modern={Engine_LightingFrame.ModernModel}").Append('\n');

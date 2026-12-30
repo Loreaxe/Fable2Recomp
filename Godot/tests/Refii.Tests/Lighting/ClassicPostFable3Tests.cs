@@ -105,4 +105,22 @@ public class ClassicPostFable3Tests
         AssertThat(theme[ToneMapParam.MiddleGray]).IsEqual(0.37f);
         AssertThat(theme[ToneMapParam.Contrast]).IsEqual(0.4f);
     }
+
+    /// <summary>
+    /// The contrast enhancement keeps the cumulative histogram inside a band around the ramp. In both
+    /// titles the band's half-width is max(p99, 0.2) times the theme's maximum deviation. Divided by
+    /// the 256 or more bins it closed, and the contrast enhancement had no effect.
+    /// </summary>
+    [TestCase]
+    public void TheClassicContrastBandIsNotDividedByTheBins()
+    {
+        string reduce = RepoSourceHelper.ReadGodotFile("src/Engine/Lighting/fable_postfx_reduce.glsl");
+        int modern = reduce.IndexOf("s_scalar[1] = (max(eff_p99, 0.2) * params.contrast.z) / s_scalar[2];", StringComparison.Ordinal);
+        int classic = reduce.IndexOf("s_scalar[1] = max(state.v[S_SM_P99], 0.2) * params.contrast.z;", StringComparison.Ordinal);
+        int stored = reduce.IndexOf("state.v[S_CDF_DEV_SCALE] = s_scalar[1];", StringComparison.Ordinal);
+        AssertThat(modern).IsGreater(0);
+        AssertThat(classic).IsGreater(modern);
+        AssertThat(stored).IsGreater(classic);
+        AssertThat(reduce.Substring(modern, classic - modern).Contains("if (params.reserved1.z > 0.5)", StringComparison.Ordinal)).IsTrue();
+    }
 }
