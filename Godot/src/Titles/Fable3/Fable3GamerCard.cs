@@ -44,6 +44,11 @@ public partial class Fable3GamerCard : Fable3HostSurface
 	private string _askedPeer = string.Empty;
 	private string _askedSaid = string.Empty;
 
+	private bool _wasInGame;
+
+	/// <summary>Whether a card up goes this frame: on the edge out of a game only, so one asked for outside a game stays.</summary>
+	internal static bool LeavesWithGame(bool wasInGame, bool inGame) => wasInGame && !inGame;
+
 	protected override string LogTag => "fable3-gamer-card";
 
 	protected override IReadOnlyList<int> Pads => _pads;
@@ -75,6 +80,15 @@ public partial class Fable3GamerCard : Fable3HostSurface
 		}
 
 		_primed = true;
+		// The game was left with the card up: it goes too, or it stands over the title and holds its pad.
+		bool inGame = HostBridge.IsInGame;
+		if (LeavesWithGame(_wasInGame, inGame) && _card is not null)
+		{
+			_card = null;
+			GD.Print("[fable3-gamer-card] closed: the game was left");
+		}
+
+		_wasInGame = inGame;
 		if (_card is not { } card)
 		{
 			_cachedPage = null;

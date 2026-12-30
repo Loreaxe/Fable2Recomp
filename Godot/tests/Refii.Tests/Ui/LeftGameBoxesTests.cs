@@ -6,6 +6,7 @@ using GdUnit4;
 using Godot;
 using static GdUnit4.Assertions;
 using Refii.Titles.Fable2;
+using Refii.Titles.Fable3;
 using Refii.Ui;
 
 /// <summary>
@@ -137,5 +138,14 @@ public class LeftGameBoxesTests
 		notices.LocalCoop(true, false, told: true);
 		notices.Tick(0.0, string.Empty, inGame: false);
 		AssertThat(notices.Tick(10.0, string.Empty, inGame: true)).IsNull();
+	}
+
+	[TestCase]
+	public void TheFable3GamerCardGoesOnTheEdgeOnly()
+	{
+		AssertThat(Fable3GamerCard.LeavesWithGame(true, false)).IsTrue();
+		AssertThat(Fable3GamerCard.LeavesWithGame(true, true)).IsFalse();
+		AssertThat(Fable3GamerCard.LeavesWithGame(false, false)).IsFalse();
+		AssertThat(Fable3GamerCard.LeavesWithGame(false, true)).IsFalse();
 	}
 }
