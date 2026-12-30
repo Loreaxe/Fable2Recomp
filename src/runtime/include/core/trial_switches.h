@@ -10,14 +10,16 @@
 //
 // One switch works the other way round:
 //
-//   REFII_TRIAL_SAVES     on until the saves of 0.16 are tested: the guest may only write to a folder
-//                         marked as a trial folder (core/save_guard.h). Off: to the host's own.
+//   REFII_TRIAL_SAVES     on, the guest may only write to a folder marked as a trial folder
+//                         (core/save_guard.h), and no title starts without one. Off unless a trial
+//                         build asks for it (cmake/refii_trial_016.cmake): what a player gets writes
+//                         to the host's own folders. Packaging refuses a library built with it.
 #pragma once
 
 #include <atomic>
 
 #ifndef REFII_TRIAL_SAVES
-#define REFII_TRIAL_SAVES 1
+#define REFII_TRIAL_SAVES 0
 #endif
 #ifndef REFII_CLASSIC_GPU
 #define REFII_CLASSIC_GPU 1

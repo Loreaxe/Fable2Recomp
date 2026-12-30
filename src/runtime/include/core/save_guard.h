@@ -1,6 +1,6 @@
 // Keeps a build with REFII_TRIAL_SAVES away from the player's real saves.
 //
-// How 0.16 keeps saves is ported and not yet tested against real ones. Until it is, the guest's user
+// For trying a change to how saves are kept without a risk to real ones: the guest's user
 // folder is inside a TRIAL FOLDER, which is only ever a folder someone made for it. The folder the
 // host states is used when it is in there, and the trial folder itself when it is not:
 //

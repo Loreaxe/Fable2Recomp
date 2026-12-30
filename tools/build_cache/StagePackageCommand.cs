@@ -1382,9 +1382,9 @@ public static class StagePackageCommand
             }
         }
 
-        if (OperatorNewCheck.FindReplacement(appDir) is { } replacement)
+        if (ShippedLibraryCheck.FindFault(appDir) is { } fault)
         {
-            error = replacement;
+            error = fault;
             return false;
         }
 

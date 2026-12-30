@@ -493,16 +493,16 @@ public sealed class BuildCacheUnitTests
 
     /// <summary>
     /// A package may not hold a library that defines operator new or delete, or that sends them to
-    /// the SDK's host allocator, on any system.
+    /// the SDK's host allocator, on any system, nor one that only starts with a copy of the saves.
     /// </summary>
     [TestCase]
-    public void OperatorNewCheck_RefusesLibrariesWithTheirOwnAllocator()
+    public void ShippedLibraryCheck_RefusesWhatNoPlayerCouldUse()
     {
-        AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol("_Znwm", section: 0))).IsNull();
-        AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol("refii_entry", section: 5))).IsNull();
+        AssertThat(ShippedLibraryCheck.FindDefinedOperator(ElfWithSymbol("_Znwm", section: 0))).IsNull();
+        AssertThat(ShippedLibraryCheck.FindDefinedOperator(ElfWithSymbol("refii_entry", section: 5))).IsNull();
         foreach (string name in new[] { "_Znwm", "_ZnamSt11align_val_t", "_ZnwmRKSt9nothrow_t", "_ZdlPvm", "_ZdaPv" })
         {
-            AssertThat(OperatorNewCheck.FindDefinedOperator(ElfWithSymbol(name, section: 5))).IsEqual(name);
+            AssertThat(ShippedLibraryCheck.FindDefinedOperator(ElfWithSymbol(name, section: 5))).IsEqual(name);
         }
 
         string root = Path.Combine(Path.GetTempPath(), $"refii_new_check_{Guid.NewGuid():N}");
@@ -514,20 +514,25 @@ public sealed class BuildCacheUnitTests
             File.WriteAllBytes(Path.Combine(bin, "libstdc++.so.6"), ElfWithSymbol("_Znwm", section: 5));
             File.WriteAllText(Path.Combine(bin, "rexbase.dll"), "MZ ?NewBlock@detail@memory@rex@@YAPEAX_K0");
             File.WriteAllText(Path.Combine(bin, "notes.txt"), "_ZN3rex6memory6detail8NewBlockEmm");
-            AssertThat(OperatorNewCheck.FindReplacement(root)).IsNull();
+            AssertThat(ShippedLibraryCheck.FindFault(root)).IsNull();
 
             string windows = Path.Combine(bin, "rexapp.dll");
             File.WriteAllText(windows, "MZ ?NewBlock@detail@memory@rex@@YAPEAX_K0");
-            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("rexapp.dll");
+            AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("rexapp.dll");
             File.Delete(windows);
 
             string mac = Path.Combine(bin, "librexapp.dylib");
             File.WriteAllText(mac, "__ZN3rex6memory6detail8NewBlockEmmNS1_9AllocTypeEb");
-            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("librexapp.dylib");
+            AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("librexapp.dylib");
             File.Delete(mac);
 
+            string trial = Path.Combine(bin, "librefii_hostbridge.so");
+            File.WriteAllText(trial, "...this build may not touch real saves and has no trial folder: ");
+            AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("REFII_TRIAL_SAVES");
+            File.Delete(trial);
+
             File.WriteAllBytes(Path.Combine(bin, "librexbase.so"), ElfWithSymbol("_ZdlPv", section: 5));
-            AssertThat(OperatorNewCheck.FindReplacement(root)).Contains("_ZdlPv");
+            AssertThat(ShippedLibraryCheck.FindFault(root)).Contains("_ZdlPv");
         }
         finally
         {

@@ -14,6 +14,11 @@ include(cmake/refii_rexglue.cmake)
 set(REFII_GENERATED_DIR "" CACHE PATH "Codegen output of REFII_GAME_VERSION; empty leaves refii_generated out")
 set(REFII_GAME_VERSION "Fable2TU1" CACHE STRING "The versions/<name> folder REFII_GENERATED_DIR came from")
 
+option(REFII_TRIAL_SAVES "The title only starts with a marked copy of the saves (core/save_guard.h)" OFF)
+if(REFII_TRIAL_SAVES)
+    add_compile_definitions(REFII_TRIAL_SAVES=1)
+endif()
+
 refii_rexglue_use_sdk()
 set(REFII_LIBRARY_OUTPUT_DIR "${CMAKE_BINARY_DIR}/lib")
 set(REFII_RPATH_ORIGIN "\$ORIGIN")

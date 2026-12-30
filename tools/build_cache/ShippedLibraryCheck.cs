@@ -6,15 +6,18 @@ using System.IO;
 using System.Text;
 
 /// <summary>
-/// Refuses a package whose libraries bring their own <c>operator new</c> and <c>delete</c>.
+/// Refuses a package with a library no player could use: one that brings its own <c>operator new</c>
+/// and <c>delete</c>, or one built to start only with a copy of the saves.
 /// </summary>
 /// <remarks>
-/// The program that loads our libraries is Godot's, whose .NET has bound the C++ standard library to
+/// The operators: the program that loads our libraries is Godot's, whose .NET has bound the C++ standard library to
 /// the C allocator before the first of them is there. A library with its own operators then frees
 /// what the standard library allocated, or the other way round, and the process ends. The SDK's
 /// option <c>REXGLUE_REPLACE_OPERATOR_NEW</c> has to stay off (<c>cmake/refii_build_sdk.cmake</c>).
+/// The saves: <c>REFII_TRIAL_SAVES</c> of <c>core/trial_switches.h</c> refuses every start without a
+/// marked trial folder, which no player has.
 /// </remarks>
-internal static class OperatorNewCheck
+internal static class ShippedLibraryCheck
 {
     /// <summary>The function under the SDK's operators, as Clang and GCC, and as MSVC, name it.</summary>
     private static readonly byte[][] HostAllocatorNames =
@@ -23,11 +26,15 @@ internal static class OperatorNewCheck
         Encoding.ASCII.GetBytes("?NewBlock@detail@memory@rex@@"),
     };
 
+    /// <summary>What the host says when a build with the save guard has no trial folder (refii_app.h).</summary>
+    private static readonly byte[] TrialSavesRefusal =
+        Encoding.ASCII.GetBytes("this build may not touch real saves");
+
     /// <summary>
     /// Looks at every library below <paramref name="root"/>, whatever system it is for.
     /// </summary>
     /// <returns>What is wrong with the first bad library, or <see langword="null"/>.</returns>
-    public static string? FindReplacement(string root)
+    public static string? FindFault(string root)
     {
         foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
@@ -49,6 +56,11 @@ internal static class OperatorNewCheck
             {
                 return $"{file} defines {symbol}: it would free memory of the C++ standard library, " +
                        "or have its own freed by it.";
+            }
+
+            if (image.AsSpan().IndexOf(TrialSavesRefusal) >= 0)
+            {
+                return $"{file} was built with REFII_TRIAL_SAVES: no title would start for a player.";
             }
 
             // rexbase holds the function itself. Any other library that names it has the operators,
