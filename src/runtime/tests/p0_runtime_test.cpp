@@ -81,7 +81,7 @@ void TestStatedLightingWorld() {
   assert(refii_bridge_lighting_drain_light_states(drained_lights, 8u) == 0u);
   assert(refii_bridge_lighting_drain_snow_pushes(drained_snow, 4u) == 0u);
 
-  // Verify overflow wraps oldest out so latest 256 survive in FIFO order.
+  // Every light's newest state waits, in the order the lights last changed.
   for (uint32_t i = 1u; i <= 260u; ++i) {
     RefiiLightStateChangeEvent ev{};
     ev.record_hash = 0x1000u + i;
@@ -93,10 +93,56 @@ void TestStatedLightingWorld() {
   }
   RefiiLightStateChangeEvent batch[260] = {};
   const uint32_t got_lights = refii_bridge_lighting_drain_light_states(batch, 260u);
-  assert(got_lights == 256u);
-  assert(batch[0].record_hash == 0x1005u);
-  assert(batch[255].record_hash == 0x1000u + 260u);
+  assert(got_lights == 260u);
+  assert(batch[0].record_hash == 0x1001u);
+  assert(batch[259].record_hash == 0x1000u + 260u);
   assert(refii_bridge_lighting_drain_light_states(drained_lights, 8u) == 0u);
+
+  // A lamp goes on, then off without a colour, while hundreds of others change: the off arrives, with
+  // the colour and radius stated before it.
+  RefiiLightStateChangeEvent lamp{};
+  lamp.record_hash = 7u;
+  lamp.active = 1u;
+  lamp.flags = REFII_LIGHT_EVENT_HAS_COLOR | REFII_LIGHT_EVENT_HAS_RADIUS;
+  lamp.r = 0.5f;
+  lamp.radius = 3.0f;
+  refii_bridge_lighting_push_light_state(&lamp);
+  RefiiLightStateChangeEvent off{};
+  off.record_hash = 7u;
+  refii_bridge_lighting_push_light_state(&off);
+  for (uint32_t round = 0u; round < 3u; ++round) {
+    for (uint32_t i = 0u; i < 600u; ++i) {
+      RefiiLightStateChangeEvent other{};
+      other.record_hash = 0x2000u + i;
+      other.active = 1u;
+      refii_bridge_lighting_push_light_state(&other);
+    }
+  }
+  assert(refii_bridge_lighting_drain_light_states(drained_lights, 1u) == 1u);
+  assert(drained_lights[0].record_hash == 7u && drained_lights[0].active == 0u);
+  assert(drained_lights[0].flags == (REFII_LIGHT_EVENT_HAS_COLOR | REFII_LIGHT_EVENT_HAS_RADIUS));
+  assert(drained_lights[0].r == 0.5f && drained_lights[0].radius == 3.0f);
+  uint32_t rest = 0u;
+  for (uint32_t n = 0u; (n = refii_bridge_lighting_drain_light_states(batch, 260u)) != 0u;) {
+    rest += n;
+  }
+  assert(rest == 600u);
+
+  // The next level puts another light at the same address: nothing of the old one is left, and the host
+  // hears of the change before the new light.
+  lamp.entity_addr = 0x42990000u;
+  refii_bridge_lighting_push_light_state(&lamp);
+  refii_bridge_lighting_clear();
+  refii_bridge_lighting_clear();
+  RefiiLightStateChangeEvent reused{};
+  reused.record_hash = 9u;
+  reused.entity_addr = lamp.entity_addr;
+  refii_bridge_lighting_push_light_state(&reused);
+  assert(refii_bridge_lighting_drain_light_states(drained_lights, 8u) == 2u);
+  assert(drained_lights[0].record_hash == 0u);
+  assert(drained_lights[0].flags == REFII_LIGHT_EVENT_LEVEL_DOWN);
+  assert(drained_lights[1].record_hash == 9u && drained_lights[1].active == 0u);
+  assert(drained_lights[1].flags == 0u);
 
   for (uint32_t i = 1u; i <= 10u; ++i) {
     RefiiSnowPushEvent snow{};
@@ -113,6 +159,9 @@ void TestStatedLightingWorld() {
   RefiiLightStateChangeEvent clear_ev{};
   clear_ev.record_hash = 42u;
   refii_bridge_lighting_push_light_state(&clear_ev);
+  refii_bridge_lighting_clear();
+  assert(refii_bridge_lighting_drain_light_states(drained_lights, 8u) == 1u);
+  assert(drained_lights[0].flags == REFII_LIGHT_EVENT_LEVEL_DOWN);
   refii_bridge_lighting_clear();
   assert(refii_bridge_lighting_drain_light_states(drained_lights, 8u) == 0u);
 }

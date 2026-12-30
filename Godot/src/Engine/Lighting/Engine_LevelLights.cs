@@ -1267,6 +1267,12 @@ public static partial class Engine_LevelLights
 
 	private static readonly Dictionary<uint, List<RuntimeLightTarget>> RuntimeLightsByRecord = new();
 
+	/// <summary>What the guest stated for lights that are not built yet, by record, until they are or the level goes.</summary>
+	private static readonly Dictionary<uint, HostBridge.LightStateChangeEvent> StatesBeforeLight = new();
+
+	/// <summary>Lights came into the index since the kept states were last asked.</summary>
+	private static bool _lightsIndexed;
+
 	private static readonly HostBridge.LightStateChangeEvent[] LightDrainBuffer =
 		new HostBridge.LightStateChangeEvent[64];
 
@@ -1311,6 +1317,7 @@ public static partial class Engine_LevelLights
 				if (valid.Count > 0)
 				{
 					RuntimeLightsByRecord[key] = valid;
+					_lightsIndexed = true;
 				}
 			}
 		}
@@ -1374,6 +1381,7 @@ public static partial class Engine_LevelLights
 			RuntimeLightsByRecord[recordHash] = list;
 		}
 		list.Add(target);
+		_lightsIndexed = true;
 	}
 
 	/// <summary>

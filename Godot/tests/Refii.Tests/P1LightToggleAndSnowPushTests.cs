@@ -28,6 +28,7 @@ public sealed class P1LightToggleAndSnowPushTests
     {
         Engine_RendererMode.ResetForTest();
         Engine_LevelLights.ResetRuntimeLightIndex();
+        Engine_LevelLights.ForgetKeptLightStatesForTest();
         Engine_LevelFx.ClearCaches();
     }
 
@@ -135,5 +136,52 @@ public sealed class P1LightToggleAndSnowPushTests
         AssertThat(cluster.SetMemberActive(0xAAA00002u, false)).IsFalse();
         // Turning first member back on reactivates cluster.
         AssertThat(cluster.SetMemberActive(0xAAA00001u, true)).IsTrue();
+    }
+
+    private static HostBridge.LightStateChangeEvent Stated(uint record, bool on, byte flags = 0, float red = 0f, uint address = 0x42990000u) =>
+        new() { RecordHash = record, EntityAddress = address, Active = on ? (byte)1 : (byte)0, Flags = flags, ColorR = red, ColorG = red, ColorB = red };
+
+    private static bool LitByGuest(Light3D node) => node.GetMeta(Engine_LevelLights.RuntimeActiveMeta).AsBool();
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void LightBuiltLate_GetsTheOffAndTheColourStatedBefore()
+    {
+        const uint record = 0x52000001u;
+        Engine_LevelLights.TakeLightState(Stated(record, true, HostBridge.LightStateChangeEvent.HasColorFlag, 1.0f));
+        Engine_LevelLights.TakeLightState(Stated(record, false));
+
+        Light3D node = AutoFree(new OmniLight3D { LightColor = Colors.Black })!;
+        Engine_LevelLights.RegisterRuntimeLightForTest(record, node, initialActive: true);
+        AssertThat(LitByGuest(node)).IsTrue();
+        Engine_LevelLights.ApplyStatesOfNewLights();
+        AssertThat(LitByGuest(node)).IsFalse();
+        AssertThat(node.Visible).IsFalse();
+        AssertThat(node.LightColor.R).IsEqualApprox(1.0f, 0.001f);
+
+        // Given once: a later change of the light is not undone by the kept one.
+        Engine_LevelLights.TakeLightState(Stated(record, true));
+        Engine_LevelLights.RegisterRuntimeLightForTest(0x52000002u, AutoFree(new OmniLight3D())!, initialActive: true);
+        Engine_LevelLights.ApplyStatesOfNewLights();
+        AssertThat(LitByGuest(node)).IsTrue();
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void LevelDown_ForgetsWhatWasStatedForLightsNeverBuilt()
+    {
+        const uint oldRecord = 0x52000011u;
+        const uint newRecord = 0x52000012u;
+        Engine_LevelLights.TakeLightState(Stated(oldRecord, false));
+        Engine_LevelLights.TakeLightState(new HostBridge.LightStateChangeEvent { Flags = HostBridge.LightStateChangeEvent.LevelDownFlag });
+
+        // The next level's light stands at the same guest address and says nothing; the old record comes back with a new region.
+        Light3D next = AutoFree(new OmniLight3D())!;
+        Light3D again = AutoFree(new OmniLight3D())!;
+        Engine_LevelLights.RegisterRuntimeLightForTest(newRecord, next, initialActive: true);
+        Engine_LevelLights.RegisterRuntimeLightForTest(oldRecord, again, initialActive: true);
+        Engine_LevelLights.ApplyStatesOfNewLights();
+        AssertThat(LitByGuest(next)).IsTrue();
+        AssertThat(LitByGuest(again)).IsTrue();
     }
 }

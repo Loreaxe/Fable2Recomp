@@ -515,13 +515,98 @@ public static partial class Engine_LevelLights
 		{
 			for (int i = 0; i < drained; i++)
 			{
-				ApplyLightStateChange(in LightDrainBuffer[i]);
+				TakeLightState(in LightDrainBuffer[i]);
 			}
 			if (drained < LightDrainBuffer.Length)
 			{
 				break;
 			}
 		}
+
+		ApplyStatesOfNewLights();
+	}
+
+	/// <summary>
+	/// Applies one stated change, or keeps it while its light is not built: the guest states a region's
+	/// lights while the host still builds that region.
+	/// </summary>
+	internal static void TakeLightState(in HostBridge.LightStateChangeEvent ev)
+	{
+		if (ev.RecordHash == 0u)
+		{
+			if ((ev.Flags & HostBridge.LightStateChangeEvent.LevelDownFlag) != 0)
+			{
+				StatesBeforeLight.Clear();
+			}
+			return;
+		}
+
+		if (RuntimeLightsByRecord.ContainsKey(ev.RecordHash))
+		{
+			StatesBeforeLight.Remove(ev.RecordHash);
+			ApplyLightStateChange(in ev);
+			return;
+		}
+
+		// The effects of the record follow at once. They may stand without a light.
+		ApplyLightStateChange(in ev);
+		HostBridge.LightStateChangeEvent kept = ev;
+		if (StatesBeforeLight.TryGetValue(ev.RecordHash, out HostBridge.LightStateChangeEvent old))
+		{
+			KeepUnstated(ref kept, in old);
+		}
+		StatesBeforeLight[ev.RecordHash] = kept;
+	}
+
+	/// <summary>A change that states no colour or radius leaves the one stated before it standing.</summary>
+	private static void KeepUnstated(
+		ref HostBridge.LightStateChangeEvent ev, in HostBridge.LightStateChangeEvent old)
+	{
+		int missing = old.Flags & ~ev.Flags;
+		if ((missing & HostBridge.LightStateChangeEvent.HasColorFlag) != 0)
+		{
+			(ev.ColorR, ev.ColorG, ev.ColorB) = (old.ColorR, old.ColorG, old.ColorB);
+		}
+		if ((missing & HostBridge.LightStateChangeEvent.HasRadiusFlag) != 0)
+		{
+			ev.Radius = old.Radius;
+		}
+		ev.Flags = (byte)(ev.Flags | missing);
+	}
+
+	/// <summary>Gives the lights built since the last call what the guest stated for them before.</summary>
+	internal static void ApplyStatesOfNewLights()
+	{
+		if (!_lightsIndexed)
+		{
+			return;
+		}
+
+		_lightsIndexed = false;
+		if (StatesBeforeLight.Count == 0)
+		{
+			return;
+		}
+
+		var built = new List<HostBridge.LightStateChangeEvent>();
+		foreach ((uint record, HostBridge.LightStateChangeEvent state) in StatesBeforeLight)
+		{
+			if (RuntimeLightsByRecord.ContainsKey(record))
+			{
+				built.Add(state);
+			}
+		}
+		foreach (HostBridge.LightStateChangeEvent state in built)
+		{
+			StatesBeforeLight.Remove(state.RecordHash);
+			ApplyLightStateChange(in state);
+		}
+	}
+
+	internal static void ForgetKeptLightStatesForTest()
+	{
+		StatesBeforeLight.Clear();
+		_lightsIndexed = false;
 	}
 
 	/// <summary>

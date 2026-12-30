@@ -1035,6 +1035,9 @@ public static partial class HostBridge
 
 		public const byte HasColorFlag = 1;
 		public const byte HasRadiusFlag = 2;
+
+		/// <summary>No light: a level went down, and what was stated before it counts no more.</summary>
+		public const byte LevelDownFlag = 4;
 	}
 
 	/// <summary>Matches native <c>RefiiSnowPushEvent</c> (292 bytes) in <c>payload_bridge.h</c>.</summary>

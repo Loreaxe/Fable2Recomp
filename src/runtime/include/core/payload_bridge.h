@@ -146,6 +146,8 @@ typedef struct RefiiLightStateChangeEvent {
 
 #define REFII_LIGHT_EVENT_HAS_COLOR 1u
 #define REFII_LIGHT_EVENT_HAS_RADIUS 2u
+/// No light (record_hash 0): a level went down, and what was stated before it counts no more.
+#define REFII_LIGHT_EVENT_LEVEL_DOWN 4u
 
 typedef struct RefiiSnowPushEvent {
   float clock_seconds;
