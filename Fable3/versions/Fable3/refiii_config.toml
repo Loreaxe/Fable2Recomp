@@ -695,6 +695,10 @@
 0x82C5C310 = { name = "rex_lhStreamedTexture_PollPendingCompletions", size = 0x9C }
 0x82C5C4E0 = { name = "rex_lhRenderer_ReleasePending", size = 0x120 }
 0x82C5BDB8 = { name = "rex_lhRenderer_TrimHeap", size = 0x98 }
+# The one load of "engine_data" (engine_data_load.cpp): its step, and the drop of every page it made (loader).
+0x82C5C600 = { name = "rex_lhEngineData_StepLoad", size = 0x130 }
+0x82C5C730 = { name = "rex_lhEngineData_AdvanceLoad", size = 0x64 }
+0x82CD7820 = { name = "rex_lhEngineData_DropAll", size = 0x124 }
 0x821C6800 = { name = "rex_lhClothSim_FrameDispatch", size = 0x3FC }
 0x82CE1F18 = { name = "rex_lhPostFx_LuminanceHistogram" }
 # The light map cache's upload and the game's wait for a fence

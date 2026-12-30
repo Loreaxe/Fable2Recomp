@@ -164,6 +164,14 @@ set(REFII_RUNTIME_INCLUDE_DIRS
 )
 
 if(NOT CMAKE_CROSSCOMPILING)
+    # The engine_data load's rule (core/engine_data_load.h), a plain header, run in every build.
+    add_executable(refii_engine_data_load_test ${REFII_RUNTIME_ROOT}/tests/engine_data_load_test.cpp)
+    target_include_directories(refii_engine_data_load_test PRIVATE ${REFII_RUNTIME_ROOT}/include)
+    set_target_properties(refii_engine_data_load_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(TARGET refii_engine_data_load_test POST_BUILD
+        COMMAND refii_engine_data_load_test
+        COMMENT "engine_data load: a second level load at every step")
+
     add_executable(refii_p0_runtime_test
         ${REFII_RUNTIME_ROOT}/tests/p0_runtime_test.cpp
         ${REFII_RUNTIME_ROOT}/../payload/src/core/mod_bus.cpp
