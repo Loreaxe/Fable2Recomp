@@ -73,8 +73,10 @@ public static class Engine_ClassicVista
     /// <summary>
     /// The same page on PSHADER_LANDSCAPE_BACKGROUND_LIGHTMAPPED, the bake on sampler 3 with the
     /// landscape's origin and g_LandscapeLightmapUVFactor (VS c14, `sub_82A8EA50`).
+    /// <paramref name="intensity"/>: Fable 3's second bake texture, null under Fable 2.
     /// </summary>
-    public static ShaderMaterial? Lightmapped(ShaderMaterial page, Texture2D lightmap, Vector2 origin, Vector2 factor)
+    public static ShaderMaterial? Lightmapped(
+        ShaderMaterial page, Texture2D lightmap, Vector2 origin, Vector2 factor, Texture2D? intensity = null)
     {
         Shader? shader = Engine_ClassicShaders.Compose(VertexEntry, "PSHADER_LANDSCAPE_BACKGROUND_LIGHTMAPPED_RENDER", RenderMode);
         if (shader is null)
@@ -84,6 +86,10 @@ public static class Engine_ClassicVista
         var lit = Refii.Models.Engine_MaterialCopy.Shallow(page);
         lit.Shader = shader;
         lit.SetShaderParameter("ps_g_TextureLightmapSampler", lightmap);
+        if (intensity is not null)
+        {
+            Refii.Models.Engine_ClassicMaterial.BindFable3Bake(lit, lightmap, intensity);
+        }
         lit.SetShaderParameter("xr_background_lightmap", new Vector4(origin.X, origin.Y, factor.X, factor.Y));
         lit.SetMeta(LightmappedMeta, true);
         Engine_ClassicVistaShadow.Register(lit);

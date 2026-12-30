@@ -24,6 +24,9 @@ namespace Refii.Models;
 ///   REPEATEDMATERIAL, `sub_82CE4C78`:
 ///     PS dword_83291078[36 NRM + 18 GRASS + 9 MIST + LIGHTS] -> dword_83291198[5 rec]
 ///     VS dword_83290EE0[8 WIND + 4 NRM + 2 GRASS + COLL] -> dword_83290F20[5 rec]
+///   LANDSCAPEMATERIAL, `sub_8220A3D0`, with k = 4 CLF + AMB (0x8220A678..0x8220A6F8):
+///     PS dword_83292130[18 k + 9 MIST + LIGHTS] -> unk_83292370[5 rec]
+///     VS dword_83292110[k] -> dword_83290BC4[3 rec]
 ///
 /// THE INPUTS, as the draw states them (offsets on the draw item `a1`, its owner `a1+4`, its
 /// material): LIGHTS the light group's count `*(*(a1+0x2C)+0xC)+0x10`, 0..8; AMB the item's +0x24,
@@ -49,6 +52,7 @@ public static class Engine_ClassicTokensFable3
     public const string Standard = "STANDARDMATERIAL";
     public const string Tree = "TREEMATERIAL";
     public const string Repeated = "REPEATEDMATERIAL";
+    public const string Landscape = "LANDSCAPEMATERIAL";
 
     /// <summary>The pixel booleans (bit numbers within the pixel half of the word) the draw publishes.</summary>
     public const int EnableMist = 0;
@@ -72,7 +76,7 @@ public static class Engine_ClassicTokensFable3
     public static bool Active => Refii.Core.Engine_Title.Active == Refii.Core.Engine_Title.Fable3;
 
     /// <summary>Whether this file selects the family's shaders under Fable 3.</summary>
-    public static bool Handles(string family) => family is Standard or Tree or Repeated;
+    public static bool Handles(string family) => family is Standard or Tree or Repeated or Landscape;
 
     /// <summary>The pixel half's bit for boolean <paramref name="b"/> in the composed word (xenos_common.gdshaderinc).</summary>
     public static uint PixelBoolean(int b) => 1u << (16 + b);
@@ -142,6 +146,21 @@ public static class Engine_ClassicTokensFable3
     public static List<string> RepeatedVertexTokens(bool collision, bool grass, bool normal, bool wind) => new()
     {
         Bit("COLL", collision), Bit("GRASS", grass), Bit("NRM", normal), Bit("WIND", wind),
+    };
+
+    /// <summary>
+    /// A landscape layer's (`sub_8220A3D0`): AMB is 3 when the landscape has a bake and 0 when it has
+    /// none (0x8220A43C..0x8220A450), CLF is bit 1 of any of the layer's four quadrant bytes
+    /// (+36..+39, 0x8220A640).
+    /// </summary>
+    public static List<string> LandscapePixelTokens(int ambient, int lights, bool mist, bool cliff) => new()
+    {
+        "LGHTS" + lights, Bit("MIST", mist), "AMB" + ambient, Bit("CLF", cliff),
+    };
+
+    public static List<string> LandscapeVertexTokens(int ambient, bool cliff) => new()
+    {
+        "AMB" + ambient, Bit("CLF", cliff),
     };
 
     /// <summary>The same tokens with the light count (and, for a pixel stage, the mist) of a light group.</summary>
@@ -236,6 +255,8 @@ public static class Engine_ClassicTokensFable3
             Tree => TreeVertex(V("AMB"), V("LGHTS"), V("SP") != 0, V("TRUNK") == 0),
             Repeated when pixel => RepeatedPixel(V("LGHTS"), V("MIST") != 0, V("GRASS") != 0, V("NRM") != 0),
             Repeated => RepeatedVertex(V("COLL") != 0, V("GRASS") != 0, V("NRM") != 0, V("WIND") != 0),
+            Landscape when pixel => LandscapePixel(V("AMB"), V("LGHTS"), V("MIST") != 0, V("CLF") != 0),
+            Landscape => LandscapeVertex(V("AMB"), V("CLF") != 0),
             _ => string.Empty,
         };
     }
@@ -324,6 +345,24 @@ public static class Engine_ClassicTokensFable3
 
     public static string RepeatedVertex(bool collision, bool grass, bool normal, bool wind) =>
         $"VSHADER_REPEATEDMATERIAL_COLL{B(collision)}_GRASS{B(grass)}_NRM{B(normal)}_WIND{B(wind)}";
+
+    /// <summary>
+    /// One light takes the specialised shader with a real mist axis, any other count the uber
+    /// shader. AMB1 and AMB2 have no record.
+    /// </summary>
+    public static string LandscapePixel(int ambient, int lights, bool mist, bool cliff)
+    {
+        if (ambient is not (0 or 3))
+        {
+            return string.Empty;
+        }
+        return lights == 1
+            ? $"PSHADER_LANDSCAPEMATERIAL_LGHTS1_MIST{B(mist)}_AMB{ambient}_CLF{B(cliff)}"
+            : $"PSHADER_LANDSCAPEMATERIAL_LGHTS_ANY_MIST_ANY_AMB{ambient}_CLF{B(cliff)}";
+    }
+
+    public static string LandscapeVertex(int ambient, bool cliff) =>
+        ambient is 0 or 3 ? $"VSHADER_LANDSCAPEMATERIAL_AMB{ambient}_CLF{B(cliff)}" : string.Empty;
 
     // ---- the material's own inputs ------------------------------------------------------------
 

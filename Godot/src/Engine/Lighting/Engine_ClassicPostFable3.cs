@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+
+namespace Refii.Lighting;
+
+/// <summary>
+/// What Fable 3's post chain states differently from Fable 2's, for the classic look
+/// (Engine_PostFxEffect.Classic): the composite's entry name, its displacement scale, the number
+/// format its stages read the scene in, and the depth of field's own passes.
+/// </summary>
+/// <remarks>
+/// THE COMPOSITE (`sub_82C83828`) selects by a dense table, dword_832912F0[64 TONEMAP + 32 SATURATIONMASK
+/// + 16 DUSTSTORM_MODE + 8 DUSTSTORM + 4 DISPLACEMENT + 2 DOF + ADDITIVEEFFECTS], into the
+/// records at dword_832914F0. Every entry name states all seven axes. Its constants are bound by the
+/// names Fable 2 uses and mean the same, except the displacement's (<see cref="DisplacementScale"/>).
+///
+/// THE SCENE IS READ AS A PACKED NUMBER. Fable 3's DOWNSCALE4 and composite stages take the 7e3 float's
+/// raw value (three bits of exponent, seven of mantissa, as one number: exponent + mantissa) and
+/// decode it themselves: e = floor(v), m = fract(v), e == 0 ? m / 4 : (1 + m) / 8 * 2^e. No Fable 2
+/// stage does. The host's targets hold the decoded colour, so the fetch encodes it back
+/// (<see cref="Float10Samplers"/>, <see cref="Float10Glsl"/>).
+///
+/// THE DEPTH OF FIELD (`sub_82C846B8`) blends by a blurred factor: DEPTH_OF_FIELD_FACTOR from the
+/// scene's depth into a quarter target, DOF_DILATE_FILTER over it, then the two depth-aware
+/// gaussians; the composite reads it as g_DepthOfFieldFactorSampler beside the blurred scene.
+///
+/// The dust storm axes stay 0: neither its texture nor its planes reach the host yet.
+/// </remarks>
+public static class Engine_ClassicPostFable3
+{
+    public const string Composite = "PSHADER_POSTPROCESSINGMATERIAL";
+    public const string Downscale4 = "PSHADER_POSTPROCESSING_DOWNSCALE4";
+    public const string DofFactor = "PSHADER_POSTPROCESSING_DEPTH_OF_FIELD_FACTOR";
+    public const string DofDilate = "PSHADER_POSTPROCESSING_DOF_DILATE_FILTER";
+    public const string DofGaussH = "PSHADER_POSTPROCESSING_HORIZONTAL_DOF_GAUSSBLUR";
+    public const string DofGaussV = "PSHADER_POSTPROCESSING_VERTICAL_DOF_GAUSSBLUR";
+
+    /// <summary>The largest value the 7e3 format holds: 1.1111111b x 2^4.</summary>
+    public const float Float10Max = 31.875f;
+
+    private static readonly string[] None = Array.Empty<string>();
+    private static readonly string[] DownscaleSamplers = { "ps_g_TextureSampler" };
+    private static readonly string[] CompositeSamplers = { "ps_g_HDRSampler", "ps_g_DepthOfFieldBlurSampler" };
+
+    /// <summary>Fable 3 is the running title.</summary>
+    public static bool Active => Refii.Core.Engine_Title.Active == Refii.Core.Engine_Title.Fable3;
+
+    /// <summary>
+    /// The composite's entry. Without the tone map the table's depth of field and mask records are
+    /// the plain shader's, so only the displacement is named.
+    /// </summary>
+    public static string CompositeEntry(bool tonemap, bool dof, bool displaced, bool mask) =>
+        $"{Composite}_ADDITIVEEFFECTS0_DOF{B(tonemap && dof)}_DISPLACEMENT{B(displaced)}" +
+        $"_DUSTSTORM0_DUSTSTORM_MODE0_SATURATIONMASK{B(tonemap && mask)}_TONEMAP{B(tonemap)}";
+
+    /// <summary>
+    /// g_DisplacementScale (0x82C84040..0x82C8406C): 0.3 over the camera's +0xB8 and +0xBC, which
+    /// `sub_8218B7F8` keeps as 2 tan(fov / 2) across and down. A projection's first two diagonal
+    /// terms are the reciprocals of those tangents, in either sign convention.
+    /// </summary>
+    public static (float X, float Y) DisplacementScale(float projectionXx, float projectionYy) =>
+        (0.15f * MathF.Abs(projectionXx), 0.15f * MathF.Abs(projectionYy));
+
+    /// <summary>The samplers of a Fable 3 pass whose stage decodes the 7e3 value by hand.</summary>
+    public static IReadOnlyList<string> Float10Samplers(string pixelEntry) =>
+        pixelEntry == Downscale4 ? DownscaleSamplers
+        : pixelEntry.StartsWith(Composite + "_", StringComparison.Ordinal) ? CompositeSamplers
+        : None;
+
+    /// <summary>A colour as the 7e3 value a Fable 3 stage decodes (the CPU twin of <see cref="Float10Glsl"/>).</summary>
+    public static float Encode(float colour)
+    {
+        float x = Math.Clamp(colour, 0f, Float10Max);
+        if (x < 0.25f)
+        {
+            return 4f * x;
+        }
+        float e = MathF.Floor(MathF.Log2(x)) + 3f;
+        return e + x * MathF.Pow(2f, 3f - e) - 1f;
+    }
+
+    /// <summary>The stages' own decode.</summary>
+    public static float Decode(float value)
+    {
+        float e = MathF.Floor(value), m = value - e;
+        return e == 0f ? m * 0.25f : (1f + m) * 0.125f * MathF.Pow(2f, e);
+    }
+
+    /// <summary>
+    /// The fetch a decoding stage takes: the host's colour encoded as the title's target holds it,
+    /// alpha as it is. Follows the helpers, whose fetch it wraps.
+    /// </summary>
+    public const string Float10Glsl =
+        "vec4 xr_float10_encode(vec4 c) {\n" +
+        "\tvec3 x = clamp(c.rgb, vec3(0.0), vec3(31.875));\n" +
+        "\tvec3 e = floor(log2(max(x, vec3(0.25)))) + 3.0;\n" +
+        "\treturn vec4(mix(e + x * exp2(3.0 - e) - 1.0, x * 4.0, lessThan(x, vec3(0.25))), c.a);\n" +
+        "}\n" +
+        "#define xr_tfetch2D_float10(t, uv, offset) xr_float10_encode(xr_tfetch2D(t, uv, offset))\n";
+
+    /// <summary>The pixel stage with the named samplers' fetches going through <see cref="Float10Glsl"/>.</summary>
+    public static string EncodeFetches(string pixel, IReadOnlyList<string> samplers)
+    {
+        foreach (string sampler in samplers)
+        {
+            pixel = pixel.Replace($"xr_tfetch2D({sampler},", $"xr_tfetch2D_float10({sampler},", StringComparison.Ordinal);
+        }
+        return pixel;
+    }
+
+    private static int B(bool on) => on ? 1 : 0;
+}

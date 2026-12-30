@@ -580,7 +580,7 @@ public partial class Engine_PropStreamer : Node3D
 
     private string _ambientSplit = string.Empty;
 
-    private readonly Queue<(ulong Id, int Ambient, Texture2D? Lightmap, int[]? BakeStarts)> _ambientRetries = new();
+    private readonly Queue<(ulong Id, int Ambient, Texture2D? Lightmap, Texture2D? Intensity, int[]? BakeStarts)> _ambientRetries = new();
 
     /// <summary>
     /// A frame's share for the drain. Under the load hold nothing is on screen and the release

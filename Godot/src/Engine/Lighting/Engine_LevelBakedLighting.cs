@@ -760,17 +760,21 @@ public static class Engine_LevelBakedLighting
 				container.ObjectAtlasImage?.Dispose();
 				container.ObjectAtlasImage = null;
 
-				lock (container.ObjectTextures)
+				foreach (Dictionary<ulong, ImageTexture?> textures in new[]
+					{ container.ObjectTextures, container.ObjectSecondTextures, container.ObjectIntensityTextures })
 				{
-					foreach (ImageTexture? tex in container.ObjectTextures.Values)
+					lock (textures)
 					{
-						if (tex is not null && GodotObject.IsInstanceValid(tex))
+						foreach (ImageTexture? tex in textures.Values)
 						{
-							tex.Dispose();
+							if (tex is not null && GodotObject.IsInstanceValid(tex))
+							{
+								tex.Dispose();
+							}
 						}
-					}
 
-					container.ObjectTextures.Clear();
+						textures.Clear();
+					}
 				}
 			}
 
@@ -2241,24 +2245,39 @@ public static class Engine_LevelBakedLighting
 	/// </summary>
 	public static ImageTexture? ObjectSecondLightmapTexture(LightmapContainer? container, ulong key)
 	{
-		if (container is null || !container.ObjectSecondLightmapBlobs.TryGetValue(key, out byte[]? blob))
+		return container is not null && container.ObjectSecondLightmapBlobs.TryGetValue(key, out byte[]? blob)
+			? DecodeOnce(container.ObjectSecondTextures, key, blob)
+			: null;
+	}
+
+	/// <summary>
+	/// Fable 3: the entry's slot-0 texture as the file holds it, the bake's intensity and occlusion the
+	/// title binds on sampler 3 (`g_TextureAOSampler`, sub_8221DCD0 0x8221dd08, sub_82251848
+	/// 0x82251920), or null when the entry states none.
+	/// </summary>
+	public static ImageTexture? ObjectIntensityTexture(LightmapContainer? container, ulong key)
+	{
+		return container is not null && container.ObjectLightmapBlobs.TryGetValue(key, out byte[]? blob)
+			? DecodeOnce(container.ObjectIntensityTextures, key, blob)
+			: null;
+	}
+
+	private static ImageTexture? DecodeOnce(Dictionary<ulong, ImageTexture?> textures, ulong key, byte[] blob)
+	{
+		lock (textures)
 		{
-			return null;
-		}
-		lock (container.ObjectSecondTextures)
-		{
-			if (container.ObjectSecondTextures.TryGetValue(key, out ImageTexture? cached))
+			if (textures.TryGetValue(key, out ImageTexture? cached))
 			{
 				return cached;
 			}
 		}
 		ImageTexture? created = DecodeTexture(blob);
-		lock (container.ObjectSecondTextures)
+		lock (textures)
 		{
-			if (!container.ObjectSecondTextures.TryGetValue(key, out ImageTexture? texture))
+			if (!textures.TryGetValue(key, out ImageTexture? texture))
 			{
 				texture = created;
-				container.ObjectSecondTextures[key] = texture;
+				textures[key] = texture;
 			}
 			return texture;
 		}
@@ -2352,6 +2371,18 @@ public static class Engine_LevelBakedLighting
 			Inset / ((samplesY - 1) * metresPerSample),
 			Offset,
 			Offset);
+	}
+
+	/// <summary>
+	/// <see cref="Fable3LightmapUvFactor"/> as the background pages' vertex stage takes it, an origin
+	/// and a scale (classic_background_vertex.gdshaderinc): the offset moved into the origin.
+	/// </summary>
+	public static (Vector2 Origin, Vector2 Factor) Fable3BackgroundLightmap(Vector2 origin, Vector4 uvFactor)
+	{
+		return uvFactor.X > 0f && uvFactor.Y > 0f
+			? (new Vector2(origin.X - (uvFactor.Z / uvFactor.X), origin.Y - (uvFactor.W / uvFactor.Y)),
+				new Vector2(uvFactor.X, uvFactor.Y))
+			: (origin, Vector2.Zero);
 	}
 
 	/// <summary>

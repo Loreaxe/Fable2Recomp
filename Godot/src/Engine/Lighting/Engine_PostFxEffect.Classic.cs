@@ -67,6 +67,12 @@ public partial class Engine_PostFxEffect
     private Engine_ClassicPostPass? _cBrightcut;
     private Engine_ClassicPostPass? _cGaussH;
     private Engine_ClassicPostPass? _cGaussV;
+    // Fable 3's depth of field factor passes and their two quarter targets (Engine_ClassicPostFable3).
+    private Engine_ClassicPostPass? _cDofFactor;
+    private Engine_ClassicPostPass? _cDofDilate;
+    private Engine_ClassicPostPass? _cDofGaussH;
+    private Engine_ClassicPostPass? _cDofGaussV;
+    private readonly Rid[] _cFactor = new Rid[2];
     private readonly System.Collections.Generic.Dictionary<string, Engine_ClassicPostPass?> _cComposite = new();
     private bool _classicTried;
     private bool _classicReady;
@@ -124,6 +130,15 @@ public partial class Engine_PostFxEffect
             "clamp((c), 0.0, 1.0)", out error);
         _cGaussH = _cBrightcut is null ? null : Engine_ClassicPostPass.Build(rd, "PSHADER_POSTPROCESSING_HORIZONTAL_GAUSSBLUR", NoFixups, string.Empty, out error);
         _cGaussV = _cGaussH is null ? null : Engine_ClassicPostPass.Build(rd, "PSHADER_POSTPROCESSING_VERTICAL_GAUSSBLUR", NoFixups, string.Empty, out error);
+        bool ready = _cGaussV is not null;
+        if (ready && Engine_ClassicPostFable3.Active)
+        {
+            _cDofFactor = Engine_ClassicPostPass.Build(rd, Engine_ClassicPostFable3.DofFactor, NoFixups, string.Empty, out error);
+            _cDofDilate = _cDofFactor is null ? null : Engine_ClassicPostPass.Build(rd, Engine_ClassicPostFable3.DofDilate, NoFixups, string.Empty, out error);
+            _cDofGaussH = _cDofDilate is null ? null : Engine_ClassicPostPass.Build(rd, Engine_ClassicPostFable3.DofGaussH, NoFixups, string.Empty, out error);
+            _cDofGaussV = _cDofGaussH is null ? null : Engine_ClassicPostPass.Build(rd, Engine_ClassicPostFable3.DofGaussV, NoFixups, string.Empty, out error);
+            ready = _cDofGaussV is not null;
+        }
 
         string lut = ClassicLutShader
             .Replace("{SIZE}", Engine_PostFxModel.CurveSize.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -150,7 +165,7 @@ public partial class Engine_PostFxEffect
             error = "the HDR copy failed to compile: " + spirv.CompileErrorCompute;
         }
 
-        if (_cGaussV is null || !_cLutPipeline.IsValid || !_cCopyPipeline.IsValid)
+        if (!ready || !_cLutPipeline.IsValid || !_cCopyPipeline.IsValid)
         {
             GD.Print($"[postfx] the classic look keeps the native chain: {error}");
             return false;
@@ -178,6 +193,13 @@ public partial class Engine_PostFxEffect
         _cSize = _fullSize;
         _cHdr = CreateTexture(_fullSize.X, _fullSize.Y, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
         _cLum = CreateTexture(_quarterSize.X, _quarterSize.Y, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+        if (_cDofGaussV is not null)
+        {
+            for (int i = 0; i < _cFactor.Length; i++)
+            {
+                _cFactor[i] = CreateTexture(_quarterSize.X, _quarterSize.Y, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+            }
+        }
         _cHistogramSet = rd.UniformSet(new RDUniform[] { Image(_cLum, 0), Buffer(_histogramBuffer, 1) }, _histogramShader, 0);
     }
 
@@ -198,6 +220,8 @@ public partial class Engine_PostFxEffect
         _cCopySet.Release(_rd);
         Free(ref _cHdr);
         Free(ref _cLum);
+        Free(ref _cFactor[0]);
+        Free(ref _cFactor[1]);
         _cSize = default;
     }
 
@@ -217,6 +241,7 @@ public partial class Engine_PostFxEffect
         }
         _cComposite.Clear();
         _cDownscale4 = _cLuminance = _cRadial = _cBrightcut = _cGaussH = _cGaussV = null;
+        _cDofFactor = _cDofDilate = _cDofGaussH = _cDofGaussV = null;
         FreeSet(ref _cLutSet);
         Free(ref _cLut);
         Free(ref _cLutPipeline);
@@ -235,6 +260,10 @@ public partial class Engine_PostFxEffect
         yield return _cBrightcut;
         yield return _cGaussH;
         yield return _cGaussV;
+        yield return _cDofFactor;
+        yield return _cDofDilate;
+        yield return _cDofGaussH;
+        yield return _cDofGaussV;
         foreach (Engine_ClassicPostPass? pass in _cComposite.Values)
         {
             yield return pass;
@@ -276,11 +305,66 @@ public partial class Engine_PostFxEffect
     private void ClassicGauss(Rid src, Rid dst, Vector2I direction, float[] weights)
     {
         Engine_ClassicPostPass pass = direction.X != 0 ? _cGaussH! : _cGaussV!;
+        SetGaussWeights(pass, weights);
+        _cTextures[0] = (Filter(pass, 0, _linearSampler), src);
+        pass.Run(_rd!, dst, _quarterSize, _stateBuffer, _cTextures.AsSpan(0, 1));
+    }
+
+    /// <summary>
+    /// Fable 3's blend factor for the composite (`sub_82C846B8`): how far each quarter pixel is out of
+    /// focus from the scene's depth, dilated over nearer neighbours, then blurred with the blurred
+    /// scene's own weights, each tap held back by the depth. Fable 2's composite works the
+    /// factor out itself and has none of these passes.
+    /// </summary>
+    /// <remarks>
+    /// The title then draws its DepthOfFieldMask layer over the factor with POSTPROCESSING_COPY
+    /// (`sub_82C82860`): a target cleared to black (`sub_82CA90C0`) that only the objects of its
+    /// DepthOfField pass draw into (`sub_82CA8FC0`). The host has no such objects yet, so there is
+    /// nothing to draw over it.
+    /// </remarks>
+    private void ClassicDofFactor(Rid depth)
+    {
+        if (_cDofGaussV is null || !_cFactor[1].IsValid)
+        {
+            return;
+        }
+        SetDepthOfField(_cDofFactor!);
+        FactorPass(_cDofFactor!, depth, depth, _cFactor[0]);
+        FactorPass(_cDofDilate!, _cFactor[0], depth, _cFactor[1]);
+        SetGaussWeights(_cDofGaussH!, _dofWeightsH);
+        FactorPass(_cDofGaussH!, _cFactor[1], depth, _cFactor[0]);
+        SetGaussWeights(_cDofGaussV, _dofWeightsV);
+        FactorPass(_cDofGaussV, _cFactor[0], depth, _cFactor[1]);
+    }
+
+    private void FactorPass(Engine_ClassicPostPass pass, Rid source, Rid depth, Rid target)
+    {
+        for (int i = 0; i < pass.Samplers.Count && i < _cTextures.Length; i++)
+        {
+            bool isDepth = pass.Samplers[i] == "ps_g_DepthSampler";
+            _cTextures[i] = (Filter(pass, i, _nearestSampler), isDepth ? depth : source);
+        }
+        pass.Run(_rd!, target, _quarterSize, _stateBuffer, _cTextures.AsSpan(0, pass.Samplers.Count));
+    }
+
+    /// <summary>The depth of field's planes and caps, and the depth terms its stages read them with.</summary>
+    private (float Q, float NearQ) SetDepthOfField(Engine_ClassicPostPass pass)
+    {
+        Engine_PostFxModel.Derived d = _derived;
+        pass.Set("ps_g_DepthOfFieldPlanes",
+            1f / MathF.Max(d.DofNearFocal - d.DofNearPlane, 1e-4f), d.DofNearFocal,
+            d.DofFarFocal, 1f / MathF.Max(d.DofFarPlane - d.DofFarFocal, 1e-4f));
+        pass.Set("ps_g_DepthOfFieldUnitMaxBlurNearFar", d.DofNearBlur, d.DofFarBlur);
+        (float q, float nearQ) = PerspectiveConstants(_frameProjection);
+        pass.Set("ps_g_PerspectiveConstants", q, -nearQ);
+        return (q, nearQ);
+    }
+
+    private void SetGaussWeights(Engine_ClassicPostPass pass, float[] weights)
+    {
         System.Array.Clear(_cWeights);
         System.Array.Copy(weights, _cWeights, Math.Min(weights.Length, 7));
         pass.Set("ps_g_FixedGuassBlurWeights", _cWeights);
-        _cTextures[0] = (Filter(pass, 0, _linearSampler), src);
-        pass.Run(_rd!, dst, _quarterSize, _stateBuffer, _cTextures.AsSpan(0, 1));
     }
 
     /// <summary>
@@ -327,7 +411,9 @@ public partial class Engine_PostFxEffect
         {
             CopySceneDepth(depth, size);
         }
-        string entry = !tonemap
+        string entry = Engine_ClassicPostFable3.Active
+            ? Engine_ClassicPostFable3.CompositeEntry(tonemap, _frameDof, displaced, _maskWanted)
+            : !tonemap
             ? "PSHADER_POSTPROCESSINGMATERIAL" + (displaced ? "_DISPLACEMENT1" : string.Empty)
             : "PSHADER_POSTPROCESSINGMATERIAL" + (_frameDof ? "_DOF1" : string.Empty) +
                 (displaced ? "_DISPLACEMENT1" : string.Empty) +
@@ -358,12 +444,7 @@ public partial class Engine_PostFxEffect
         pass.Set("ps_g_ColourSensitivityThreshold", cst, cst, cst, cst);
         pass.Set("ps_g_SaturationBrightnessBaseAndOffset", d.Saturation, d.Brightness + 1f, d.SaturationMasked, d.BrightnessMasked);
         pass.Set("ps_g_GlobalGammaAdjustment", gamma, gamma, gamma, gamma);
-        pass.Set("ps_g_DepthOfFieldPlanes",
-            1f / MathF.Max(d.DofNearFocal - d.DofNearPlane, 1e-4f), d.DofNearFocal,
-            d.DofFarFocal, 1f / MathF.Max(d.DofFarPlane - d.DofFarFocal, 1e-4f));
-        pass.Set("ps_g_DepthOfFieldUnitMaxBlurNearFar", d.DofNearBlur, d.DofFarBlur);
-        (float q, float nearQ) = PerspectiveConstants(_frameProjection);
-        pass.Set("ps_g_PerspectiveConstants", q, -nearQ);
+        (float q, float nearQ) = SetDepthOfField(pass);
         if (!_classicDofLogged)
         {
             // Once per run: the depth terms and the depth-of-field planes the title's shader is
@@ -381,6 +462,9 @@ public partial class Engine_PostFxEffect
         float maximum = 255f * 0.5f * (w / 1280f + h / 720f);
         pass.Set("ps_g_MaximumDisplacement", maximum, maximum, maximum, maximum);
         pass.Set("ps_g_InputResolution", 1f / w, 1f / h);
+        // Fable 3's variants declare this one constant in place of those three.
+        (float scaleX, float scaleY) = Engine_ClassicPostFable3.DisplacementScale(_frameProjection.X.X, _frameProjection.Y.Y);
+        pass.Set("ps_g_DisplacementScale", scaleX, scaleY);
         _cDisplacement = displaced ? displacement : _exposureRd;
 
         if (Refii.Core.Engine_RdHealth.IsDeviceLost || !_cLutPipeline.IsValid || !_cLutSet.IsValid)
@@ -428,6 +512,7 @@ public partial class Engine_PostFxEffect
                 "ps_g_BloomSampler" => (_linearSampler, _bloom[0]),
                 "ps_g_DepthSampler" => (_nearestSampler, depth),
                 "ps_g_DepthOfFieldBlurSampler" => (_linearSampler, _dof[1].IsValid ? _dof[1] : _exposureRd),
+                "ps_g_DepthOfFieldFactorSampler" => (_linearSampler, _cFactor[1].IsValid ? _cFactor[1] : _exposureRd),
                 "ps_g_SaturationMaskSampler" => (_nearestSampler, _satMask?.Texture ?? _exposureRd),
                 "ps_g_DisplacementSampler" => (_linearSampler, _cDisplacement.IsValid ? _cDisplacement : _exposureRd),
                 _ => (_linearSampler, _exposureRd),

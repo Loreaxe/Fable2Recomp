@@ -1,0 +1,82 @@
+namespace Refii.Tests.Lighting;
+
+using System;
+using GdUnit4;
+using Godot;
+using Refii.Lighting;
+using static GdUnit4.Assertions;
+
+/// <summary>What Fable 3's classic post chain states differently: names, number format, scales.</summary>
+[TestSuite]
+public class ClassicPostFable3Tests
+{
+    [TestCase]
+    public void TheCompositeNamesAllSevenAxes()
+    {
+        AssertThat(Engine_ClassicPostFable3.CompositeEntry(true, false, false, false)).IsEqual(
+            "PSHADER_POSTPROCESSINGMATERIAL_ADDITIVEEFFECTS0_DOF0_DISPLACEMENT0_DUSTSTORM0_DUSTSTORM_MODE0_SATURATIONMASK0_TONEMAP1");
+        AssertThat(Engine_ClassicPostFable3.CompositeEntry(true, true, true, true)).IsEqual(
+            "PSHADER_POSTPROCESSINGMATERIAL_ADDITIVEEFFECTS0_DOF1_DISPLACEMENT1_DUSTSTORM0_DUSTSTORM_MODE0_SATURATIONMASK1_TONEMAP1");
+        // Without the tone map only the displacement has a shader of its own.
+        AssertThat(Engine_ClassicPostFable3.CompositeEntry(false, true, true, true)).IsEqual(
+            "PSHADER_POSTPROCESSINGMATERIAL_ADDITIVEEFFECTS0_DOF0_DISPLACEMENT1_DUSTSTORM0_DUSTSTORM_MODE0_SATURATIONMASK0_TONEMAP0");
+    }
+
+    [TestCase]
+    public void TheStagesDecodeGivesTheEncodedColourBack()
+    {
+        foreach (float x in new[] { 0f, 0.001f, 0.1f, 0.2499f, 0.25f, 0.3f, 0.5f, 0.99f, 1f, 1.5f, 2f, 7.9f, 8f, 20f, 31.875f })
+        {
+            float back = Engine_ClassicPostFable3.Decode(Engine_ClassicPostFable3.Encode(x));
+            AssertThat(MathF.Abs(back - x) <= 1e-5f * MathF.Max(1f, x)).IsTrue();
+        }
+        // The format's ends: nothing negative, nothing past its largest value.
+        AssertThat(Engine_ClassicPostFable3.Encode(-1f)).IsEqual(0f);
+        AssertThat(Engine_ClassicPostFable3.Decode(Engine_ClassicPostFable3.Encode(1000f)))
+            .IsEqual(Engine_ClassicPostFable3.Float10Max);
+        // Whole exponents: 0.25 is the first of exponent 1, 1.0 of exponent 3.
+        AssertThat(Engine_ClassicPostFable3.Encode(0.25f)).IsEqual(1f);
+        AssertThat(Engine_ClassicPostFable3.Encode(1f)).IsEqual(3f);
+    }
+
+    [TestCase]
+    public void OnlyTheDecodingSamplersAreEncoded()
+    {
+        string composite = Engine_ClassicPostFable3.CompositeEntry(true, true, false, false);
+        const string stage =
+            "a = xr_tfetch2D(ps_g_HDRSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "b = xr_tfetch2D(ps_g_DepthOfFieldBlurSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "c = xr_tfetch2D(ps_g_BloomSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "d = xr_tfetch2D_depth(ps_g_DepthSampler, r0.xy, vec2(0.0)).x;\n";
+        AssertThat(Engine_ClassicPostFable3.EncodeFetches(stage, Engine_ClassicPostFable3.Float10Samplers(composite))).IsEqual(
+            "a = xr_tfetch2D_float10(ps_g_HDRSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "b = xr_tfetch2D_float10(ps_g_DepthOfFieldBlurSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "c = xr_tfetch2D(ps_g_BloomSampler, r0.xy, vec2(0.0)).xyz;\n" +
+            "d = xr_tfetch2D_depth(ps_g_DepthSampler, r0.xy, vec2(0.0)).x;\n");
+        AssertThat(Engine_ClassicPostFable3.Float10Samplers("PSHADER_POSTPROCESSING_DOWNSCALE4").Count).IsEqual(1);
+        AssertThat(Engine_ClassicPostFable3.Float10Samplers("PSHADER_POSTPROCESSING_BRIGHTNESSCUTOFF").Count).IsEqual(0);
+        AssertThat(Engine_ClassicPostFable3.Float10Samplers("PSHADER_POSTPROCESSING_HORIZONTAL_DOF_GAUSSBLUR").Count).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TheDisplacementScaleFollowsTheFieldOfView()
+    {
+        // 90 degrees down at 16:9: 2 tan = 2 down, 2 x 16/9 across.
+        (float x, float y) = Engine_ClassicPostFable3.DisplacementScale(9f / 16f, -1f);
+        AssertThat(MathF.Abs(x - 0.3f / (2f * 16f / 9f)) < 1e-6f).IsTrue();
+        AssertThat(MathF.Abs(y - 0.15f) < 1e-6f).IsTrue();
+    }
+
+    [TestCase]
+    public void TheBackgroundTakesTheSameBakeCoordinateAsThePatches()
+    {
+        Vector4 uv = Engine_LevelBakedLighting.Fable3LightmapUvFactor(513, 257, 0.5f);
+        var origin = new Vector2(-32f, 64f);
+        (Vector2 from, Vector2 factor) = Engine_LevelBakedLighting.Fable3BackgroundLightmap(origin, uv);
+        var at = new Vector2(100f, 90f);
+        Vector2 patch = ((at - origin) * new Vector2(uv.X, uv.Y)) + new Vector2(uv.Z, uv.W);
+        AssertThat(((at - from) * factor - patch).Length() < 1e-5f).IsTrue();
+        (_, Vector2 none) = Engine_LevelBakedLighting.Fable3BackgroundLightmap(origin, Vector4.Zero);
+        AssertThat(none).IsEqual(Vector2.Zero);
+    }
+}

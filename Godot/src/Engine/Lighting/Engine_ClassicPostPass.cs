@@ -135,6 +135,13 @@ public sealed class Engine_ClassicPostPass
             return null;
         }
 
+        // Fable 3's stages decode the scene's packed format themselves (Engine_ClassicPostFable3).
+        if (Engine_ClassicPostFable3.Active && Engine_ClassicPostFable3.Float10Samplers(pixelEntry) is { Count: > 0 } packed)
+        {
+            pixel = Engine_ClassicPostFable3.EncodeFetches(pixel, packed);
+            helpers += "\n" + Engine_ClassicPostFable3.Float10Glsl;
+        }
+
         if (!Generate(vertex, pixel, helpers, fixups, store, out List<string> samplers,
                 out List<(string Name, int Count)> constants, out string code, out error, kind))
         {

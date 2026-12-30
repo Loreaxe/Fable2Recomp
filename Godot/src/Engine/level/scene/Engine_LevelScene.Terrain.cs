@@ -241,6 +241,16 @@ public static partial class Engine_LevelScene
                     target.SetShaderParameter("lightmap", texture);
                     target.SetShaderParameter("has_lightmap", true);
                 }
+                // Fable 3's classic stages combine the entry's two textures themselves, each as the
+                // file holds it (Engine_ClassicMaterial.BindFable3Bake); the page above is their composition.
+                bool pair = lightmaps.SharedKeyTable && Refii.Models.Engine_ClassicMaterial.Active;
+                Texture2D classicBake = pair
+                    ? Engine_LevelBakedLighting.ObjectSecondLightmapTexture(lightmaps, heightfield.LightmapKey) ?? texture
+                    : texture;
+                Texture2D? classicIntensity = pair
+                    ? Engine_LevelBakedLighting.ObjectIntensityTexture(lightmaps, heightfield.LightmapKey) ??
+                        Refii.Models.Engine_ClassicMaterial.White()
+                    : null;
                 // A classic vista page takes the background's lightmapped variant, the bake on
                 // sampler 3 (`sub_822AA878`) at (position - origin) * (1 / (W s), 1 / (H s)).
                 if (node.MaterialOverride is null && node.Mesh is { } vistaMesh)
@@ -251,8 +261,15 @@ public static partial class Engine_LevelScene
                             page.HasMeta(Engine_ClassicVista.VistaMeta) && page.HasMeta(Engine_ClassicVista.GridMeta))
                         {
                             Vector3 grid = page.GetMeta(Engine_ClassicVista.GridMeta).AsVector3();
-                            if (Engine_ClassicVista.Lightmapped(page, texture, new Vector2(grid.X, grid.Y),
-                                    new Vector2(1f / (texture.GetWidth() * grid.Z), 1f / (texture.GetHeight() * grid.Z))) is { } litPage)
+                            var origin = new Vector2(grid.X, grid.Y);
+                            var factor = new Vector2(1f / (texture.GetWidth() * grid.Z), 1f / (texture.GetHeight() * grid.Z));
+                            if (pair)
+                            {
+                                (origin, factor) = Engine_LevelBakedLighting.Fable3BackgroundLightmap(
+                                    origin, Engine_LevelBakedLighting.Fable3LightmapUvFactor(
+                                        texture.GetWidth() + 1, texture.GetHeight() + 1, grid.Z));
+                            }
+                            if (Engine_ClassicVista.Lightmapped(page, classicBake, origin, factor, classicIntensity) is { } litPage)
                             {
                                 vistaMesh.SurfaceSetMaterial(i, litPage);
                             }
@@ -261,7 +278,8 @@ public static partial class Engine_LevelScene
                 }
                 // The title's patches take the lightmapped (AMB1) pair with the map on sampler 3,
                 // for EVERY layer: each layer pass carries its weighted share of the ambient,
-                // which on the title's terrain is the bake.
+                // which on the title's terrain is the bake. Fable 3's lightmapped pair is AMB3
+                // (`sub_8220A3D0` 0x8220A43C..0x8220A450).
                 if (node.MaterialOverride is null && node.Mesh is { } patchMesh)
                 {
                     for (int i = 0; i < patchMesh.GetSurfaceCount(); i++)
@@ -274,7 +292,8 @@ public static partial class Engine_LevelScene
                         ShaderMaterial? head = null, tail = null;
                         for (Material? pass = own; pass is ShaderMaterial layer; pass = layer.NextPass)
                         {
-                            ShaderMaterial lit = Refii.Models.Engine_ClassicMaterial.WithAmbient(layer, 1, texture, wait: true) ?? layer;
+                            ShaderMaterial lit = Refii.Models.Engine_ClassicMaterial.WithAmbient(
+                                layer, pair ? 3 : 1, classicBake, wait: true, classicIntensity) ?? layer;
                             if (ReferenceEquals(lit, layer))
                             {
                                 lit = Refii.Models.Engine_MaterialCopy.Shallow(layer);
@@ -285,8 +304,11 @@ public static partial class Engine_LevelScene
                             float cell = layer.HasMeta(Engine_ClassicTerrain.CellSizeMeta)
                                 ? layer.GetMeta(Engine_ClassicTerrain.CellSizeMeta).AsSingle()
                                 : Engine_GhfTerrain.CellSize;
-                            lit.SetShaderParameter("vs_g_LandscapeLightmapUVFactor", new Vector4(
-                                1f / (texture.GetWidth() * cell), 1f / (texture.GetHeight() * cell), 1f, 1f));
+                            // Fable 3 spans the heightfield whatever the bake's size; the composed
+                            // page is one texel a cell, which gives the sample counts back.
+                            lit.SetShaderParameter("vs_g_LandscapeLightmapUVFactor", pair
+                                ? Engine_LevelBakedLighting.Fable3LightmapUvFactor(texture.GetWidth() + 1, texture.GetHeight() + 1, cell)
+                                : new Vector4(1f / (texture.GetWidth() * cell), 1f / (texture.GetHeight() * cell), 1f, 1f));
                             lit.NextPass = null;
                             if (head is null)
                             {

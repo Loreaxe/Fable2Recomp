@@ -716,6 +716,10 @@ public partial class Engine_PostFxEffect
                 {
                     DofDownscale(colour, depth, size, invProjection);
                 }
+                else
+                {
+                    ClassicDofFactor(depth);
+                }
                 Gauss(_gaussDofHSet, _quarter, _dof[0], new Vector2I(1, 0), _dofWeightsH);
                 Gauss(_gaussDofVSet, _dof[0], _dof[1], new Vector2I(0, 1), _dofWeightsV);
             }

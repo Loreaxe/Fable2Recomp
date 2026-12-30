@@ -294,11 +294,11 @@ public partial class Engine_PropStreamer
         // Ambient variants that waited for their shader's compile: asked again, each once a frame.
         for (int pending = _ambientRetries.Count; pending > 0; pending--)
         {
-            (ulong id, int ambient, Texture2D? lightmap, int[]? bakeStarts) = _ambientRetries.Dequeue();
+            (ulong id, int ambient, Texture2D? lightmap, Texture2D? intensity, int[]? bakeStarts) = _ambientRetries.Dequeue();
             if (GodotObject.InstanceFromId(id) is MeshInstance3D retry && GodotObject.IsInstanceValid(retry) &&
-                !ApplyClassicAmbient(retry, ambient, lightmap, bakeStarts))
+                !ApplyClassicAmbient(retry, ambient, lightmap, intensity, bakeStarts))
             {
-                _ambientRetries.Enqueue((id, ambient, lightmap, bakeStarts));
+                _ambientRetries.Enqueue((id, ambient, lightmap, intensity, bakeStarts));
             }
         }
 
@@ -380,9 +380,9 @@ public partial class Engine_PropStreamer
                 long ambientFrom = System.Diagnostics.Stopwatch.GetTimestamp();
                 long f0 = Refii.Models.Engine_ClassicMaterial.AmbientFindTicks, c0 = Refii.Models.Engine_ClassicMaterial.AmbientComposeTicks,
                     d0 = Refii.Models.Engine_ClassicMaterial.AmbientDuplicateTicks, b0 = Refii.Models.Engine_ClassicMaterial.AmbientBindTicks;
-                if (!ApplyClassicAmbient(node, 1, null, bakeStarts))
+                if (!ApplyClassicAmbient(node, 1, null, null, bakeStarts))
                 {
-                    _ambientRetries.Enqueue((node.GetInstanceId(), 1, null, bakeStarts));
+                    _ambientRetries.Enqueue((node.GetInstanceId(), 1, null, null, bakeStarts));
                 }
                 _finishAmbientMs = Ms(ambientFrom);
                 double k = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -406,10 +406,17 @@ public partial class Engine_PropStreamer
             ++_bakeTextured;
             // The AMB3 pair with this object's own lightmap bound, as the title binds it
             // (`sub_82225100`, sampler 3) — one texture per drawable, no atlas.
-            Texture2D? objectLightmap = Refii.Lighting.Engine_LevelBakedLighting.ObjectLightmapTexture(container, key);
-            if (!ApplyClassicAmbient(node, 3, objectLightmap, null))
+            // Fable 3 binds the entry's two textures as they are (Engine_ClassicMaterial.BindFable3Bake).
+            bool pair = container is { SharedKeyTable: true } && Refii.Models.Engine_ClassicMaterial.Active;
+            Texture2D? objectLightmap = pair
+                ? Refii.Lighting.Engine_LevelBakedLighting.ObjectSecondLightmapTexture(container, key)
+                : Refii.Lighting.Engine_LevelBakedLighting.ObjectLightmapTexture(container, key);
+            Texture2D? objectIntensity = pair
+                ? Refii.Lighting.Engine_LevelBakedLighting.ObjectIntensityTexture(container, key) ?? Refii.Models.Engine_ClassicMaterial.White()
+                : null;
+            if (!ApplyClassicAmbient(node, 3, objectLightmap, objectIntensity, null))
             {
-                _ambientRetries.Enqueue((node.GetInstanceId(), 3, objectLightmap, null));
+                _ambientRetries.Enqueue((node.GetInstanceId(), 3, objectLightmap, objectIntensity, null));
             }
             return;
         }
@@ -446,7 +453,8 @@ public partial class Engine_PropStreamer
     /// and the placement's block named on the node. False when a pair's shader is still
     /// compiling: nothing is applied, the caller asks again.
     /// </summary>
-    private static bool ApplyClassicAmbient(MeshInstance3D node, int ambient, Texture2D? lightmap, int[]? bakeStarts)
+    private static bool ApplyClassicAmbient(
+        MeshInstance3D node, int ambient, Texture2D? lightmap, Texture2D? intensity, int[]? bakeStarts)
     {
         if (!Refii.Models.Engine_ClassicMaterial.Active || node.Mesh is null)
         {
@@ -466,7 +474,7 @@ public partial class Engine_PropStreamer
             }
             variants[i] = bakeStarts is not null && i < bakeStarts.Length
                 ? Refii.Models.Engine_ClassicMaterial.WithVertexBake(shared, bakeStarts[i])
-                : Refii.Models.Engine_ClassicMaterial.WithAmbient(shared, ambient, lightmap);
+                : Refii.Models.Engine_ClassicMaterial.WithAmbient(shared, ambient, lightmap, intensity: intensity);
         }
         // A variant whose shader is still compiling: nothing is applied, the caller asks again.
         if (Refii.Models.Engine_ClassicMaterial.AmbientPending)

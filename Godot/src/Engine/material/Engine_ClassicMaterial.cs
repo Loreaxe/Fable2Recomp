@@ -291,7 +291,7 @@ public static class Engine_ClassicMaterial
     /// The entry a family's tokens draw with. Under Fable 3 the guest's own table decides
     /// (Engine_ClassicTokensFable3: an exact entry, or none); otherwise the nearest superset.
     /// </summary>
-    private static string Find(string stage, string family, IReadOnlyCollection<string> tokens)
+    internal static string Find(string stage, string family, IReadOnlyCollection<string> tokens)
     {
         if (Engine_ClassicTokensFable3.Active && Engine_ClassicTokensFable3.Handles(family))
         {
@@ -700,8 +700,12 @@ public static class Engine_ClassicMaterial
     /// 2 radiance transfer) — with the instance's lightmap bound. The caller sets it as the
     /// instance's surface override; the shared material keeps the mesh's own choice.
     /// </summary>
-    /// <remarks><paramref name="wait"/>: finish a stage still compiling here rather than answer null (load-time callers with no retry).</remarks>
-    public static ShaderMaterial? WithAmbient(ShaderMaterial classic, int ambient, Texture2D? lightmap, bool wait = false)
+    /// <remarks>
+    /// <paramref name="wait"/>: finish a stage still compiling here rather than answer null (load-time callers with no retry).
+    /// <paramref name="intensity"/>: Fable 3's second bake texture (<see cref="BindFable3Bake"/>), null under Fable 2.
+    /// </remarks>
+    public static ShaderMaterial? WithAmbient(
+        ShaderMaterial classic, int ambient, Texture2D? lightmap, bool wait = false, Texture2D? intensity = null)
     {
         if (!classic.HasMeta(PixelTokensMeta))
         {
@@ -710,7 +714,7 @@ public static class Engine_ClassicMaterial
         // One variant per (material, ambient, lightmap): every placement of a model with the
         // same bake shape shares it, as the title shares the shader set; a new duplicate per
         // placement was a material and a FindEntry walk per surface of every prop streamed.
-        var key = (classic.GetInstanceId(), ambient, lightmap?.GetInstanceId() ?? 0UL);
+        var key = (classic.GetInstanceId(), ambient, lightmap?.GetInstanceId() ?? 0UL, intensity?.GetInstanceId() ?? 0UL);
         lock (AmbientVariants)
         {
             if (AmbientVariants.TryGetValue(key, out ShaderMaterial? cached) && GodotObject.IsInstanceValid(cached))
@@ -720,7 +724,7 @@ public static class Engine_ClassicMaterial
         }
         bool earlier = AmbientPending;
         AmbientPending = false;
-        ShaderMaterial? built = BuildWithAmbient(classic, ambient, lightmap, wait);
+        ShaderMaterial? built = BuildWithAmbient(classic, ambient, lightmap, wait, intensity: intensity);
         if (AmbientPending)
         {
             // Some stage waits for its compile (the glass pass too): nothing is kept half built.
@@ -743,7 +747,7 @@ public static class Engine_ClassicMaterial
         return built;
     }
 
-    private static readonly Dictionary<(ulong, int, ulong), ShaderMaterial> AmbientVariants = new();
+    private static readonly Dictionary<(ulong, int, ulong, ulong), ShaderMaterial> AmbientVariants = new();
     private static int _lateAmbientsLogged;
 
     /// <summary>
@@ -839,7 +843,7 @@ public static class Engine_ClassicMaterial
     public static bool AmbientPending;
 
     private static ShaderMaterial? BuildWithAmbient(ShaderMaterial classic, int ambient, Texture2D? lightmap, bool wait = false,
-        int bakeSurface = -1, string extraDefine = "")
+        int bakeSurface = -1, string extraDefine = "", Texture2D? intensity = null)
     {
         string family = classic.GetMeta(FamilyMeta, "STANDARDMATERIAL").AsString();
         if (family == "REPEATEDMATERIAL")
@@ -911,16 +915,40 @@ public static class Engine_ClassicMaterial
         {
             result.SetShaderParameter("ps_g_TextureLightmapSampler", lightmap);
         }
+        if (intensity is not null)
+        {
+            BindFable3Bake(result, lightmap, intensity);
+        }
         // A glass surface's blended draw takes the same ambient source.
         result.NextPass = null;
         result.RemoveMeta(TranslucentPassMeta);
         if (classic.HasMeta(TranslucentPassMeta) && classic.GetMeta(TranslucentPassMeta).Obj is ShaderMaterial glass &&
-            BuildWithAmbient(glass, ambient, lightmap, wait, bakeSurface, bakeSurface >= 0 ? "" : extraDefine) is { } litGlass)
+            BuildWithAmbient(glass, ambient, lightmap, wait, bakeSurface, bakeSurface >= 0 ? "" : extraDefine, intensity) is { } litGlass)
         {
             result.NextPass = litGlass;
             result.SetMeta(TranslucentPassMeta, litGlass);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Fable 3's baked light is two textures its AMB3 stages combine themselves: the intensity and
+    /// occlusion on sampler 3 (g_TextureAOSampler), the colour on sampler 7
+    /// (g_TextureLightmapSampler), each through its own rect in c53 and c54 (`sub_8221DCD0`
+    /// 0x8221DD08/0x8221DD20 for placements, `sub_82251848` 0x82251920/0x82251938 for the
+    /// landscape). The rect is the identity for a whole texture, which is what the host binds.
+    /// No colour is the title's black default, the stage's own hint.
+    /// </summary>
+    public static void BindFable3Bake(ShaderMaterial material, Texture2D? colour, Texture2D intensity)
+    {
+        var whole = new Vector4(1f, 1f, 0f, 0f);
+        if (colour is not null)
+        {
+            material.SetShaderParameter("ps_g_TextureLightmapSampler", colour);
+        }
+        material.SetShaderParameter("ps_g_TextureAOSampler", intensity);
+        material.SetShaderParameter("ps_g_AOUVMatrix", whole);
+        material.SetShaderParameter("ps_g_LightUVMatrix", whole);
     }
 
     /// <summary>

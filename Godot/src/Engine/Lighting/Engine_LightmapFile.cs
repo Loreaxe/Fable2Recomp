@@ -88,6 +88,13 @@ public sealed class LightmapContainer
     /// <summary>Each <see cref="ObjectSecondLightmapBlobs"/> entry as its own texture, decoded on first use.</summary>
     public Dictionary<ulong, Godot.ImageTexture?> ObjectSecondTextures { get; } = new();
 
+    /// <summary>
+    /// Fable 3: each <see cref="ObjectLightmapBlobs"/> entry decoded as it is, the intensity and
+    /// occlusion the classic shaders decode themselves. <see cref="ObjectTextures"/> holds the
+    /// same entry composed with its colour, for the modern path.
+    /// </summary>
+    public Dictionary<ulong, Godot.ImageTexture?> ObjectIntensityTextures { get; } = new();
+
     public Dictionary<ulong, Godot.Rect2> ObjectAtlasRects { get; } = new();
 
     public bool ObjectAtlasBuilt { get; set; }

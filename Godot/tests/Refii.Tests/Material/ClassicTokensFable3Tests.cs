@@ -97,6 +97,28 @@ public class ClassicTokensFable3Tests
             .IsEqual("VSHADER_REPEATEDMATERIAL_COLL1_GRASS0_NRM1_WIND1");
     }
 
+    /// <summary>Landscape: dword_83292130 / unk_83292370 and dword_83292110 / dword_83290BC4.</summary>
+    [TestCase]
+    public void LandscapeSelection()
+    {
+        string Ps(int ambient, int lights, bool mist, bool cliff) => Engine_ClassicTokensFable3.Entry(PS,
+            Engine_ClassicTokensFable3.Landscape, Engine_ClassicTokensFable3.LandscapePixelTokens(ambient, lights, mist, cliff));
+        string Vs(int ambient, bool cliff) => Engine_ClassicTokensFable3.Entry(VS,
+            Engine_ClassicTokensFable3.Landscape, Engine_ClassicTokensFable3.LandscapeVertexTokens(ambient, cliff));
+
+        AssertThat(Ps(0, 1, false, false)).IsEqual("PSHADER_LANDSCAPEMATERIAL_LGHTS1_MIST0_AMB0_CLF0");
+        AssertThat(Ps(3, 1, true, true)).IsEqual("PSHADER_LANDSCAPEMATERIAL_LGHTS1_MIST1_AMB3_CLF1");
+        // No light at all takes the uber shader as two or more do.
+        AssertThat(Ps(3, 0, false, false)).IsEqual("PSHADER_LANDSCAPEMATERIAL_LGHTS_ANY_MIST_ANY_AMB3_CLF0");
+        AssertThat(Ps(0, 4, true, true)).IsEqual("PSHADER_LANDSCAPEMATERIAL_LGHTS_ANY_MIST_ANY_AMB0_CLF1");
+        // Fable 2's lightmapped axis has no record here.
+        AssertThat(Ps(1, 1, false, false)).IsEqual(string.Empty);
+        AssertThat(Vs(3, true)).IsEqual("VSHADER_LANDSCAPEMATERIAL_AMB3_CLF1");
+        AssertThat(Vs(0, false)).IsEqual("VSHADER_LANDSCAPEMATERIAL_AMB0_CLF0");
+        AssertThat(Vs(1, false)).IsEqual(string.Empty);
+        AssertThat(Engine_ClassicTokensFable3.Handles("LANDSCAPEMATERIAL")).IsTrue();
+    }
+
     [TestCase]
     public void LightGroupsAndAmbientRekeyTheTokens()
     {

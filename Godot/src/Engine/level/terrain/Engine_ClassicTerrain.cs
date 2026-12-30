@@ -89,6 +89,26 @@ public static class Engine_ClassicTerrain
     public const int TerrainRenderPriority = -120;
 
     /// <summary>
+    /// A layer's first draw in the running title's own axes: one directional light, no mist, no
+    /// bake yet (Engine_LevelScene re-keys the layer when the heightfield has one). The draw
+    /// itself is the same in both: Fable 3's `sub_8220A3D0` walks the quadrants by the same two
+    /// bytes, with the same thresholds and blends (0x8220ACE4..0x8220AE30), and `sub_82267A88` uploads
+    /// the same two header floats as g_CliffBlendOffsetAndScale. Its quadrants from 48 m on also go
+    /// additive over the background landscape (`sub_821FCC40`); the host has no background under them.
+    /// </summary>
+    private static List<string> PixelTokens(bool cliff) => Engine_ClassicTokensFable3.Active
+        ? Engine_ClassicTokensFable3.LandscapePixelTokens(0, 1, false, cliff)
+        : Fable2Tokens(cliff);
+
+    private static List<string> VertexTokens(bool cliff) => Engine_ClassicTokensFable3.Active
+        ? Engine_ClassicTokensFable3.LandscapeVertexTokens(0, cliff)
+        : Fable2Tokens(cliff);
+
+    private static List<string> Fable2Tokens(bool cliff) => cliff
+        ? new List<string> { "BLT1", "GLT1", "MIST0", "CLF1" }
+        : new List<string> { "BLT1", "GLT1", "MIST0" };
+
+    /// <summary>
     /// Builds one mesh per patch with its layer materials set, from the .ehf and its decoded
     /// heights. False with the reason when the shaders or the data are not there.
     /// </summary>
@@ -110,8 +130,8 @@ public static class Engine_ClassicTerrain
             error = "no chunks or no layer palette";
             return false;
         }
-        string pixelEntry = Engine_ClassicShaders.FindEntry("PSHADER", Family, new[] { "BLT1", "GLT1", "MIST0" });
-        string vertexEntry = Engine_ClassicShaders.FindEntry("VSHADER", Family, new[] { "BLT1", "GLT1", "MIST0" });
+        string pixelEntry = Engine_ClassicMaterial.Find("PSHADER", Family, PixelTokens(false));
+        string vertexEntry = Engine_ClassicMaterial.Find("VSHADER", Family, VertexTokens(false));
         if (pixelEntry.Length == 0 || vertexEntry.Length == 0)
         {
             error = "no landscape pair in the bank";
@@ -182,15 +202,10 @@ public static class Engine_ClassicTerrain
                     continue;
                 }
                 bool cliff = ((layer.Blend[0] | layer.Blend[1] | layer.Blend[2] | layer.Blend[3]) & 2) != 0;
-                var pixelTokens = new List<string> { "BLT1", "GLT1", "MIST0" };
-                var vertexTokens = new List<string> { "BLT1", "GLT1", "MIST0" };
-                if (cliff)
-                {
-                    pixelTokens.Add("CLF1");
-                    vertexTokens.Add("CLF1");
-                }
-                string ps = Engine_ClassicShaders.FindEntry("PSHADER", Family, pixelTokens);
-                string vs = Engine_ClassicShaders.FindEntry("VSHADER", Family, vertexTokens);
+                List<string> pixelTokens = PixelTokens(cliff);
+                List<string> vertexTokens = VertexTokens(cliff);
+                string ps = Engine_ClassicMaterial.Find("PSHADER", Family, pixelTokens);
+                string vs = Engine_ClassicMaterial.Find("VSHADER", Family, vertexTokens);
                 // PER QUADRANT, NOT PER LAYER (`sub_8221FC40` 0x8222031C..0x822203A8): a layer draws a
                 // quadrant when its gate byte (+36 + q) is set, and it is that quadrant's BASE (dest
                 // ZERO, threshold -1) unless its first byte (+32 + q) is set, which makes it additive
@@ -300,7 +315,9 @@ public static class Engine_ClassicTerrain
                         material.SetShaderParameter("ps_g_DirectionalLightShadowMapSampler1", shadows.CascadeTexture(1));
                     }
                     material.SetShaderParameter(Refii.Models.Engine_ClassicSpotShadows.SamplerName, Refii.Models.Engine_ClassicSpotShadows.Maps);
-                    material.SetShaderParameter("xr_booleans", (1u << (16 + 4)) | (1u << (16 + 1)) | Refii.Models.Engine_ClassicSpotShadows.DoSpotShadows);
+                    material.SetShaderParameter("xr_booleans", Engine_ClassicTokensFable3.Active
+                        ? Engine_ClassicTokensFable3.Booleans(pixelTokens)
+                        : (1u << (16 + 4)) | (1u << (16 + 1)) | Refii.Models.Engine_ClassicSpotShadows.DoSpotShadows);
 
                     if (first is null)
                     {
