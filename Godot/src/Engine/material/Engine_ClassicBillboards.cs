@@ -709,8 +709,10 @@ public partial class Engine_ClassicBillboards : Node
         Engine_ClassicConstants.CopyFrame(true, FramePs);
         Engine_ClassicConstants.CopyFrame(false, FrameVs);
         // PS c20.w and VS c54.w = 1 / (0.25 B) (`sub_82A85AE0`): the impostor holds the unexposed colour.
-        FramePs[Engine_ClassicRegisters.Ps.GlobalAmbientAndBrightness * 4 + 3] = 1f / (0.25f * Brightness);
-        FrameVs[Engine_ClassicRegisters.Vs.GlobalAmbientAndBrightness * 4 + 3] = 1f / (0.25f * Brightness);
+        // Fable 3's card has no 0.25 B to undo it with: its picture holds the colour as it is.
+        float exposure = Engine_ClassicCardRegisters.Active.Brightness < 0 ? 1f : 1f / (0.25f * Brightness);
+        FramePs[Engine_ClassicRegisters.Ps.GlobalAmbientAndBrightness * 4 + 3] = exposure;
+        FrameVs[Engine_ClassicRegisters.Vs.GlobalAmbientAndBrightness * 4 + 3] = exposure;
         Vector3 eye = ToGuest(atlas.Camera.GlobalPosition);
         SetVec(FramePs, Engine_ClassicRegisters.Ps.EyePosition, eye, 1f);
         SetVec(FrameVs, Engine_ClassicRegisters.Vs.EyePosition, eye, 1f);
@@ -953,11 +955,18 @@ public partial class Engine_ClassicBillboards : Node
     {
         Engine_ClassicConstants.CopyFrameView(view, true, ps);
         Engine_ClassicConstants.CopyFrameView(view, false, vs);
-        // VS c114 g_ControlPointWeightingData: (1.5, 2), `sub_82204500(0x131, ...)`.
-        Set(vs, 114, 1.5f, 2f, 0f, 0f);
-        ViewRows(camera, vs);
-        // PS c31.x: 0.25 B.
-        Set(ps, 31, 0.25f * Brightness, 0f, 0f, 0f);
+        Engine_ClassicCardRegisters at = Engine_ClassicCardRegisters.Active;
+        if (at.Weighting >= 0)
+        {
+            // VS c114 g_ControlPointWeightingData: (1.5, 2), `sub_82204500(0x131, ...)`.
+            Set(vs, at.Weighting, 1.5f, 2f, 0f, 0f);
+        }
+        ViewRows(camera, vs, at);
+        if (at.Brightness >= 0)
+        {
+            // PS c31.x: 0.25 B.
+            Set(ps, at.Brightness, 0.25f * Brightness, 0f, 0f, 0f);
+        }
     }
 
     /// <summary>The kind's own card constants onto each view's frame (see VS 0092 / PS 0093), into its row.</summary>
@@ -985,9 +994,10 @@ public partial class Engine_ClassicBillboards : Node
         // top left. The title's is the impostor's projected extent within its own 256^2 texture, the
         // whole of it give or take half a texel; here the kind's cell of the atlas.
         float u0 = (kind.CellIndex % Columns) / (float)Columns, v0 = (kind.CellIndex / Columns) / (float)rows;
-        Set(vs, 113, 1f / Columns, u0, v0, 1f / rows);
+        Engine_ClassicCardRegisters at = Engine_ClassicCardRegisters.Active;
+        Set(vs, at.Uv, 1f / Columns, u0, v0, 1f / rows);
         // PS c29: the fade in over [0.75, 0.875] F.
-        Set(ps, 29, 0.75f * kind.F, 1f / MathF.Max(0.125f * kind.F, 1e-3f), 0f, 0f);
+        Set(ps, at.Fade, 0.75f * kind.F, 1f / MathF.Max(0.125f * kind.F, 1e-3f), 0f, 0f);
         Engine_ClassicConstants.SetRowBlockView(view, true, kind.Row, 0, ps);
         Engine_ClassicConstants.SetRowBlockView(view, false, kind.Row, 0, vs);
     }
@@ -1000,17 +1010,17 @@ public partial class Engine_ClassicBillboards : Node
     /// the title's and its output is what Godot rasterises (a CPU run of 0092 with these rows
     /// places a card on its sphere, top-left uv (0, 0)).
     /// </summary>
-    private static void ViewRows(Camera3D camera, float[] vs)
+    private static void ViewRows(Camera3D camera, float[] vs, Engine_ClassicCardRegisters at)
     {
         Projection view = ViewConvention * new Projection(camera.GlobalTransform.AffineInverse()) * Engine_ClassicShaders.GuestToGodot;
         Projection clip = Engine_ClassicShaders.GuestToClip(camera) * view.Inverse();
         for (int i = 0; i < 3; i++)
         {
-            Set(vs, 115 + i, view.X[i], view.Y[i], view.Z[i], view.W[i]);
+            Set(vs, at.View + i, view.X[i], view.Y[i], view.Z[i], view.W[i]);
         }
         for (int i = 0; i < 4; i++)
         {
-            Set(vs, 72 + i, clip.X[i], clip.Y[i], clip.Z[i], clip.W[i]);
+            Set(vs, at.Clip + i, clip.X[i], clip.Y[i], clip.Z[i], clip.W[i]);
         }
     }
 
