@@ -38,9 +38,12 @@ public sealed class Engine_ClassicWindow
 
 	/// <summary>
 	/// The longest the last picture stays while the driver still ends frames but holds them all back, because a
-	/// pipeline of theirs is being compiled. After it Godot draws: such a pipeline will not come any more.
+	/// pipeline of theirs is being compiled. Meanwhile Godot's own scene must not come up: it is not the look the
+	/// player chose, and on a small card all its resting textures would come back for it. With an empty cache the
+	/// first level took 25 s of compiling on a fast processor, and a slow one takes several times that. After this
+	/// Godot draws: such a pipeline will not come any more.
 	/// </summary>
-	public const double CompilingSeconds = 30.0;
+	public const double CompilingSeconds = 180.0;
 
 	/// <summary>
 	/// The longest the load screen waits, once the level is built, for the game to draw it. The game loads the
@@ -50,12 +53,15 @@ public sealed class Engine_ClassicWindow
 
 	/// <summary>
 	/// The longest the load screen waits while the driver still compiles pipelines, which <see cref="CoverSeconds"/>
-	/// does not count: with no shader cache yet the first level took 25 s of them.
+	/// does not count: as long as the last picture would stay, and for the same reason.
 	/// </summary>
-	public const double CoverCompilingSeconds = 90.0;
+	public const double CoverCompilingSeconds = CompilingSeconds;
 
-	/// <summary>The driver counts as compiling for this long after a frame it held back.</summary>
-	public const double CompilingLingerSeconds = 0.5;
+	/// <summary>
+	/// Behind the load screen the driver counts as compiling for this long after a frame it held back, as it does
+	/// for the last picture: a slow computer ends less than a frame a second then.
+	/// </summary>
+	public const double CompilingLingerSeconds = StaleSeconds;
 
 	/// <summary>
 	/// The load screen comes down at a picture the game ends while it loads nothing, but not before this many of
@@ -267,6 +273,12 @@ public sealed class Engine_ClassicWindow
 	/// <summary>Whether the last wait of the load screen ended with its time, not with pictures.</summary>
 	public bool CoverRanOut { get; private set; }
 
+	/// <summary>
+	/// Whether the last wait, for a picture or behind the load screen, ended at its limit while the driver still
+	/// compiled: <see cref="CompilingSeconds"/>. Until the next picture or the next level.
+	/// </summary>
+	public bool CompilingRanOut { get; private set; }
+
 	/// <summary>Whether the picture covers the window now.</summary>
 	public bool Shown { get; private set; }
 
@@ -288,7 +300,7 @@ public sealed class Engine_ClassicWindow
 			_covered = _compiled = 0.0;
 			_sinceHeld = double.PositiveInfinity;
 			_pictures = 0;
-			CoverRanOut = false;
+			CoverRanOut = CompilingRanOut = false;
 			HoldsCover = Wanted(frame.HasWorld, frame.Split) && frame.LoadHeld;
 			return Shown = false;
 		}
@@ -297,7 +309,7 @@ public sealed class Engine_ClassicWindow
 		{
 			_have = true;
 			_age = _silence = 0.0;
-			Stale = false;
+			Stale = CompilingRanOut = false;
 		}
 		else if (_have && !frame.GuestHeld)
 		{
@@ -305,6 +317,7 @@ public sealed class Engine_ClassicWindow
 			_age += step;
 			_silence = frame.Compiling ? 0.0 : _silence + step;
 			// Once Godot draws, only a new picture brings the window back: no going to and fro.
+			CompilingRanOut |= !Stale && _silence <= StaleSeconds && _age > CompilingSeconds;
 			Stale |= _silence > StaleSeconds || _age > CompilingSeconds;
 		}
 
@@ -317,6 +330,7 @@ public sealed class Engine_ClassicWindow
 			_pictures += frame.NewPicture ? 1 : 0;
 			bool drawn = frame.NewPicture && !frame.Loading && _pictures >= CoverPictures;
 			CoverRanOut = !drawn && (_covered - _compiled >= CoverSeconds || _covered >= CoverCompilingSeconds);
+			CompilingRanOut |= CoverRanOut && _sinceHeld < CompilingLingerSeconds && _covered - _compiled < CoverSeconds;
 			HoldsCover = !drawn && !CoverRanOut;
 		}
 

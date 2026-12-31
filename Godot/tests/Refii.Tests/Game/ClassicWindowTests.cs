@@ -293,7 +293,7 @@ public class ClassicWindowTests
 	{
 		// Frames held back, one now and then.
 		Engine_ClassicWindow rules = WithPicture();
-		for (int second = 0; second < 28; second++)
+		for (int second = 0; second < 170; second++)
 		{
 			AssertThat(rules.Step(Playing with { Compiling = true }, Frame60)).IsTrue();
 			AssertThat(For(rules, Playing, 1.0)).IsTrue();
@@ -304,12 +304,39 @@ public class ClassicWindowTests
 		AssertThat(For(rules, Playing with { Compiling = true }, 5.0)).IsTrue();
 		AssertThat(For(rules, Playing, Engine_ClassicWindow.StaleSeconds - 0.1)).IsTrue();
 		AssertThat(For(rules, Playing, 0.2)).IsFalse();
+		AssertThat(rules.CompilingRanOut).IsFalse();
 		AssertThat(rules.Step(Playing with { Compiling = true }, Frame60)).IsFalse();
 		AssertThat(rules.Step(Playing with { NewPicture = true }, Frame60)).IsTrue();
 
 		// A pipeline that never comes.
 		AssertThat(For(rules, Playing with { Compiling = true }, Engine_ClassicWindow.CompilingSeconds - 0.1)).IsTrue();
+		AssertThat(rules.CompilingRanOut).IsFalse();
 		AssertThat(For(rules, Playing with { Compiling = true }, 0.2)).IsFalse();
+		// The log says that it was the limit, until a picture comes.
+		AssertThat(rules.CompilingRanOut).IsTrue();
+		AssertThat(rules.Step(Playing with { NewPicture = true }, Frame60)).IsTrue();
+		AssertThat(rules.CompilingRanOut).IsFalse();
+	}
+
+	/// <summary>
+	/// One wait of over a minute and a half, on a slow processor with an empty cache: neither the last picture nor
+	/// the load screen gives way to Godot's own scene. The frames that show it are a second and a half apart.
+	/// </summary>
+	[TestCase]
+	public void ALongCompileNeverShowsGodotsScene()
+	{
+		Engine_ClassicWindow playing = WithPicture();
+		var loading = new Engine_ClassicWindow();
+		loading.Step(Playing with { LoadHeld = true }, Frame60);
+		for (int i = 0; i < 70; i++)
+		{
+			playing.Step(Playing with { Compiling = true }, Frame60);
+			loading.Step(Playing with { Compiling = true }, Frame60);
+			AssertThat(For(playing, Playing, 1.5)).IsTrue();
+			For(loading, Playing, 1.5);
+			AssertThat(loading.HoldsCover).IsTrue();
+		}
+		AssertThat(playing.CompilingRanOut || loading.CompilingRanOut || loading.CoverRanOut).IsFalse();
 	}
 
 	[TestCase]
@@ -401,10 +428,12 @@ public class ClassicWindowTests
 		For(rules, Playing with { Compiling = true }, Engine_ClassicWindow.CoverCompilingSeconds + 1.0);
 		AssertThat(rules.HoldsCover).IsFalse();
 		AssertThat(rules.CoverRanOut).IsTrue();
+		AssertThat(rules.CompilingRanOut).IsTrue();
 		rules.Step(Playing with { LoadHeld = true }, Frame60);
 		For(rules, Playing with { Compiling = true }, 5.0);
-		For(rules, Playing, Engine_ClassicWindow.CoverSeconds + 1.0);
+		For(rules, Playing, Engine_ClassicWindow.CompilingLingerSeconds + Engine_ClassicWindow.CoverSeconds + 1.0);
 		AssertThat(rules.HoldsCover).IsFalse();
+		AssertThat(rules.CompilingRanOut).IsFalse();
 	}
 
 	[TestCase]

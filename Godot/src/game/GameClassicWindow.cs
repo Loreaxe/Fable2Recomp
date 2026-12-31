@@ -332,7 +332,11 @@ public partial class GameClassicWindow : CanvasLayer
 		if (HoldsCover && !_rules.HoldsCover)
 		{
 			GD.Print($"[classic-window] the load screen waited {_coverSeconds:0.0} s for the game to draw the level" +
-				(_rules.CoverRanOut ? "; it did not in time" : _rules.Shown ? string.Empty : "; the level was left"));
+				(_rules.CoverRanOut
+					? _rules.CompilingRanOut
+						? $"; the driver still compiles shaders, and {Engine_ClassicWindow.CoverCompilingSeconds:0} s are the limit"
+						: "; it did not in time"
+					: _rules.Shown ? string.Empty : "; the level was left"));
 			_coverSeconds = 0.0;
 		}
 		HoldsCover = _rules.HoldsCover;
@@ -350,7 +354,9 @@ public partial class GameClassicWindow : CanvasLayer
 		{
 			_staleReported = _rules.Stale;
 			GD.Print(_staleReported
-				? $"[classic-window] no picture for {Engine_ClassicWindow.StaleSeconds:0} s; Godot draws the scene"
+				? _rules.CompilingRanOut
+					? $"[classic-window] the driver still compiles shaders after {Engine_ClassicWindow.CompilingSeconds:0} s, which is the limit; Godot draws the scene"
+					: $"[classic-window] no picture for {Engine_ClassicWindow.StaleSeconds:0} s; Godot draws the scene"
 				: "[classic-window] pictures come again, or the level was left");
 		}
 	}
