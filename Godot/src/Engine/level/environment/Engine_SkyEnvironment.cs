@@ -359,6 +359,7 @@ public static class Engine_SkyEnvironment
             static (name, ready) => RenderingServer.GlobalShaderParameterSet(name, ready));
         Engine_AtmosphereExtinctionLut.EnsureDefaultTexture();
         Engine_AtmosphereExtinctionLut.Atmosphere(hasFog, beta, curve, range, nearFog);
+        Engine_SurfaceHaze.Publish(state, hasSky);
 
         if (report)
         {

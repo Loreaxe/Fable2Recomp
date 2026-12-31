@@ -98,6 +98,15 @@ global uniform float fable_interior_fog = 1.0;
 /// in Classic mode.
 global uniform float fable_volumetric_fog_end = 0.0;
 
+#ifndef FABLE_ATMOSPHERE_SKY_HAZE
+/// The haze of surfaces in the game's own colours (`surface_haze`, Engine_SurfaceHaze). 0, the default:
+/// everything below as the Modern look states it. Above 0: the in-scatter comes from the second table,
+/// which the game's formula fills, at this brightness (1 is the game's), and none of the Modern
+/// distance rules run. The water defines FABLE_ATMOSPHERE_SKY_HAZE and keeps the haze of the sky above it.
+global uniform float fable_surface_haze = 0.0;
+global uniform sampler2D atmos_surface_inscatter;
+#endif
+
 /// The guest's `g_AtmosphericFactors` — x scales the whole fog blend, y scales the fog colour.
 ///
 /// These are the only two components of that constant any shipped shader reads, and they are the
@@ -186,6 +195,13 @@ bool fable_atmosphere_terms_ex(
 
 	// Modern outdoor sky-matched extinction (atmos_range.w > 0.0; 0.0 in Classic/Fable and sky-less caves).
 	float aerial_strength = atmos_range.w;
+#ifndef FABLE_ATMOSPHERE_SKY_HAZE
+	if (fable_surface_haze > 0.0) {
+		sky = textureLod(atmos_surface_inscatter,
+			vec2(clamp(sun_dot, half_texel, 1.0 - half_texel), 0.5), 0.0).rgb;
+		aerial_strength = 0.0;
+	}
+#endif
 	float world_y = 0.0;
 	if (aerial_strength > 0.0) {
 		world_y = (mat3(inv_view) * view_vertex).y * inv_radial;
@@ -249,6 +265,11 @@ bool fable_atmosphere_terms_ex(
 #endif
 
 	vec3 base_fog_c = close_fog_blend ? mix(atmos_close_fog, sky, clamp(d * atmos_range.z, 0.0, 1.0)) : sky;
+#ifndef FABLE_ATMOSPHERE_SKY_HAZE
+	if (fable_surface_haze > 0.0) {
+		base_fog_c *= fable_surface_haze;
+	}
+#endif
 	if (aerial_strength > 0.0 && cancel_volumetric_froxels && radial_dist > 150.0) {
 		float far_t = smoothstep(150.0, 700.0, radial_dist) * aerial_strength;
 		float sun_elev = clamp(atmos_sun.z, -1.0, 1.0);
@@ -324,6 +345,9 @@ void fable_atmosphere_apply(
 	if (atmos_range.w > 0.0) {
 		float atm_depth = clamp(1.0 - dot(transmittance, vec3(0.2125, 0.7154, 0.0721)), 0.0, 1.0);
 		float desat = smoothstep(0.32, 0.78, atm_depth) * 0.72 * atmos_range.w;
+#ifndef FABLE_ATMOSPHERE_SKY_HAZE
+		desat = fable_surface_haze > 0.0 ? 0.0 : desat;
+#endif
 		float alb_lum = dot(albedo, vec3(0.2125, 0.7154, 0.0721));
 		float em_lum = dot(emission, vec3(0.2125, 0.7154, 0.0721));
 		albedo = mix(albedo, vec3(alb_lum), desat);

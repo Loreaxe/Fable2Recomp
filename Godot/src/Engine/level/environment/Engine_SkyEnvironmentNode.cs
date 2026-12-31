@@ -193,6 +193,7 @@ public partial class Engine_SkyEnvironmentNode : WorldEnvironment
         string.Equals(key, "volumetric_fog", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, "outdoor_fog_scale", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, "interior_fog_scale", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(key, Engine_SurfaceHaze.Key, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, "outdoor_volumetric_shaft_scale", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, "interior_volumetric_shaft_scale", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(key, "volumetric_fog_quality", StringComparison.OrdinalIgnoreCase) ||
@@ -200,7 +201,12 @@ public partial class Engine_SkyEnvironmentNode : WorldEnvironment
 
     private static void RefreshFogStateFromConfig()
     {
-        void Apply() => Current?.RefreshFogState();
+        void Apply()
+        {
+            Current?.RefreshFogState();
+            Engine_SurfaceHaze.Refresh();
+        }
+
         if (Refii.Core.Engine_ServerSyncs.OnMainThread)
         {
             Apply();

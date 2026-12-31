@@ -145,6 +145,14 @@ atmos_inscatter={
 "type": "sampler2D",
 "value": ""
 }
+atmos_surface_inscatter={
+"type": "sampler2D",
+"value": ""
+}
+fable_surface_haze={
+"type": "float",
+"value": 0.0
+}
 atmos_beta={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

@@ -432,6 +432,13 @@ public partial class LightingSettingsDialog : Control
 			"Atmospheric fog density multiplier inside caves and interiors (default: 1.0; 0.0 removes cave fog).",
 			0.0, 4.0, 0.05));
 
+		contentCol.AddChild(BuildOptionRow(
+			Refii.Level.Engine_SurfaceHaze.Key,
+			"Haze Colours on the Land",
+			"Whose colours distant ground, buildings and trees fade into. The sky and the water stay as they are (default: Modern sky).",
+			new[] { Refii.Level.Engine_SurfaceHaze.ModernValue, Refii.Level.Engine_SurfaceHaze.GameValue, Refii.Level.Engine_SurfaceHaze.DaylightValue },
+			new[] { "Modern sky", "The game's own", "The game's own (Modern daylight)" }));
+
 		contentCol.AddChild(BuildSliderSpinRow(
 			"outdoor_volumetric_shaft_scale",
 			"Outdoor Light Shaft Intensity",
@@ -825,6 +832,7 @@ public partial class LightingSettingsDialog : Control
 			"volumetric_fog",
 			"outdoor_fog_scale",
 			"interior_fog_scale",
+			Refii.Level.Engine_SurfaceHaze.Key,
 			"outdoor_volumetric_shaft_scale",
 			"interior_volumetric_shaft_scale",
 		};

@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_never, fog_disabled;
 
 #include "res://src/Engine/level/environment/sky_dome.gdshaderinc"
+// The water keeps the haze of the sky it reflects, whatever `surface_haze` says of the land.
+#define FABLE_ATMOSPHERE_SKY_HAZE
 #include "res://src/Engine/level/environment/fable_atmosphere.gdshaderinc"
 #include "res://src/Engine/material/fable_dither.gdshaderinc"
 #include "res://src/Engine/level/environment/dynamic/dynamic_cloud_receiver.gdshaderinc"

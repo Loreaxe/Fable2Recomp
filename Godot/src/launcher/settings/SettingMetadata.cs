@@ -1349,6 +1349,11 @@ public static class SettingMetadata
                 "Auto-enables negative linear scRGB primaries for true Rec.2020 HDR on patched Godot builds (safe on stock builds).",
                 Order: 851),
 
+            [Refii.Level.Engine_SurfaceHaze.Key] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Haze Colours on the Land",
+                "Whose colours distant ground, buildings and trees fade into. The sky and the water stay as they are.",
+                Order: 852),
+
             // Graphics — Advanced
             ["texture_orm_height_enabled"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Surface Parallax Height Maps",

@@ -364,21 +364,7 @@ public static class Engine_SkyAtmosphere
         state.LutBetaRayleighPhase[3] = 0f;
         state.LutBetaMiePhase[3] = 0f;
 
-        float elevation = SunElevationAngle(theme.SunDirection);
-        state.LutCosSunElevation = MathF.Cos(elevation);
-
-        float f10 = elevation * MieGA1;
-        float f8 = -f10;
-        float f7 = f8 + MieGA0;
-        float f9 = MieGB0 - (elevation * MieGB1);
-        float f6 = f9 - f7;
-        float g = (float)((f6 * 0.5) + f7);
-
-        float gSquared = g * g;
-        state.LutHg[0] = (float)(1.0 - gSquared);
-        state.LutHg[1] = gSquared + 1f;
-        state.LutHg[2] = g * 2f;
-        state.LutHg[3] = 0f;
+        SetSunElevation(state, SunElevationAngle(theme.SunDirection));
 
         state.LutScale[0] = 1f;
         state.LutScale[1] = 1f;
@@ -578,6 +564,25 @@ public static class Engine_SkyAtmosphere
         r *= skyRadianceScale;
         g *= skyRadianceScale;
         b *= skyRadianceScale;
+    }
+
+    /// <summary>What the in-scatter takes from the sun's elevation: its reddening and the shape of its glow.</summary>
+    internal static void SetSunElevation(AtmosphereState state, float elevation)
+    {
+        state.LutCosSunElevation = MathF.Cos(elevation);
+
+        float f10 = elevation * MieGA1;
+        float f8 = -f10;
+        float f7 = f8 + MieGA0;
+        float f9 = MieGB0 - (elevation * MieGB1);
+        float f6 = f9 - f7;
+        float g = (float)((f6 * 0.5) + f7);
+
+        float gSquared = g * g;
+        state.LutHg[0] = (float)(1.0 - gSquared);
+        state.LutHg[1] = gSquared + 1f;
+        state.LutHg[2] = g * 2f;
+        state.LutHg[3] = 0f;
     }
 
     public static float SunElevationAngle(float[] sunDirection)

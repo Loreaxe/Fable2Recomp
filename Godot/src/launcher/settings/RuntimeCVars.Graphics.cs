@@ -479,6 +479,14 @@ public static partial class RuntimeCVarsGodot
             + "1.0 matches the base game's authored fog curve, 0 removes it, values above 1.0 "
             + "thicken the fog exponentially. Modern model only."),
 
+        new(Refii.Level.Engine_SurfaceHaze.Key, LightingCategory, RuntimeCVarType.String, Refii.Level.Engine_SurfaceHaze.ModernValue,
+            "Whose colours the haze over distant ground, buildings, trees and people takes. 'modern' is the Modern sky's: "
+            + "vivid and blue. 'game' is the original's own formula with each area's colours, so distant woods stay "
+            + "greener and thick haze is darker. 'game_daylight' is the same haze, made brighter by day as much as "
+            + "Modern's sun is brighter than the original's. The sky, the water and reflections in glass do not change. "
+            + "Applies immediately. Modern model only.",
+            "modern|Modern sky,game|The game's own,game_daylight|The game's own (Modern daylight)"),
+
         new("outdoor_volumetric_shaft_scale", LightingCategory, RuntimeCVarType.Double, "1.0",
             "Normalized multiplier (1.0 = calibrated outdoor baseline) on volumetric light-shaft in-scattering radiance across placed and dynamic lights in outdoor sky-lit levels (not celestial sun/moon rays). "
             + "0 disables outdoor light shafts, values above 1.0 intensify shafts without changing atmosphere fog density. Modern model only."),
