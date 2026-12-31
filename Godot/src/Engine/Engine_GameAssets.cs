@@ -85,6 +85,9 @@ public partial class Engine_GameAssets : Node
 			Instance = null;
 		}
 
+		// Before the archives go: this returns once the loader's own reads have ended (core/loader_host.h).
+		Refii.Host.HostBridge.SetAssetReader(null);
+
 		BnkFileSystem? previous;
 		lock (MountLock)
 		{
@@ -97,6 +100,8 @@ public partial class Engine_GameAssets : Node
 
 	public void Unmount()
 	{
+		Refii.Host.HostBridge.SetAssetReader(null);
+
 		BnkFileSystem? previous;
 		lock (MountLock)
 		{
@@ -657,6 +662,7 @@ public partial class Engine_GameAssets : Node
 		// The guest reads through this same mount.
 		Refii.Host.HostBridge.SetAssetReader(ReadAllBytes, FileSize, ReadInto);
 		Refii.Host.HostBridge.SetAssetOverrideQuery(FileIsOverride, FileIsModOwned);
+		Refii.Host.HostBridge.SetAssetDownloadQuery(FileTouchesDownload);
 
 		// A mod's text for Lua's Refii.text and native refii_mod_text: the one lookup Godot's own surfaces use.
 		Refii.Host.HostBridge.SetModTextLookup(text => Refii.Mods.ModText.Text(text));
@@ -1210,6 +1216,10 @@ public partial class Engine_GameAssets : Node
 			file.SourceArchivePath.StartsWith("<save_tu:", StringComparison.Ordinal) ||
 			virtualPath.EndsWith(".gdb.tu", StringComparison.OrdinalIgnoreCase) ||
 			virtualPath.EndsWith(".save.tu", StringComparison.OrdinalIgnoreCase));
+
+	/// <summary>Whether a download put <paramref name="virtualPath"/> there or holds another version of it.</summary>
+	public bool FileTouchesDownload(string virtualPath) =>
+		TryGetFile(virtualPath, out BnkFile file) && file.TouchesDownload;
 
 	/// <summary>The asset's length without reading it, or -1 if absent. Files with alternates
 	/// (`.mdl`, `.tex`) must be read: <see cref="BnkFile.ReadAllBytes"/> concatenates them.</summary>

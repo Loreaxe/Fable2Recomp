@@ -186,6 +186,14 @@ public class BnkDlcMountTests
 			AssertThat(fs.TryGetFile("dlc_only_model.mdl", out BnkFile dlcOnlyModel)).IsTrue();
 			AssertThat(Encoding.ASCII.GetString(dlcOnlyModel.ReadAllBytes())).IsEqual("DLC_ONLY_MDL");
 
+			// The loader leaves what a download touches to the game: its own file, nested as it is, and one it
+			// replaces; not the game's files beside them, nor the update's.
+			AssertThat(sharedModel.IsDownload && sharedModel.TouchesDownload).IsTrue();
+			AssertThat(dlcOnlyModel.TouchesDownload).IsTrue();
+			AssertThat(baseOnlyModel.TouchesDownload).IsFalse();
+			AssertThat(modWinner.IsDownload).IsFalse();
+			AssertThat(modWinner.TouchesDownload).IsTrue();
+
 			// Merged Babel book must carry both base and DLC string keys.
 			AssertThat(fs.TryGetFile("data/language/en-uk/text/book.babel", out BnkFile babelFile)).IsTrue();
 			Engine_BabelDatabase mergedBabel = Engine_BabelDatabase.Parse(babelFile.ReadAllBytes());

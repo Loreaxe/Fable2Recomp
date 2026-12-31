@@ -5,6 +5,7 @@
 #include <string>
 
 #include "core/loader_check_host.h"
+#include "core/loader_host.h"
 #include "core/rex_log.h"
 
 namespace refii::vfs {
@@ -16,6 +17,9 @@ std::atomic<HostAssetReaderFn> g_reader{nullptr};
 
 /// Godot's asset override query; same threading as g_reader.
 std::atomic<HostAssetIsOverrideFn> g_is_override{nullptr};
+
+/// Godot's download query; same threading as g_reader.
+std::atomic<HostAssetIsDownloadFn> g_is_download{nullptr};
 
 /// Godot's hash index; same threading as g_reader.
 std::atomic<HostAssetNameForHashFn> g_name_for_hash{nullptr};
@@ -69,10 +73,12 @@ bool QuerySize(HostAssetReaderFn reader, const std::string& path, uint32_t& out_
 
 void SetHostAssetReader(HostAssetReaderFn reader) {
   if (reader == nullptr) {
+    StopLoader();
     StopLoaderCheck();
   }
   g_reader.store(reader, std::memory_order_release);
   if (reader != nullptr) {
+    ResumeLoader();
     ResumeLoaderCheck();
   }
 
@@ -115,6 +121,15 @@ void SetHostAssetOverrideQuery(HostAssetIsOverrideFn query) {
   REXLOG_INFO("Refii host assets: Godot's asset override query {} — mod virtual files {} take precedence",
               query != nullptr ? "INSTALLED" : "withdrawn",
               query != nullptr ? "now" : "no longer");
+}
+
+void SetHostAssetDownloadQuery(HostAssetIsDownloadFn query) {
+  g_is_download.store(query, std::memory_order_release);
+}
+
+bool HostAssetIsDownload(std::string_view path) {
+  const HostAssetIsDownloadFn query = g_is_download.load(std::memory_order_acquire);
+  return query == nullptr || path.empty() || query(path.data(), path.size()) != 0;
 }
 
 bool HostAssetReaderReady() {

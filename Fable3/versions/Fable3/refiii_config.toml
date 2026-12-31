@@ -1200,6 +1200,10 @@
 0x82D96060 = { name = "rex_BufferedRequest_GetResultBuffer" }
 0x82D95FB0 = { name = "rex_BufferedRequest_GetStatus" }
 0x82D960D0 = { name = "rex_BufferedRequest_GetSize" }
+# The loader (core/loader_guest.h): what turns the file of a hash into a request (file, offset, size, out),
+# and the memory file's destructor.
+0x8312ED88 = { name = "rex_ResourceManager_OpenInternal" }
+0x82D8D728 = { name = "rex_VfsMemoryFile_Dtor" }
 # FUNCTIONS THE GENERATOR DID NOT FIND: reached only through a pointer or only as a tail-branch
 # target, with no .pdata entry. Found in the Fable 3 IDB against the built module's own symbol
 # list: every IDA function it lacks (multiple-inheritance adjustor thunks, `addi r3,r3,-N; b`, the

@@ -68,6 +68,32 @@ public sealed class GuestStateHookRowsTests
             .Contains("/src/hooks/layer_state_stated.cpp\n", StringComparison.Ordinal)).IsTrue();
     }
 
+    /// <summary>The loader's place (core/loader_guest.h): the memory file's end, and the files both titles build.</summary>
+    [TestCase]
+    public void LoaderMemoryFile_IsHookedInEveryBuild()
+    {
+        AssertHooked("rex_lhVFS_MemoryFile_Dtor", "0x82B4ACE8", "0x82B439E0",
+            "Fable2/src/vfs/src/hooks/resource_manager_open.cpp");
+        foreach ((string file, string create) in new[]
+                 {
+                     ("Fable2/versions/Fable2TU1/refii_config.toml", "0x82B4AF20 = { name = \"rex_lhVFS_MemoryFile_Create\" }"),
+                     ("Fable2/versions/Fable2/refii_config.toml", "0x82B43C18 = { name = \"rex_lhVFS_MemoryFile_Create\" }"),
+                     ("Fable3/versions/Fable3TU3/refiii_config.toml", "0x83165970 = { name = \"rex_ResourceManager_OpenInternal\" }"),
+                     ("Fable3/versions/Fable3/refiii_config.toml", "0x8312ED88 = { name = \"rex_ResourceManager_OpenInternal\" }"),
+                     ("Fable3/versions/Fable3TU3/refiii_config.toml", "0x82DBFC58 = { name = \"rex_VfsMemoryFile_Dtor\" }"),
+                     ("Fable3/versions/Fable3/refiii_config.toml", "0x82D8D728 = { name = \"rex_VfsMemoryFile_Dtor\" }"),
+                 })
+        {
+            string address = create[..10];
+            string config = RepoSourceHelper.ReadRepoFile(file);
+            AssertThat(CountOf(config, "\n" + create + "\n")).OverrideFailureMessage($"{file}: {create}").IsEqual(1);
+            AssertThat(CountOf(config, "\n" + address + " = ")).OverrideFailureMessage($"{file} rows at {address}").IsEqual(1);
+        }
+
+        AssertThat(RepoSourceHelper.ReadRepoFile("Fable3/src/hooks/CMakeLists.txt")
+            .Contains("/src/loader_hooks.cpp\n", StringComparison.Ordinal)).IsTrue();
+    }
+
     [TestCase]
     public void LightActiveWriters_AreHookedInBothBuilds()
     {

@@ -8,6 +8,7 @@
 #include "core/payload_bridge_fable2.h"
 #include "hooks/item_rows_stated.h"
 #include "hooks/loader_check_reads.h"
+#include "core/loader_guest.h"
 
 // Open → OpenInternal → FindAndCreateStream → Submit each have silent fail paths ending in a
 // NULL manifest; these hooks log each stage's verdict.
@@ -29,6 +30,24 @@ REX_EXTERN(rex_lhVFS_RequestManager_SubmitRequest) {
                 item != 0 ? refii::vfs::LoadGuestU32(base, item) : 0u,
                 ctx.r3.u32);
   }
+}
+
+// THE LOADER'S PLACE (core/loader_guest.h). lhResourceManager_Open finds the file of a hash and hands it to
+// lhResourceManager_OpenInternal(file, offset, size, out, ..), which makes the request. LHVFS::CMemoryFile is
+// the game's own class, made by its own function (TU1 0x82B4AF20 / disc 0x82B43C18); its destructor (TU1
+// 0x82B4ACE8 / disc 0x82B439E0) tells when the game has let go of the bytes. GetSize is slot 6 of a file.
+// The limit is the game's own: 15 MB read and not taken over (awaited_read.cpp).
+REX_EXTERN(__imp__rex_lhVFS_MemoryFile_Create);
+REX_EXTERN(__imp__rex_lhVFS_MemoryFile_Dtor);
+
+namespace {
+constexpr refii::loader::Game kLoaderGame{&__imp__rex_lhResourceManager_OpenInternal,
+                                          &__imp__rex_lhVFS_MemoryFile_Create, 6u, 15u * 1024u * 1024u};
+}  // namespace
+
+REX_EXTERN(rex_lhVFS_MemoryFile_Dtor) {
+  refii::loader::MemoryFileEnds(ctx.r3.u32);
+  __imp__rex_lhVFS_MemoryFile_Dtor(ctx, base);
 }
 
 REX_EXTERN(rex_lhTextureStreamRequest_OpenStream) {
@@ -71,7 +90,7 @@ REX_EXTERN(rex_lhResourceManager_OpenInternal) {
   // Passthrough with the verdict stated — see the chain note above FindAndCreateStream.
   {
     const PPCContext entry_ctx = ctx;
-    __imp__rex_lhResourceManager_OpenInternal(ctx, base);
+    refii::loader::OpenFile(ctx, base, kLoaderGame);
     static std::atomic<uint32_t> chain_logged{0};
     if (chain_logged.fetch_add(1, std::memory_order_relaxed) < 8u) {
       const uint32_t out_object =

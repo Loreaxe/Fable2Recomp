@@ -10947,6 +10947,9 @@
 0x82B49B50 = { name = "rex_lhSyncEvent_Wait" }
 0x82B4AF20 = { name = "rex_lhVFS_ProviderSet_OpenCompositeDevice" }
 0x82B4DDD8 = { name = "rex_lhMem_ReserveCommitAlignedVirtual" }
+# The loader (core/loader_guest.h): the game's memory file, made with (out, size, id), and its destructor.
+0x82B43C18 = { name = "rex_lhVFS_MemoryFile_Create" }
+0x82B439E0 = { name = "rex_lhVFS_MemoryFile_Dtor" }
 0x82B4EBF0 = { name = "rex_lhVFS_BasicBufferedRequest_WaitForCompletion" }
 0x82B4EC08 = { name = "rex_lhVFS_BasicBufferedRequest_GetResultBuffer" }
 0x82B4EC90 = { name = "rex_lhVFS_BasicBufferedRequest_GetStatus" }

@@ -69,6 +69,9 @@ add_library(refii_runtime SHARED
     # The loader check: the guest's own reads counted and compared with Godot's bytes, off by default.
     ${REFII_RUNTIME_ROOT}/src/core/loader_check.cpp
     ${REFII_RUNTIME_ROOT}/src/core/loader_check_core.cpp
+    # The loader in which Godot holds the game's files, off unless REFII_LOADER asks for it.
+    ${REFII_RUNTIME_ROOT}/src/core/loader.cpp
+    ${REFII_RUNTIME_ROOT}/src/core/loader_core.cpp
     # The movie the guest states: a title's Bink hooks write it, the host bridge's movie
     # exports read it.
     ${REFII_RUNTIME_ROOT}/src/core/movie_state.cpp

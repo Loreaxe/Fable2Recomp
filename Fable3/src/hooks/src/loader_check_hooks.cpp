@@ -5,7 +5,8 @@
 // offset, size, ..) opens a resource by hash, size -1 for the rest of the file, and hands out the request
 // sub_82DC7B40 made (vtable 0x820FE0B8). A caller takes the bytes with slot 5, which answers the buffer's
 // address as soon as the read has not failed: slot 3 says whether it is finished, slot 6 its size. A file
-// whose bytes are in memory gets another class of request, which is never queued nor compared.
+// whose bytes are in memory gets another class of request: finished from the start, though the queue gets
+// it too, and never compared.
 
 #include <chrono>
 #include <cstdint>
@@ -13,6 +14,7 @@
 
 #include "core/guest_address.h"
 #include "core/loader_check.h"
+#include "core/loader_guest.h"
 #include "core/rex_ppc.h"
 
 REX_EXTERN(__imp__rex_ResourceManager_OpenByHash);
@@ -39,6 +41,7 @@ uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
 }  // namespace
 
 REX_EXTERN(rex_ResourceManager_OpenByHash) {
+  const refii::loader::OpenByHash stated(ctx.r3.u32, ctx.r4.u32);
   if (!IsOn()) {
     __imp__rex_ResourceManager_OpenByHash(ctx, base);
     return;

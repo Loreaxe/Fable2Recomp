@@ -73,6 +73,16 @@ inline int32_t HostAssetOverrideKind(std::string_view path) {
   return refii_bridge_host_asset_is_override(path.data(), path.size());
 }
 
+/// Callback from Godot answering whether a download put this asset there, or holds another version of it.
+using HostAssetIsDownloadFn = int32_t (*)(const char* path, size_t length);
+
+/// Installs Godot's download query. Passing nullptr unregisters it.
+void SetHostAssetDownloadQuery(HostAssetIsDownloadFn query);
+
+/// Whether the asset is a download's. Yes too while nobody can say, as the asker then leaves the file to
+/// the game (core/loader.h).
+bool HostAssetIsDownload(std::string_view path);
+
 /// Godot's hash index: the guest names most resources by a 32-bit hash of the asset name.
 /// `out` receives the path; returns the length written, 0 for no such hash. A truncated
 /// answer is a miss, not a short string.

@@ -333,8 +333,8 @@ public static partial class HostBridge
 		{
 			if (source is null)
 			{
+				// The delegate stays: a guest thread may be about to call it, and gets "no asset".
 				RefiiHostSetAssetReader(IntPtr.Zero);
-				_assetReader = null;
 				return;
 			}
 
@@ -630,6 +630,53 @@ public static partial class HostBridge
 		{
 			GD.PushWarning($"[host-assets] the guest's asset override check threw: {e.Message}");
 			return 0;
+		}
+	}
+
+	private static Func<string, bool>? _assetDownloadSource;
+
+	/// <summary>Held for the process's lifetime, for the reason on <see cref="_assetReader"/>.</summary>
+	private static AssetIsOverrideDelegate? _assetIsDownload;
+
+	/// <summary>
+	/// Tells the loader (core/loader.h) which files are a download's: it leaves those to the game. Null
+	/// unregisters, and then it leaves every file to the game. Tolerates a library without the export.
+	/// </summary>
+	public static void SetAssetDownloadQuery(Func<string, bool>? source)
+	{
+		_assetDownloadSource = source;
+		if (TryGetAbiVersion() is null)
+		{
+			return;
+		}
+
+		try
+		{
+			if (source is null)
+			{
+				RefiiHostSetAssetDownloadQuery(IntPtr.Zero);
+				return;
+			}
+
+			_assetIsDownload ??= IsAssetDownloadForGuest;
+			RefiiHostSetAssetDownloadQuery(Marshal.GetFunctionPointerForDelegate(_assetIsDownload));
+		}
+		catch (EntryPointNotFoundException)
+		{
+		}
+	}
+
+	/// <summary>One path, asked on the guest's thread; anything that goes wrong is a yes. Never throws.</summary>
+	private static int IsAssetDownloadForGuest(IntPtr path, UIntPtr length)
+	{
+		try
+		{
+			return _assetDownloadSource is { } source && path != IntPtr.Zero && length != UIntPtr.Zero &&
+				!source(Marshal.PtrToStringUTF8(path, (int)length)) ? 0 : 1;
+		}
+		catch (Exception)
+		{
+			return 1;
 		}
 	}
 
@@ -1132,6 +1179,9 @@ public static partial class HostBridge
 
 	[DllImport(Library)]
 	private static extern void RefiiHostSetAssetOverrideQuery(IntPtr query);
+
+	[DllImport(Library)]
+	private static extern void RefiiHostSetAssetDownloadQuery(IntPtr query);
 
 	[DllImport(Library)]
 	private static extern void RefiiHostSetAssetNameResolver(IntPtr resolver);

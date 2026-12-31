@@ -1179,6 +1179,14 @@ REFII_HOST_ABI_EXPORT void RefiiHostSetAssetOverrideQuery(
     refii::vfs::SetHostAssetOverrideQuery(query);
 }
 
+/// Installs Godot's download query: whether a download put an asset there or holds another version of it.
+/// Called on the guest's thread; nullptr unregisters. Additive and optional, so the ABI number is unchanged:
+/// without it the loader (core/loader.h) leaves every file to the game.
+REFII_HOST_ABI_EXPORT void RefiiHostSetAssetDownloadQuery(
+        refii::vfs::HostAssetIsDownloadFn query) {
+    refii::vfs::SetHostAssetDownloadQuery(query);
+}
+
 /// Installs Godot's HASH index — same direction and threading as RefiiHostSetAssetReader, but
 /// installed independently. `resolver` writes the asset's path and returns its length, 0 for
 /// "no such hash".

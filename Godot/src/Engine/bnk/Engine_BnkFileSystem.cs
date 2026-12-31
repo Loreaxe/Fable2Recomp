@@ -258,7 +258,23 @@ public sealed class BnkFileSystem : IDisposable
         return filesystem;
     }
 
+    /// <summary>Set while a download's banks are indexed: a nested bank's file names no disk path of its own.</summary>
+    private bool _indexingDownloads;
+
     private void IndexDlcRoot(string? dlcRoot, bool expandNested)
+    {
+        _indexingDownloads = true;
+        try
+        {
+            IndexDlcBanks(dlcRoot, expandNested);
+        }
+        finally
+        {
+            _indexingDownloads = false;
+        }
+    }
+
+    private void IndexDlcBanks(string? dlcRoot, bool expandNested)
     {
         foreach (Refii.Core.Engine_DlcCollection.DlcBankEntry entry in Refii.Core.Engine_DlcCollection.DiscoverBanks(dlcRoot))
         {
@@ -1137,6 +1153,7 @@ public sealed class BnkFileSystem : IDisposable
 
     private void Insert(string normalized, BnkFile file, bool preferNew = false)
     {
+        file.IsDownload |= _indexingDownloads;
         int split = normalized.LastIndexOf('/');
         Node node = _root;
         string name = normalized;
@@ -1350,6 +1367,34 @@ public sealed class BnkFile
     public string SourceArchivePath { get; }
 
     public bool IsLoose { get; }
+
+    /// <summary>Whether a download's bank holds this file.</summary>
+    public bool IsDownload { get; internal set; }
+
+    /// <summary>
+    /// Whether a download has a say in this name: its file, or one of those behind it, which a joined
+    /// model or texture may be put together from.
+    /// </summary>
+    public bool TouchesDownload
+    {
+        get
+        {
+            if (IsDownload || _alternates is null)
+            {
+                return IsDownload;
+            }
+
+            foreach (BnkFile alternate in _alternates)
+            {
+                if (alternate.IsDownload)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>The mod that contributed this file, or empty for the game's own data.</summary>
     public string SourceMod { get; }
