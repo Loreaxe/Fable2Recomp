@@ -33,6 +33,7 @@ public partial class GameClassicWindow : CanvasLayer
 	public Func<bool>? BoxUp { get; init; }
 
 	private readonly Engine_ClassicWindow _rules = new();
+	private readonly Engine_SceneRest _rest = new();
 	private Control _root = null!;
 	private TextureRect _view = null!;
 	private readonly Engine_ClassicWindowTexture _texture = new(HostBridge.TakeGuestPicture);
@@ -79,6 +80,11 @@ public partial class GameClassicWindow : CanvasLayer
 	public override void _Ready()
 	{
 		Active = true;
+		// Tree cards are pictures taken of the scene's models, also while it is hidden: they need the full textures.
+		Refii.Textures.Engine_SceneTextureRest.Begin(
+			Engine_RefiiConfig.Bool(Engine_RefiiConfig.Read(out _), Refii.Textures.Engine_SceneTextureRest.Key, true) &&
+				!Refii.Level.Engine_TreeCards.On,
+			Refii.Textures.Engine_TextureUpload.IsD3D12Driver);
 
 		// Over the window's world and the split view (1), under the UI (5), the load screen (8) and films (10).
 		Layer = 2;
@@ -143,11 +149,13 @@ public partial class GameClassicWindow : CanvasLayer
 				GD.PushWarning("[classic-window] the graphics driver did not load, or found no device it can use (see the guest's log); Godot draws the scene");
 				Active = false;
 				_noDriver = true;
+				Refii.Textures.Engine_SceneTextureRest.End();
 				return;
 			}
 			_guestDraws = driver == true && HostBridge.SetGuestRender(true);
 			if (!_guestDraws)
 			{
+				RestScene(shown: false, GameSplitView.Active, delta);
 				return;
 			}
 		}
@@ -177,7 +185,17 @@ public partial class GameClassicWindow : CanvasLayer
 		ReportCover(delta);
 		Report();
 		Show(shown);
+		RestScene(shown, split, delta);
 	}
+
+	/// <summary>The textures of Godot's scene are small while nobody can see it, and come back when it is drawn.</summary>
+	private void RestScene(bool shown, bool split, double delta) =>
+		Refii.Textures.Engine_SceneTextureRest.Turn(_rest.Step(new Engine_SceneRest.Frame(
+			Active: Active,
+			HasWorld: GameWorld.HasActiveWorld,
+			Covered: GameWorld.CoverHeld || _rules.HoldsCover,
+			Shown: shown,
+			TwoPlayers: split || Engine_TitleGame.Active.LocalCoop), delta));
 
 	/// <summary>
 	/// The player chose Classic and sees Modern: said once, in the first level, where the notices are shown (they
@@ -338,6 +356,7 @@ public partial class GameClassicWindow : CanvasLayer
 	public override void _ExitTree()
 	{
 		HidesScene = HoldsCover = Active = false;
+		Refii.Textures.Engine_SceneTextureRest.End();
 		Refii.Ui.Engine_UiAspectLock.PictureAspect = float.PositiveInfinity;
 		if (_asking)
 		{
