@@ -18,8 +18,9 @@ public static partial class RuntimeCVarsGodot
         new(Refii.Textures.Engine_TextureBudget.Key, Category, RuntimeCVarType.String, "auto",
             "How large the world's textures may get in graphics memory. 'auto' goes by the card: 8 GB or more "
             + "keeps everything, about 6 GB takes Medium and about 4 GB Small. Medium enhances the world less. "
-            + "Small keeps the world's original textures, with less surface detail. Menus, HUD and text are never "
-            + "made smaller. Takes effect at the next launch.",
+            + "Small keeps the world's original textures, with less surface detail; in Classic Godot that "
+            + "includes the ground, which the other looks keep enhanced. Menus, HUD and text are never made smaller. "
+            + "Takes effect at the next launch.",
             "auto|Automatic,full|Full,medium|Medium,small|Small",
             Capabilities: SettingCapabilities.DesktopWindow,
             ApplyTiming: SettingApplyTiming.NextLaunch),

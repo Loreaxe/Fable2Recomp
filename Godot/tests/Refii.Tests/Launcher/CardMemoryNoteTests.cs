@@ -39,6 +39,14 @@ public sealed class CardMemoryNoteTests
 		AssertThat(Note(Look("modern"), 2048)!).Contains("Low preset");
 	}
 
+	/// <summary>Classic Godot loads the ground as it loads everything else, so Small takes the enhancement from it too.</summary>
+	[TestCase]
+	public void TheTextureSizeSaysThatItReachesTheGroundInClassicGodot()
+	{
+		AssertThat(RuntimeCVarSet.TryGet(Engine_TextureBudget.Key, out RuntimeCVarDefinition? size)).IsTrue();
+		AssertThat(size!.Description).Contains("in Classic Godot that includes the ground");
+	}
+
 	[TestCase]
 	public void NoNoteWhereItFitsOrTheCardIsNotKnown()
 	{
