@@ -365,9 +365,15 @@ public static class Engine_TexLibrary
 				}
 			}
 
-			ImageTexture texture = Engine_TextureUpload.CreateTextureOnMainThread(_cpuImage, world: true);
-			long dataBytes = Math.Max(256L, _cpuImage.GetDataSize());
+			// Classic Emulated, the scene hidden: the small image goes up in place of the full one.
+			long fullBytes = _cpuImage.GetDataSize();
+			Engine_SceneTextureRest.SmallImage? small = Engine_SceneTextureRest.SmallOf(_cpuImage, _semantic, HasAlpha);
+			Image? smallImage = small is not null && Engine_SceneTextureRest.Resting ? small.Make() : null;
+			Image uploaded = smallImage ?? _cpuImage;
+			ImageTexture texture = Engine_TextureUpload.CreateTextureOnMainThread(uploaded, world: true);
+			long dataBytes = Math.Max(256L, uploaded.GetDataSize());
 			ulong tracedId = texture.GetRid().Id;
+			Entry createdEntry;
 
 			lock (Gate)
 			{
@@ -376,6 +382,7 @@ public static class Engine_TexLibrary
 					raced.LastAccess = NextAccess();
 					texture.Dispose();
 					Ready = raced.Texture;
+					Engine_TextureUpload.RetireTransientImage(smallImage);
 					if (_temporaries?.TryTransfer(_cpuImage) == true)
 					{
 						Engine_TextureUpload.RetireTransientImage(_cpuImage);
@@ -385,8 +392,8 @@ public static class Engine_TexLibrary
 				}
 
 				FailedUntil.Remove(_memKey);
-				Held(texture, _cpuImage);
-				var createdEntry = new Entry
+				Held(texture, uploaded);
+				createdEntry = new Entry
 				{
 					Texture = texture,
 					HasAlpha = HasAlpha,
@@ -402,7 +409,13 @@ public static class Engine_TexLibrary
 				LibraryEntries.AddOrUpdate(texture, createdEntry);
 			}
 
+			if (small is not null)
+			{
+				TrackRest(createdEntry, texture, small, smallImage is not null, fullBytes);
+			}
+
 			Ready = texture;
+			Engine_TextureUpload.RetireTransientImage(smallImage);
 			if (_temporaries?.TryTransfer(_cpuImage) == true)
 			{
 				Engine_TextureUpload.RetireTransientImage(_cpuImage);
@@ -454,12 +467,7 @@ public static class Engine_TexLibrary
 		var temporary = new Engine_TextureTemporaries();
 		try
 		{
-			byte[]? source = null;
-			string? learnedBaseKey = null;
-			bool preEnhanced = false;
-			Image? image = temporary.Own(Engine_TexUploadCache.TryServe(path, read, out Engine_TexSourceKeys.Ticket upload, out bool decodedAlpha));
-			image ??= temporary.Own(Decode(path, semantic, read, out decodedAlpha, out source, out learnedBaseKey, out preEnhanced));
-
+			Image? image = LoadForUpload(path, semantic, read, temporary, out bool decodedAlpha, out bool enhanced);
 			if (image is null)
 			{
 				temporary.Dispose();
@@ -473,18 +481,7 @@ public static class Engine_TexLibrary
 				return new PreparedTexture(null, false);
 			}
 
-			bool enhanced = preEnhanced;
-			if (!enhanced && image is not null && source is not null && Engine_TexEnhance.Enabled &&
-				Engine_TexSemantic.For(semantic).Filter != TexFilterClass.None &&
-				EnhanceDecoded(source, image, semantic, decodedAlpha, path, compress: true, cacheOnly: true, baseKey: learnedBaseKey)
-					is { } generated)
-			{
-				image = temporary.Own(generated);
-				enhanced = true;
-			}
-
-			image = temporary.Own(Engine_TexUploadCache.Remember(upload, image, decodedAlpha));
-			if (image is null || image.IsEmpty())
+			if (image.IsEmpty())
 			{
 				temporary.Dispose();
 				return new PreparedTexture(null, decodedAlpha);
@@ -498,6 +495,105 @@ public static class Engine_TexLibrary
 			temporary.Dispose();
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// The image a texture is uploaded with: the upload cache's, else the decoded one, or its enlarged version where
+	/// that is already on disk. Owned by <paramref name="temporary"/>. Null when nothing decodes; any thread.
+	/// </summary>
+	private static Image? LoadForUpload(
+		string path, TexSemantic semantic, Func<string, byte[]?> read, Engine_TextureTemporaries temporary,
+		out bool decodedAlpha, out bool enhanced)
+	{
+		byte[]? source = null;
+		string? learnedBaseKey = null;
+		enhanced = false;
+		Image? image = temporary.Own(Engine_TexUploadCache.TryServe(path, read, out Engine_TexSourceKeys.Ticket upload, out decodedAlpha));
+		image ??= temporary.Own(Decode(path, semantic, read, out decodedAlpha, out source, out learnedBaseKey, out enhanced));
+		if (image is null)
+		{
+			return null;
+		}
+
+		if (!enhanced && source is not null && Engine_TexEnhance.Enabled &&
+			Engine_TexSemantic.For(semantic).Filter != TexFilterClass.None &&
+			EnhanceDecoded(source, image, semantic, decodedAlpha, path, compress: true, cacheOnly: true, baseKey: learnedBaseKey)
+				is { } generated)
+		{
+			image = temporary.Own(generated)!;
+			enhanced = true;
+		}
+
+		return temporary.Own(Engine_TexUploadCache.Remember(upload, image, decodedAlpha)) ?? image;
+	}
+
+	/// <summary>
+	/// Lets a texture rest while Classic Emulated hides the scene. What is handed over holds the entry weakly, as
+	/// the entry holds the texture: a texture the cache has dropped must be able to go.
+	/// </summary>
+	private static void TrackRest(
+		Entry entry, ImageTexture texture, Engine_SceneTextureRest.SmallImage small, bool isSmall, long fullBytes)
+	{
+		var weak = new WeakReference<Entry>(entry);
+		(string path, TexSemantic semantic, Func<string, byte[]?> read) = (entry.Path, entry.Semantic, entry.Read);
+		Engine_SceneTextureRest.Track(
+			texture, small, isSmall, fullBytes, semantic,
+			() => LoadFull(path, semantic, read, weak),
+			bytes =>
+			{
+				if (weak.TryGetTarget(out Entry? live))
+				{
+					NoteSize(live, bytes);
+				}
+			});
+	}
+
+	/// <summary>The full image of a texture that rests (<see cref="Engine_SceneTextureRest"/>). Any thread.</summary>
+	private static Engine_SceneTextureRest.Full? LoadFull(
+		string path, TexSemantic semantic, Func<string, byte[]?> read, WeakReference<Entry> weak)
+	{
+		using var temporary = new Engine_TextureTemporaries();
+		Image? image = LoadForUpload(path, semantic, read, temporary, out _, out bool enhanced);
+		if (image is null || image.IsEmpty())
+		{
+			return null;
+		}
+
+		if (!temporary.TryTransfer(image))
+		{
+			image = (Image)image.Duplicate(); // the upload cache's own
+		}
+
+		return new Engine_SceneTextureRest.Full(image, () =>
+		{
+			if (!weak.TryGetTarget(out Entry? entry))
+			{
+				return;
+			}
+
+			lock (Gate)
+			{
+				if (entry.State != EnhancementState.Declined)
+				{
+					entry.State = enhanced ? EnhancementState.Enhanced : EnhancementState.None;
+				}
+			}
+
+			// It was not asked for while the texture was small.
+			RequestEnhanced(path, semantic, TexPriority.Scene, read);
+		});
+	}
+
+	/// <summary>Counts what an entry's texture holds from now on.</summary>
+	private static void NoteSize(Entry entry, long bytes)
+	{
+		bytes = Math.Max(256L, bytes);
+		lock (Gate)
+		{
+			entry.ApproxBytes = bytes;
+		}
+
+		Refii.Core.Engine_TracedMemory.Resize(TracedPool, entry.TracedRidId, (ulong)bytes);
 	}
 
 	/// <summary>
@@ -558,7 +654,8 @@ public static class Engine_TexLibrary
 		{
 			if (!Live.TryGetValue(memKey, out Entry? entry) ||
 				entry.Target is null ||
-				entry.State != EnhancementState.None)
+				entry.State != EnhancementState.None ||
+				Engine_SceneTextureRest.IsSmall(entry.Texture))
 			{
 				return;
 			}
@@ -591,7 +688,8 @@ public static class Engine_TexLibrary
 		{
 			foreach ((string memKey, Entry entry) in Live)
 			{
-				if (entry.Target is null)
+				// A resting texture takes the setting as it is when it comes back.
+				if (entry.Target is null || Engine_SceneTextureRest.IsSmall(entry.Texture))
 				{
 					continue;
 				}
@@ -633,6 +731,7 @@ public static class Engine_TexLibrary
 	{
 		Interlocked.Exchange(ref _syncUiEnhancedBytesThisFrame, 0);
 		Interlocked.Exchange(ref _pumpedBytesThisFrame, 0);
+		Engine_SceneTextureRest.Pump();
 		int applied = 0;
 		long startStamp = System.Diagnostics.Stopwatch.GetTimestamp();
 		long maxTicks = (long)(1.5 * (System.Diagnostics.Stopwatch.Frequency / 1000.0));
@@ -896,6 +995,7 @@ public static class Engine_TexLibrary
 
 			image = Fitted(image, entry.Semantic);
 			Engine_TextureUpload.SetImage(texture, image, world: true, allowD3D12Replace: false);
+			Engine_SceneTextureRest.Uploaded(texture, image, entry.Semantic, hasAlpha);
 			long refreshedBytes = Math.Max(256L, image.GetDataSize());
 			Engine_TextureUpload.RetireTransientImage(image);
 			lock (Gate)
@@ -1541,6 +1641,9 @@ public static class Engine_TexLibrary
 
 		public bool IsAuthored { get; }
 
+		/// <summary>Builds the same pack again, for a texture that rests while the scene is hidden.</summary>
+		public Func<Image?>? Rebuild { get; init; }
+
 		public long EstimatedBytes =>
 			_sharedPayload is not null ? Math.Max(4096L, _sharedPayload.Data.LongLength)
 			: _cpuImage is null || _cpuImage.IsEmpty() ? 0L
@@ -1719,6 +1822,17 @@ public static class Engine_TexLibrary
 				}
 			}
 
+			Engine_SceneTextureRest.SmallImage? small = Rebuild is null
+				? null
+				: Engine_SceneTextureRest.SmallOf(_cpuImage, TexSemantic.Orm, hasAlpha: false);
+			long fullBytes = small is null ? 0L : _cpuImage!.GetDataSize();
+			bool resting = small is not null && Engine_SceneTextureRest.Resting;
+			if (resting)
+			{
+				Engine_TextureUpload.RetireTransientImage(_cpuImage);
+				_cpuImage = small!.Make();
+			}
+
 			ImageTexture? built = _cpuImage is null || _cpuImage.IsEmpty()
 				? null
 				: Engine_TextureUpload.CreateTextureOnMainThread(_cpuImage);
@@ -1736,6 +1850,7 @@ public static class Engine_TexLibrary
 				_cpuImage = null;
 			}
 
+			OrmEntry createdEntry;
 			lock (Gate)
 			{
 				if (LiveOrm.TryGetValue(_ormCacheKey, out OrmEntry? raced))
@@ -1750,7 +1865,7 @@ public static class Engine_TexLibrary
 				}
 
 				Held(built, uploadedCpuImage);
-				LiveOrm[_ormCacheKey] = new OrmEntry
+				LiveOrm[_ormCacheKey] = createdEntry = new OrmEntry
 				{
 					Texture = built,
 					HasHeight = HasHeight,
@@ -1758,6 +1873,21 @@ public static class Engine_TexLibrary
 					LastAccess = NextAccess(),
 					TracedRidId = tracedId,
 				};
+			}
+
+			if (built is not null && small is not null && Rebuild is { } rebuild)
+			{
+				var weak = new WeakReference<OrmEntry>(createdEntry); // it holds the texture
+				Engine_SceneTextureRest.Track(
+					built, small, resting, fullBytes, TexSemantic.Orm,
+					() => rebuild() is { } full && !full.IsEmpty() ? new Engine_SceneTextureRest.Full(full, null) : null,
+					bytes =>
+					{
+						if (weak.TryGetTarget(out OrmEntry? live))
+						{
+							NoteSize(live, bytes);
+						}
+					});
 			}
 
 			Ready = built;
@@ -2043,7 +2173,23 @@ public static class Engine_TexLibrary
 			return new PreparedOrm(null, packedHeight, isAuthored: false);
 		}
 
-		return new PreparedOrm(packed, packedHeight, isAuthored: false, memKey, cacheNullOrmResult: true);
+		return new PreparedOrm(packed, packedHeight, isAuthored: false, memKey, cacheNullOrmResult: true)
+		{
+			Rebuild = () => BuildOrmImage(
+				path, normal, id, powerMin, powerMax, aoStrength, metallicStrength, withHeight, read, out _),
+		};
+	}
+
+	/// <summary>Counts what a pack's texture holds from now on.</summary>
+	private static void NoteSize(OrmEntry entry, long bytes)
+	{
+		bytes = Math.Max(256L, bytes);
+		lock (Gate)
+		{
+			entry.ApproxBytes = bytes;
+		}
+
+		Refii.Core.Engine_TracedMemory.Resize(TracedPool, entry.TracedRidId, (ulong)bytes);
 	}
 
 	/// <summary>
@@ -2390,7 +2536,7 @@ public static class Engine_TexLibrary
 		}
 
 		dispose = true;
-		return Refii.Core.Engine_ServerSyncs.Image(texture);
+		return Engine_SceneTextureRest.FullImage(texture) ?? Refii.Core.Engine_ServerSyncs.Image(texture);
 	}
 
 	/// <summary>Run totals: composed ORMs packed, answered by identity, answered by content.</summary>
@@ -3159,6 +3305,12 @@ public static class Engine_TexLibrary
 					}
 
 					Engine_TextureUpload.SetImage(target, image, world: true);
+					if (!Engine_SceneTextureRest.Uploaded(target, image, entry.Semantic, entry.HasAlpha) &&
+						Engine_SceneTextureRest.SmallOf(image, entry.Semantic, entry.HasAlpha) is { } small)
+					{
+						// Too small to rest before it was enlarged.
+						TrackRest(entry, target, small, isSmall: false, image.GetDataSize());
+					}
 					Engine_TextureUpload.RetireTransientImage(image);
 					retired = true;
 					long swappedBytes = Math.Max(256L, image.GetDataSize());

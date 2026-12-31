@@ -149,8 +149,14 @@ public static class Engine_UiStageMaterial
 	}
 
 	/// <summary>A texture slot (diffuse, normal, specular, self-illumination) as the material binds it.</summary>
-	private static Texture2D? Texture(ShaderMaterial material, int slot) =>
-		material.GetShaderParameter(Refii.Models.Engine_ClassicMaterial.TextureParameter(material, slot)).As<Texture2D>();
+	private static Texture2D? Texture(ShaderMaterial material, int slot) => Kept(material.GetShaderParameter(Refii.Models.Engine_ClassicMaterial.TextureParameter(material, slot)).As<Texture2D>());
+
+	/// <summary>In Classic Emulated the world's textures may be small; one a menu shows comes back in full.</summary>
+	private static Texture2D? Kept(Texture2D? texture)
+	{
+		Refii.Textures.Engine_SceneTextureRest.Keep(texture);
+		return texture;
+	}
 
 	private static bool Flag(ShaderMaterial material, StringName name)
 	{
