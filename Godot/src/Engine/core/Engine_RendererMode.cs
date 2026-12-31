@@ -95,8 +95,8 @@ public static class Engine_RendererMode
     }
 
     /// <summary>
-    /// True when the user requested Classic lighting on a title that does not support Classic shaders,
-    /// causing the session to fall back to Modern (Fable).
+    /// True when the user requested Classic lighting on a title that does not support Classic shaders
+    /// (such as Fable 3), causing the session to fall back to Modern (Fable).
     /// </summary>
     public static bool ClassicFallbackToModernFable
     {

@@ -387,7 +387,7 @@ public partial class SettingsPanel : VBoxContainer
 
 	internal const string ClassicLookOptionText = "Classic Godot (Experimental)";
 	internal const string ClassicLookExperimentalTooltip =
-		"Some colours are still wrong; Modern is recommended.";
+		"Some colours are still wrong; Modern is recommended. Fable 2 only: Fable 3 starts in Modern (Fable).";
 
 	internal const string OriginalLookOptionText = "Classic (Experimental)";
 	internal const string OriginalLookExperimentalTooltip =

@@ -107,10 +107,10 @@ public sealed class P1RendererModeBoundaryTests
     }
 
     [TestCase]
-    public void ClassicRequest_DrawsClassicInBothGames_WithoutTheDepthPrepass()
+    public void Fable3ClassicRequest_FallsBackToModernFable_AndKeepsDepthPrepass()
     {
         AssertThat(Engine_Title.Fable2.SupportsClassicShaders).IsTrue();
-        AssertThat(Engine_Title.Fable3.SupportsClassicShaders).IsTrue();
+        AssertThat(Engine_Title.Fable3.SupportsClassicShaders).IsFalse();
 
         Engine_RendererMode.ComputeFor(
             Engine_Title.Fable3,
@@ -119,9 +119,9 @@ public sealed class P1RendererModeBoundaryTests
             out bool f3Modern,
             out bool f3Classic,
             out bool f3Fallback);
-        AssertThat(f3Modern).IsFalse();
-        AssertThat(f3Classic).IsTrue();
-        AssertThat(f3Fallback).IsFalse();
+        AssertThat(f3Modern).IsTrue();
+        AssertThat(f3Classic).IsFalse();
+        AssertThat(f3Fallback).IsTrue();
 
         Engine_RendererMode.ComputeFor(
             Engine_Title.Fable2,
@@ -137,13 +137,16 @@ public sealed class P1RendererModeBoundaryTests
         Engine_Title.Active = Engine_Title.Fable3;
         Environment.SetEnvironmentVariable("REFII_LIGHTING_MODEL", "classic");
         Engine_Switches.Invalidate();
-        AssertThat(Engine_RendererMode.ModernModel).IsFalse();
-        AssertThat(Engine_RendererMode.ClassicFallbackToModernFable).IsFalse();
+        AssertThat(Engine_RendererMode.ModernModel).IsTrue();
+        AssertThat(Engine_RendererMode.ClassicActive).IsFalse();
+        AssertThat(Engine_RendererMode.ClassicFallbackToModernFable).IsTrue();
+        AssertThat(Engine_PostFxParams.FilmicCurve).IsFalse();
+        AssertThat(Engine_PostFxParams.FableStyleTonemap).IsTrue();
 
         var classicConfig = new Dictionary<string, string> { ["lighting_model"] = "classic" };
         string f3RendererCfg = GameChildProcess.BuildRendererSettingsContent(classicConfig, title: Engine_Title.Fable3);
         string f2RendererCfg = GameChildProcess.BuildRendererSettingsContent(classicConfig, title: Engine_Title.Fable2);
-        AssertThat(f3RendererCfg.Contains("driver/depth_prepass/enable=false", StringComparison.Ordinal)).IsTrue();
+        AssertThat(f3RendererCfg.Contains("driver/depth_prepass/enable=false", StringComparison.Ordinal)).IsFalse();
         AssertThat(f2RendererCfg.Contains("driver/depth_prepass/enable=false", StringComparison.Ordinal)).IsTrue();
     }
 }
