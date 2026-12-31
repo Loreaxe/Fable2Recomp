@@ -287,6 +287,11 @@ public sealed class WaterMeshAndQualityTests
 		string raw = File.ReadAllText(shaderPath);
 		string clean = StripShaderComments(raw);
 
+		// Path traced, the reflection goes only where the engine runs light() in its place (4.8-refii2 and its
+		// RAY_FADE_AVAILABLE): on 4.8-refii1 it is the water's one highlight.
+		AssertThat(Regex.Matches(clean, @"\bSPECULAR\s*=").Count).IsEqual(1);
+		AssertThat(Regex.IsMatch(clean, @"#if defined\(RT\) && defined\(RAY_FADE_AVAILABLE\)\s*SPECULAR = 0\.0;\s*#endif")).IsTrue();
+
 		// Forward+ transparent shader: zero `discard;` anywhere, lit (not `unshaded`), and `fog_disabled`
 		// so localized 3D FogVolume mist boxes never project hard edges onto distant VistaOcean.
 		AssertThat(Regex.IsMatch(clean, @"\bdiscard\s*;")).IsFalse();

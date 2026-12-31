@@ -61,6 +61,19 @@ public static class Engine_RayTracing
 	public const string EngineReachSetting = "rendering/pathtracing/ambient_light_reach";
 	public const string EngineMaterialOcclusionSetting = "rendering/pathtracing/use_material_ambient_occlusion";
 
+	private static bool? _engineHasShadeFill;
+
+	/// <summary>
+	/// Whether the running engine has the three settings above (4.8-refii2 does, 4.8-refii1 does not).
+	/// Without them the picture is traced as it always was, and the launcher shows no switch for it.
+	/// </summary>
+	public static bool EngineHasShadeFill => _engineHasShadeFill ??=
+		Engine_EngineSettings.Has(EngineAmbientSetting) && Engine_EngineSettings.Has(EngineReachSetting) &&
+		Engine_EngineSettings.Has(EngineMaterialOcclusionSetting);
+
+	/// <summary>States the engine for a test; null asks it again.</summary>
+	internal static void SetEngineHasShadeFillForTests(bool? has) => _engineHasShadeFill = has;
+
 	/// <summary>What the three engine settings are set to. Pure. Off and zero are the engine's own defaults.</summary>
 	public static (bool UseAmbient, float Reach, bool MaterialOcclusion) ShadeFillValues(bool traces, bool shadeFill) =>
 		traces && shadeFill ? (true, ShadeFillReachMetres, true) : (false, 0f, false);
@@ -702,8 +715,7 @@ public static class Engine_RayTracing
 	/// <summary>Writes the engine's three shade fill settings; they are read by the renderer every frame.</summary>
 	private static void ApplyShadeFill(bool traces, bool shadeFill)
 	{
-		if (!ProjectSettings.HasSetting(EngineAmbientSetting) || !ProjectSettings.HasSetting(EngineReachSetting) ||
-			!ProjectSettings.HasSetting(EngineMaterialOcclusionSetting))
+		if (!EngineHasShadeFill)
 		{
 			// An engine build from before the shade fill: the picture is traced as it was.
 			return;

@@ -651,6 +651,13 @@ public static class RuntimeConfig
             return false;
         }
 
+        // An engine without the shade fill (before 4.8-refii2) would do nothing with the switch.
+        if (definition.Name == Refii.Lighting.Engine_RayTracing.ShadeFillKey &&
+            !Refii.Lighting.Engine_RayTracing.EngineHasShadeFill)
+        {
+            return false;
+        }
+
         return ShouldWriteCVar(definition);
     }
 

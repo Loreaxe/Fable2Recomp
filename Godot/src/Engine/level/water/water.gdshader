@@ -869,8 +869,10 @@ float water_directional_ray_vis(
 #endif
 
 void fragment() {
-#ifdef RT
+#if defined(RT) && defined(RAY_FADE_AVAILABLE)
 	// Path traced: the reflections are in EMISSION and the glitter in light(). A traced reflection comes on top of both.
+	// Only on an engine that runs light() on traced hits. That came with RAY_FADE_AVAILABLE, its own define, in
+	// 4.8-refii2; before it the traced reflection is the only highlight the water has.
 	SPECULAR = 0.0;
 #endif
 	// Evaluate local & world XZ derivatives unconditionally before any control flow (DXIL rule).

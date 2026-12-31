@@ -458,13 +458,8 @@ public static class Engine_PostFxParams
 
     private static readonly Lazy<bool> DetectedEngineWideGamutSwitch = new(() =>
     {
-        if (Refii.Core.Engine_AppRoot.IsTestHost)
-        {
-            return false;
-        }
-
         // Not in the editor: a value set there could be saved into project.godot.
-        try { return !Engine.IsEditorHint() && ProjectSettings.HasSetting(EngineWideGamutSetting); } catch { return false; }
+        try { return Refii.Core.Engine_EngineSettings.Has(EngineWideGamutSetting) && !Engine.IsEditorHint(); } catch { return false; }
     });
 
     /// <summary>True when the running engine has <see cref="EngineWideGamutSetting"/>.</summary>

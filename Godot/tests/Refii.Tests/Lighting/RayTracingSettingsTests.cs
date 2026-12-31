@@ -183,6 +183,54 @@ public class RayTracingSettingsTests
         }
     }
 
+    /// <summary>4.8-refii1 has no shade fill: a switch that does nothing is not shown. The key keeps its value in the file.</summary>
+    [TestCase]
+    public void TestShadeFillIsShownOnlyOnAnEngineThatHasIt()
+    {
+        SettingCapabilities? before = SettingMetadata.CapabilitiesOverride;
+        SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
+        try
+        {
+            AssertThat(RuntimeCVarSet.TryGet(Engine_RayTracing.ShadeFillKey, out RuntimeCVarDefinition? fill)).IsTrue();
+            AssertThat(RuntimeCVarSet.TryGet(Engine_RayTracing.ScaleKey, out RuntimeCVarDefinition? scale)).IsTrue();
+            foreach (bool has in new[] { true, false })
+            {
+                Engine_RayTracing.SetEngineHasShadeFillForTests(has);
+                AssertThat(RuntimeConfig.ShouldShowCVar(fill!)).IsEqual(has);
+                AssertThat(RuntimeConfig.ShouldWriteCVar(fill!)).IsTrue();
+                AssertThat(RuntimeConfig.ShouldShowCVar(scale!)).IsTrue();
+            }
+        }
+        finally
+        {
+            Engine_RayTracing.SetEngineHasShadeFillForTests(null);
+            SettingMetadata.CapabilitiesOverride = before;
+        }
+    }
+
+    /// <summary>
+    /// project.godot states settings that only a newer engine has, and HasSetting is true for them on every
+    /// engine: what counts is whether the engine itself defines one.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TestASettingOnlyTheProjectStatesIsNotTheEngines()
+    {
+        const string Foreign = "rendering/pathtracing/refii_test_only";
+        Godot.ProjectSettings.SetSetting(Foreign, true);
+        try
+        {
+            AssertThat(Godot.ProjectSettings.HasSetting(Foreign)).IsTrue();
+            AssertThat(Refii.Core.Engine_EngineSettings.Has(Foreign)).IsFalse();
+            AssertThat(Refii.Core.Engine_EngineSettings.Has("rendering/viewport/hdr_2d")).IsTrue();
+            AssertThat(Refii.Core.Engine_EngineSettings.Has("rendering/viewport/refii_no_such_setting")).IsFalse();
+        }
+        finally
+        {
+            Godot.ProjectSettings.SetSetting(Foreign, default);
+        }
+    }
+
     [TestCase]
     public void TestShadeFillIsOnByDefaultAndOnlyWhileTracing()
     {
