@@ -7,7 +7,7 @@ namespace Refii.Models;
 
 /// <summary>
 /// Gives every Fable 3 placement its row of <see cref="Engine_ClassicOwnerRows"/>: the ambient of a
-/// probe-lit draw (AMB2), the baked lamps around it, and the sphere a Fresnel material's distance is measured from.
+/// probe-lit draw (AMB2), the baked lamps around it and the highlights of two of them, and the sphere a Fresnel material's distance is measured from.
 /// </summary>
 /// <remarks>
 /// THE TITLE'S RULE. Only a mesh of GlobalLightingMode 1 takes a sample (`sub_82210AE0`
@@ -27,7 +27,7 @@ namespace Refii.Models;
 /// moving owner is sampled every <see cref="Step"/>, both at its sphere's centre.
 ///
 /// KNOWN GAPS: a placed prop's ambient is sampled at its origin, because it is stored before its model
-/// is read; the static specular of the two nearest baked lamps (STSP, g_SpecularLights) is not fed.
+/// is read; a primitive of a mesh group shares its group's lamps in the title, and here has its own.
 /// </remarks>
 public static class Engine_ClassicOwnersFable3
 {
@@ -38,6 +38,7 @@ public static class Engine_ClassicOwnersFable3
         None = 0,
         Ambient = 1,
         Sphere = 2,
+        Specular = 4,
     }
 
     /// <summary>How far an owner moves, in metres, before it is lit again.</summary>
@@ -50,8 +51,9 @@ public static class Engine_ClassicOwnersFable3
     public static readonly StringName ReadsMeta = "xenos_owner_reads";
 
     /// <summary>What a mesh of <paramref name="globalLightingMode"/> reads with this material.</summary>
-    public static Reads For(byte globalLightingMode, int ambient, bool fresnel) =>
-        (globalLightingMode == 1 && ambient == 2 ? Reads.Ambient : Reads.None) | (fresnel ? Reads.Sphere : Reads.None);
+    public static Reads For(byte globalLightingMode, int ambient, bool fresnel, bool specular = false) =>
+        (globalLightingMode == 1 && ambient == 2 ? Reads.Ambient : Reads.None) | (fresnel ? Reads.Sphere : Reads.None) |
+        (specular ? Reads.Specular : Reads.None);
 
     /// <summary>
     /// Whether such a mesh takes the baked lamps. The gate is the ambient's (0x82C89474..0x82C89488;
@@ -69,6 +71,7 @@ public static class Engine_ClassicOwnersFable3
         public Reads Reads;
         public int Row, Rows;
         public Vector3[]? Sample;
+        public Vector4[]? Shine;
         public Vector4 Sphere;
         public bool Hooked;
     }
@@ -112,6 +115,31 @@ public static class Engine_ClassicOwnersFable3
         return added == 0 ? null : all;
     }
 
+    /// <summary>The two lamps each copy's highlights come from, eight rows a copy; null where no copy has any.</summary>
+    private static Vector4[]? ShineOf(GeometryInstance3D node, State state, int copies)
+    {
+        if (Engine_ClassicBakedLamps.Count == 0 || !node.IsInsideTree())
+        {
+            return null;
+        }
+        const int each = Engine_ClassicBakedLamps.SpecularRows;
+        var all = new Vector4[copies * each];
+        Transform3D world = node.GlobalTransform;
+        Vector3 centre = ModelCentre(state.Sphere);
+        MultiMesh? batch = copies > 1 ? (node as MultiMeshInstance3D)?.Multimesh : null;
+        Aabb box = (batch?.Mesh ?? (node as MeshInstance3D)?.Mesh ?? (node as MultiMeshInstance3D)?.Multimesh?.Mesh)?.GetAabb() ?? default;
+        int found = 0;
+        for (int i = 0; i < copies; i++)
+        {
+            Transform3D stands = batch is not null ? world * batch.GetInstanceTransform(i) : world;
+            Aabb there = stands * box;
+            Vector3 low = Refii.Core.Engine_GuestCoords.GodotToGuest(there.Position), high = Refii.Core.Engine_GuestCoords.GodotToGuest(there.End);
+            Vector3 at = Refii.Core.Engine_GuestCoords.GodotToGuest(batch is null && state.Centre is { } placed ? placed : stands * centre);
+            found += Engine_ClassicBakedLamps.Nearest(at, new Aabb(low.Min(high), (high - low).Abs()), all.AsSpan(i * each, each));
+        }
+        return found == 0 ? null : all;
+    }
+
     /// <summary>
     /// Applies or refreshes the placement's row; cheap when nothing changed. Main thread, from the
     /// per-instance lighting seam (Engine_ClassicTransfer.Apply).
@@ -152,9 +180,10 @@ public static class Engine_ClassicOwnersFable3
             : null;
         bool perCopy = copies > 1 && sample is not null && sample.Length == copies * Engine_ClassicOwnerRows.Harmonics;
         Vector3[]? lamps = (state.Reads & Reads.Ambient) != 0 ? LampsOf(node, state, copies) : null;
+        Vector4[]? shine = (state.Reads & Reads.Specular) != 0 ? ShineOf(node, state, copies) : null;
         // One lamp near one copy is enough for each to want its own row.
-        int rows = perCopy || (copies > 1 && lamps is not null) ? copies : 1;
-        if (!swapped && state.Row != 0 && state.Rows == rows && Same(sample, state.Sample) && Same(lamps, state.Lamps))
+        int rows = perCopy || (copies > 1 && (lamps is not null || shine is not null)) ? copies : 1;
+        if (!swapped && state.Row != 0 && state.Rows == rows && Same(sample, state.Sample) && Same(lamps, state.Lamps) && Same(shine, state.Shine))
         {
             return;
         }
@@ -184,10 +213,12 @@ public static class Engine_ClassicOwnersFable3
             Engine_ClassicOwnerRows.Write(state.Row + r,
                 sample is null ? default : sample.AsSpan(perCopy ? r * each : 0, each),
                 state.Sphere,
-                lamps is null ? default : lamps.AsSpan(r * each, each));
+                lamps is null ? default : lamps.AsSpan(r * each, each),
+                shine is null ? default : shine.AsSpan(r * Engine_ClassicBakedLamps.SpecularRows, Engine_ClassicBakedLamps.SpecularRows));
         }
         state.Sample = sample;
         state.Lamps = lamps;
+        state.Shine = shine;
         node.SetInstanceShaderParameter(Engine_ClassicOwnerRows.RowUniform, rows > 1 ? -state.Row : state.Row);
     }
 
@@ -206,7 +237,7 @@ public static class Engine_ClassicOwnersFable3
         --Count;
     }
 
-    private static bool Same(Vector3[]? a, Vector3[]? b) =>
+    private static bool Same<T>(T[]? a, T[]? b) where T : IEquatable<T> =>
         ReferenceEquals(a, b) || (a is not null && b is not null && a.AsSpan().SequenceEqual(b));
 
     private static Reads ReadsOf(Mesh mesh)

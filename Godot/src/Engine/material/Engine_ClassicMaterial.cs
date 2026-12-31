@@ -310,8 +310,7 @@ public static class Engine_ClassicMaterial
     /// A Fable 3 material's base draw as tokens (Engine_ClassicTokensFable3 states each axis and
     /// its source). The base is one light and no mist, as Fable 2's base is BLT1 MIST0; the light
     /// groups re-key both. The axes the owner states per placement and nothing here feeds yet —
-    /// colour morph (owner+0xD4), static specular (owner+0x2E0), SH lights (owner+0x250), the
-    /// repeated item's collision byte (+0x1F) and the repeated material's wind byte (+338) —
+    /// colour morph (owner+0xD4), the repeated item's collision byte (+0x1F) and the repeated material's wind byte (+338) —
     /// are 0, and the ambient is the mesh's own (<see cref="Engine_ClassicTokensFable3.AmbientFor"/>,
     /// unlit by a lightmap: a lightmapped placement re-keys to AMB3 through <see cref="WithAmbient"/>).
     /// </summary>
@@ -337,10 +336,12 @@ public static class Engine_ClassicMaterial
                 break;
             default:
                 pixelTokens = Engine_ClassicTokensFable3.StandardPixelTokens(
-                    ambient, 1, false, false, specular, false,
-                    // SH is the owner's count of folded lamps. Its owners share a material, so a mesh
-                    // that takes them always asks, and one no lamp reaches reads zeros.
-                    Engine_ClassicOwnersFable3.TakesLamps(info?.GlobalLightingMode ?? 0, ambient), material.FresnelClass,
+                    // STSP and SH are the owner's counts of lamps. Its owners share a material, so a mesh
+                    // that takes them always asks, and one no lamp reaches reads zeros. An AMB2 surface
+                    // with highlights asks for both: the bank compiled the two together.
+                    ambient, 1, false, false, specular, specular,
+                    Engine_ClassicOwnersFable3.TakesLamps(info?.GlobalLightingMode ?? 0, ambient) || (specular && ambient == 2),
+                    material.FresnelClass,
                     material.SelfIllumination.Length != 0, material.EnvironmentMap.Length != 0);
                 vertexTokens = Engine_ClassicTokensFable3.StandardVertexTokens(ambient, false, specular);
                 break;
@@ -521,7 +522,8 @@ public static class Engine_ClassicMaterial
         {
             byte lighting = info?.GlobalLightingMode ?? 0;
             ownerReads = Engine_ClassicOwnersFable3.For(lighting,
-                Engine_ClassicTokensFable3.AmbientFor(lighting, false), material.FresnelClass);
+                Engine_ClassicTokensFable3.AmbientFor(lighting, false), material.FresnelClass,
+                Engine_ClassicTokensFable3.SpecularStated(material));
             if (ownerReads != Engine_ClassicOwnersFable3.Reads.None)
             {
                 defines = Engine_ClassicOwnerRows.Define;

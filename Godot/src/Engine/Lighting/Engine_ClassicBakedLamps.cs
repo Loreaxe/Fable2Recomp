@@ -22,6 +22,12 @@ namespace Refii.Lighting;
 /// flicker and no fade by distance: its frame update returns at once (`CPrimitiveInstanceLight_vf24`).
 /// The box test needs no copy here: a lamp that fails it is out of range and adds nothing.
 ///
+/// THE SPECULAR (g_SpecularLights, STSP). A surface with a specular map also takes the highlight of
+/// two of them, lightmapped or not: of the lamps whose box touches the owner's, the two nearest to its
+/// sphere's centre (`sub_82CA1BD8`), each stating itself (`sub_82C8BDC0` a point, `sub_82C87038` a spot;
+/// `sub_82C9FFF8` the empty slot). <see cref="Nearest"/> writes the eight rows as they do. A spot's box
+/// is taken as its whole range's here, which can let in one that shines past the owner.
+///
 /// Deviations, stated: a lamp that a script switches keeps its authored state, and one that is
 /// also SpriteOnly, which the title would still fold, is not read at all.
 /// </remarks>
@@ -106,6 +112,78 @@ public static class Engine_ClassicBakedLamps
         into[7] += colour * (Weights[7] * d.X * d.Z);
         into[8] += colour * (Weights[8] * ((d.X * d.X) - (d.Y * d.Y)));
         return true;
+    }
+
+    /// <summary>The rows of g_SpecularLights.</summary>
+    public const int SpecularRows = 8;
+
+    /// <summary>
+    /// The two lamps nearest to <paramref name="centre"/> of those whose box touches
+    /// <paramref name="box"/> (guest axes) as g_SpecularLights: rows 0 and 1 the positions, 2 and 3 the
+    /// colours, 4 the falloff (1, 1, then 1 / range), 5 and 6 the way back up a spot's beam, 7 the cone
+    /// (its cosines, then 1 / (1 - cosine)). Returns how many there are; with none the rows are zeros.
+    /// </summary>
+    public static int Nearest(Vector3 centre, Aabb box, Span<Vector4> into)
+    {
+        into[..SpecularRows].Clear();
+        Lamp first = default, second = default;
+        float one = float.MaxValue, two = float.MaxValue;
+        foreach (Lamp[] lamps in Sets.Values)
+        {
+            foreach (Lamp lamp in lamps)
+            {
+                float squared = lamp.Position.DistanceSquaredTo(centre);
+                if (squared >= two || lamp.Range <= 0f || !Touches(lamp, box))
+                {
+                    continue;
+                }
+                if (squared < one)
+                {
+                    (second, two) = (first, one);
+                    (first, one) = (lamp, squared);
+                }
+                else
+                {
+                    (second, two) = (lamp, squared);
+                }
+            }
+        }
+        if (one == float.MaxValue)
+        {
+            return 0;
+        }
+        State(first, 0, into);
+        if (two == float.MaxValue)
+        {
+            into[1].W = 1f;
+            into[7].Y = -1f;
+            into[7].W = 1f;
+            return 1;
+        }
+        State(second, 1, into);
+        return 2;
+    }
+
+    private static bool Touches(in Lamp lamp, Aabb box)
+    {
+        Vector3 low = box.Position, high = box.End, at = lamp.Position;
+        float r = lamp.Range;
+        return at.X + r >= low.X && at.X - r <= high.X && at.Y + r >= low.Y && at.Y - r <= high.Y &&
+            at.Z + r >= low.Z && at.Z - r <= high.Z;
+    }
+
+    private static void State(in Lamp lamp, int slot, Span<Vector4> into)
+    {
+        into[slot] = new Vector4(lamp.Position.X, lamp.Position.Y, lamp.Position.Z, 1f);
+        into[2 + slot] = new Vector4(lamp.Colour.X, lamp.Colour.Y, lamp.Colour.Z, 0f);
+        into[4][slot] = 1f;
+        into[4][2 + slot] = 1f / lamp.Range;
+        if (lamp.Spot)
+        {
+            into[5 + slot] = new Vector4(-lamp.Direction.X, -lamp.Direction.Y, -lamp.Direction.Z, 0f);
+        }
+        into[7][slot] = lamp.Spot ? lamp.Cos : -1f;
+        into[7][2 + slot] = lamp.Spot && lamp.Cos < 1f ? 1f / (1f - lamp.Cos) : 1f;
     }
 
     /// <summary>The basis constants of bands 0, 1 and 2 times the cosine lobe's pi, 2 pi / 3 and pi / 4.</summary>

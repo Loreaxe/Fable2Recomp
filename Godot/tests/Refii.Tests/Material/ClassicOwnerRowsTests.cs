@@ -71,6 +71,7 @@ public class ClassicOwnerRowsTests
         AssertThat(Engine_ClassicOwnersFable3.For(1, 2, false)).IsEqual(Engine_ClassicOwnersFable3.Reads.Ambient);
         AssertThat(Engine_ClassicOwnersFable3.For(0, 2, false)).IsEqual(Engine_ClassicOwnersFable3.Reads.None);
         AssertThat(Engine_ClassicOwnersFable3.For(2, 1, false)).IsEqual(Engine_ClassicOwnersFable3.Reads.None);
+        AssertThat(Engine_ClassicOwnersFable3.For(2, 0, false, true)).IsEqual(Engine_ClassicOwnersFable3.Reads.Specular);
         AssertThat(Engine_ClassicOwnersFable3.For(0, 2, true)).IsEqual(Engine_ClassicOwnersFable3.Reads.Sphere);
         AssertThat(Engine_ClassicOwnersFable3.For(1, 2, true))
             .IsEqual(Engine_ClassicOwnersFable3.Reads.Ambient | Engine_ClassicOwnersFable3.Reads.Sphere);
@@ -84,7 +85,7 @@ public class ClassicOwnerRowsTests
         Engine_ClassicOwnerRows.Write(row, Set(3f), Vector4.One, Set(5f));
         AssertThat(Engine_ClassicOwnerRows.Read(row, 0)).IsEqual(new Vector4(3f, 0f, 0f, 0f));
         AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Lamps)).IsEqual(new Vector4(5f, 0f, 0f, 1f));
-        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Registers - 1).X).IsEqual(13f);
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Specular - 1).X).IsEqual(13f);
         Engine_ClassicOwnerRows.Write(row, Set(3f), Vector4.One);
         AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Lamps)).IsEqual(Vector4.Zero);
         Engine_ClassicOwnerRows.Release(row, 1);
@@ -104,6 +105,65 @@ public class ClassicOwnerRowsTests
         int written = vertex.IndexOf("v_xr_lamps = xr_owner_lamps(10, INSTANCE_ID);", StringComparison.Ordinal);
         AssertThat(declared >= 0 && declared < vertex.IndexOf("void vertex()", StringComparison.Ordinal)).IsTrue();
         AssertThat(written > declared && written < vertex.IndexOf("\tPOSITION", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ARowHoldsTheTwoLampsOfItsHighlights()
+    {
+        var rows = new Vector4[Engine_ClassicBakedLamps.SpecularRows];
+        rows[0] = new Vector4(1f, 2f, 3f, 1f);
+        rows[7] = new Vector4(-1f, 0.5f, 1f, 2f);
+        int row = Engine_ClassicOwnerRows.Acquire();
+        Engine_ClassicOwnerRows.Write(row, default, Vector4.One, default, rows);
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Lamps)).IsEqual(Vector4.Zero);
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Specular)).IsEqual(rows[0]);
+        AssertThat(Engine_ClassicOwnerRows.Read(row, Engine_ClassicOwnerRows.Registers - 1)).IsEqual(rows[7]);
+        Engine_ClassicOwnerRows.Release(row, 1);
+
+        string vertex = Vertex;
+        string pixel = "uniform vec4 ps_g_SpecularLights[8];\nuniform vec4 ps_g_DynamicSHConstants[9];\nvoid fragment()\n{\n\tr0 = ps_g_SpecularLights[7];\n}\n";
+        Engine_ClassicOwnerRows.Adapt(ref vertex, ref pixel);
+        AssertThat(pixel.Contains("uniform vec4 ps_g_", StringComparison.Ordinal)).IsFalse();
+        AssertThat(pixel.Contains("xr_owner_at(19 + lamp, v_xr_shine)", StringComparison.Ordinal)).IsTrue();
+        AssertThat(vertex.Contains("v_xr_shine = xr_owner_lamps(19, INSTANCE_ID);", StringComparison.Ordinal)).IsTrue();
+        AssertThat(vertex.Contains("v_xr_lamps = xr_owner_lamps(10, INSTANCE_ID);", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [TestCase]
+    [RequireGodotRuntime]
+    public void TheHighlightsComeFromTheTwoNearestLampsThatTouchTheOwner()
+    {
+        Engine_LevelLights.ResolvedLightInstance Light(uint entity, Vector3 at, float range, bool spot = false) => new(entity, 0, entity,
+            new Engine_LevelLights.LightPlacement(Vector3.One, 2f, range, spot ? Engine_LevelLights.LightTypeSpot : Engine_LevelLights.LightTypePoint,
+                Mathf.Pi / 3f, 0f, 0f, false, true, string.Empty, 0f, 0f, 0f, Baked: true), new Transform3D(Basis.Identity, at), "lamp");
+        var region = new Node3D { Position = new Vector3(5000f, 0f, 0f) };
+        // The nearest does not reach the box; of the other three the two nearest count.
+        region.AddChild(Engine_ClassicBakedLampSet.Of(new[]
+        {
+            Light(1, new Vector3(0f, 2f, 0f), 0.5f), Light(2, new Vector3(0f, 9f, 0f), 20f),
+            Light(3, new Vector3(0f, 4f, 0f), 8f, true), Light(4, new Vector3(0f, 3f, 0f), 4f),
+        }));
+        var root = ((SceneTree)Engine.GetMainLoop()).Root;
+        root.AddChild(region);
+        Vector3 centre = Refii.Core.Engine_GuestCoords.GodotToGuest(new Vector3(5000f, 0f, 0f));
+        var rows = new Vector4[Engine_ClassicBakedLamps.SpecularRows];
+        int found = Engine_ClassicBakedLamps.Nearest(centre, new Aabb(centre - Vector3.One, Vector3.One * 2f), rows);
+        int none = Engine_ClassicBakedLamps.Nearest(new Vector3(0f, 0f, 900f), new Aabb(new Vector3(0f, 0f, 900f), Vector3.One), new Vector4[8]);
+        root.RemoveChild(region);
+        region.Free();
+        AssertThat(found).IsEqual(2);
+        AssertThat(none).IsEqual(0);
+        AssertThat(rows[0].Z).IsEqualApprox(3f, 1e-3f);
+        AssertThat(rows[1].Z).IsEqualApprox(4f, 1e-3f);
+        AssertThat(rows[2]).IsEqual(new Vector4(2f, 2f, 2f, 0f));
+        AssertThat(rows[4]).IsEqual(new Vector4(1f, 1f, 0.25f, 0.125f));
+        // A point shines all around; a spot by its cone, along Godot's +Z here: the guest's +y.
+        AssertThat(rows[5]).IsEqual(Vector4.Zero);
+        AssertThat(rows[6].Y).IsEqualApprox(-1f, 1e-4f);
+        AssertThat(rows[7].X).IsEqual(-1f);
+        AssertThat(rows[7].Z).IsEqual(1f);
+        AssertThat(rows[7].W).IsEqualApprox(1f / (1f - rows[7].Y), 1e-4f);
     }
 
     [TestCase]
