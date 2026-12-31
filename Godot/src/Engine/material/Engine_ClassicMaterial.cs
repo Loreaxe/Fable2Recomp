@@ -236,12 +236,18 @@ public static class Engine_ClassicMaterial
         "float xr_t = (float((135 >> (2 * xr_q)) & 3) + 0.5) * 0.25; " +
         "if ((c).a * xr_tree_fade <= xr_t) { discard; } (c).a = 1.0; }";
 
-    /// <summary>Whether a family's surface is drawn from both sides.</summary>
-    internal static bool DrawsBothSides(string family, IReadOnlyCollection<string> pixelTokens, bool albedoHasAlpha) =>
+    /// <summary>
+    /// Whether a family's surface is drawn from both sides. A Fable 3 tree never is: every render
+    /// object takes the view's cull before its parts are drawn (0x82210078 of the update), and the
+    /// canopy only leaves it as it stands (0x821FB848). Many of its leaves are modelled twice, once
+    /// for each side, so drawing both sides of both copies put dark undersides over the lit tops.
+    /// </summary>
+    internal static bool DrawsBothSides(
+        string family, IReadOnlyCollection<string> pixelTokens, bool albedoHasAlpha, bool fable3) =>
         albedoHasAlpha && family switch
         {
             "STANDARDMATERIAL" or "REPEATEDMATERIAL" => false,
-            "TREEMATERIAL" => !System.Linq.Enumerable.Contains(pixelTokens, "TRUNK1"),
+            "TREEMATERIAL" => !fable3 && !System.Linq.Enumerable.Contains(pixelTokens, "TRUNK1"),
             _ => true,
         };
 
@@ -504,12 +510,12 @@ public static class Engine_ClassicMaterial
         // unshaded, and OPAQUE: the standard material draws in the opaque buckets, cutouts by
         // alpha test. A solid surface shows one side; a card cut out by its alpha both.
         // A standard material never changes the cull mode: the view's CCW cull stands for every
-        // draw (`sub_8221BD40`), cutouts included. A tree takes the view's cull too unless its
+        // draw (`sub_8221BD40`), cutouts included. A Fable 2 tree takes the view's cull too unless its
         // texture set names the canopy slot (`sub_82210DD0`, the flag TRUNK1 is the absence of),
         // which no shipped tree does: a canopy over the camera shows only back faces, and is not
         // drawn. Scatter is set to the view's cull before its draws too (`sub_82223588`; Fable 3's
         // update 0x82217E20): drawn from both sides, a tuft had twice its cards.
-        string renderMode = !DrawsBothSides(family, pixelTokens, albedoHasAlpha)
+        string renderMode = !DrawsBothSides(family, pixelTokens, albedoHasAlpha, fable3)
             ? "unshaded, depth_draw_opaque, cull_back"
             : "unshaded, depth_draw_opaque, cull_disabled";
         string defines = family switch

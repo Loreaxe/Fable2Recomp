@@ -127,10 +127,18 @@ public sealed class RepeatedPlantLightingTests
     [TestCase]
     public void OnlyCanopyTreesShowBothSides()
     {
-        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", new[] { "TRUNK1" }, true)).IsFalse();
-        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", Array.Empty<string>(), true)).IsTrue();
-        AssertThat(Engine_ClassicMaterial.DrawsBothSides("REPEATEDMATERIAL", Array.Empty<string>(), true)).IsFalse();
-        AssertThat(Engine_ClassicMaterial.DrawsBothSides("STANDARDMATERIAL", Array.Empty<string>(), true)).IsFalse();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", new[] { "TRUNK1" }, true, false)).IsFalse();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", Array.Empty<string>(), true, false)).IsTrue();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("REPEATEDMATERIAL", Array.Empty<string>(), true, false)).IsFalse();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("STANDARDMATERIAL", Array.Empty<string>(), true, false)).IsFalse();
+    }
+
+    /// <summary>A Fable 3 canopy keeps the view's culling: many of its leaves are modelled once for each side.</summary>
+    [TestCase]
+    public void AFable3CanopyShowsItsFrontOnly()
+    {
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", Array.Empty<string>(), true, true)).IsFalse();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", new[] { "TRUNK1" }, true, true)).IsFalse();
     }
 
     /// <summary>A prop's cloth stands in the lighting zone of the prop it hangs from.</summary>
