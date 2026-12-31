@@ -24,6 +24,14 @@ public static partial class RuntimeCVarsGodot
             Capabilities: SettingCapabilities.DesktopWindow,
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
+        new(Refii.Textures.Engine_SceneTextureRest.Key, Category, RuntimeCVarType.String, "auto",
+            "Classic only: the 3D scene behind the game's own picture keeps its textures small until it is shown, "
+            + "which needs less graphics memory. Photo mode, Decorate and a second player at this machine then begin "
+            + "with soft textures for a moment. 'auto' does it on cards up to about 6 GB. Takes effect at the next launch.",
+            "auto|Automatic,on|On,off|Off",
+            Capabilities: SettingCapabilities.DesktopWindow,
+            ApplyTiming: SettingApplyTiming.NextLaunch),
+
         new("texture_upscaling_model", Category, RuntimeCVarType.String, "resample",
             "Which upscaler to use: 'resample' is the built-in classical filter, "
             + "'realesrgan' the neural one (falls back to resample if unavailable). Takes effect at the next launch.",

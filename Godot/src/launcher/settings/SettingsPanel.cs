@@ -786,14 +786,15 @@ public partial class SettingsPanel : VBoxContainer
 	}
 
 	/// <summary>Whether the graphics card may be too small for what is chosen; no line at all when it is not.</summary>
-	private void RefreshMemoryNote()
+	public void RefreshMemoryNote()
 	{
 		if (_memoryNote is null || !IsInstanceValid(_memoryNote))
 		{
 			return;
 		}
 
-		string? note = CardMemoryNote.For(_model.Values, Refii.Core.Engine_VideoMemory.Megabytes);
+		string? note = CardMemoryNote.For(Refii.Core.Engine_Title.Active, _model.Values,
+			Refii.Core.Engine_VideoMemory.Megabytes, DisplayServer.ScreenGetSize());
 		_memoryNote.Text = note ?? string.Empty;
 		_memoryNote.Visible = note is not null;
 	}
@@ -1531,10 +1532,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			RefreshLook();
 		}
-		if (definition.Name is "texture_upscaling_enabled" or Refii.Textures.Engine_TextureBudget.Key)
-		{
-			RefreshMemoryNote();
-		}
+		RefreshMemoryNote(); // resolution, scale and texture settings all count
 		RefreshSettingNote(definition.Name, value); // SettingsPanel.SettingNotes.cs
 		UpdateStatusText(_model.StatusMessage);
 

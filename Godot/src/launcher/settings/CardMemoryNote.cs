@@ -1,8 +1,9 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Godot;
 using Refii.ClassicWindow;
 using Refii.Core;
+using Refii.Game;
 using Refii.Lighting;
 using Refii.Textures;
 
@@ -12,69 +13,66 @@ namespace Refii.Launcher.Core;
 /// The line under the look for a graphics card that may be too small for it, with what to choose
 /// instead. It only tells: nothing is changed and nothing is held back.
 /// </summary>
-/// <remarks>
-/// The needs are the whole process's at 1280x720 in Fable 2, the larger of the two games, on an 8 GB
-/// NVIDIA card after four level changes. Measured: <see cref="ModernNeed"/> and
-/// <see cref="ClassicNeed"/> at the full texture size. The other sizes and the share of path tracing
-/// are estimates until they are measured.
-/// </remarks>
+/// <remarks>All its numbers, and which of them are estimates, are in <see cref="Engine_CardMemoryFigures"/>.</remarks>
 public static class CardMemoryNote
 {
-    /// <summary>What the desktop and other programs hold of a card, in MiB. An estimate.</summary>
-    public const int DesktopMegabytes = 500;
-
-    /// <summary>What path tracing needs on top, in MiB. An estimate.</summary>
-    public const int PathTracingMegabytes = 1000;
-
-    /// <summary>What Godot's own scene needs, in MiB, in the Modern look; Classic Godot stays below it.</summary>
-    public static int ModernNeed(TextureBudgetLevel level) => level switch
-    {
-        TextureBudgetLevel.Small => 3200,
-        TextureBudgetLevel.Medium => 3500,
-        _ => 3979,
-    };
-
-    /// <summary>What the Classic look needs, in MiB: the game's own picture, and Godot's scene behind it.</summary>
-    public static int ClassicNeed(TextureBudgetLevel level) => level switch
-    {
-        TextureBudgetLevel.Small => 4300,
-        TextureBudgetLevel.Medium => 4800,
-        _ => 5258,
-    };
-
     /// <summary>The note for these settings on this card, or null: it fits, or the card's size is not known. Pure.</summary>
+    /// <param name="title">The game that is chosen.</param>
     /// <param name="values">The settings, as they are in the panel or in a config file.</param>
     /// <param name="cardMegabytes"><see cref="Engine_VideoMemory.Megabytes"/>.</param>
-    public static string? For(IReadOnlyDictionary<string, string> values, int cardMegabytes)
+    /// <param name="screen">The screen's size, for a window as large as it; zero when not known.</param>
+    public static string? For(
+        Engine_Title title, IReadOnlyDictionary<string, string> values, int cardMegabytes, Vector2I screen = default)
     {
         if (cardMegabytes <= 0)
         {
             return null;
         }
 
-        bool classic = Engine_RefiiConfig.Bool(values, Engine_ClassicWindow.Key, false);
-        bool traced = !classic && Engine_RayTracing.Settings.FromValues(values).PathTracing &&
-            Engine_RendererMode.RayTracingAllowedFor(values, Engine_Title.Fable2);
-        TextureBudgetLevel level = Engine_TextureBudget.Resolve(
-            Engine_RefiiConfig.String(values, Engine_TextureBudget.Key, "auto"), cardMegabytes, classic);
-        // Without the enlarging the textures are about what the small size leaves of them.
-        if (!Engine_RefiiConfig.Bool(values, "texture_upscaling_enabled", true))
-        {
-            level = TextureBudgetLevel.Small;
-        }
-
-        int need = classic ? ClassicNeed(level) : ModernNeed(level) + (traced ? PathTracingMegabytes : 0);
-        if (need <= cardMegabytes - DesktopMegabytes)
+        Engine_CardMemoryFigures.Session session = Session(title, values, cardMegabytes, screen, out Vector2I size);
+        Engine_CardMemoryFigures.Figure need = Engine_CardMemoryFigures.Need(session);
+        if (need.Megabytes <= cardMegabytes - Engine_CardMemoryFigures.DesktopMegabytes)
         {
             return null;
         }
 
-        string instead = classic ? "choose Modern (Fable)"
-            : traced ? "turn Path Tracing off"
-            : level != TextureBudgetLevel.Small ? "set Texture Size to Small"
-            : "choose the Low preset and a smaller resolution";
-        return $"This may be too much for your graphics card: about {Gigabytes(need)} GB in Fable 2, and more above " +
-            $"1280x720. Your card has {Gigabytes(cardMegabytes)} GB. If things go missing or the picture stutters, {instead}.";
+        string instead = session.Classic ? "choose Modern (Fable)"
+            : session.Traced ? "turn Path Tracing off"
+            : session.Enlarged && session.Level != TextureBudgetLevel.Small ? "set Texture Size to Small"
+            : "choose the Low preset or a smaller resolution";
+        string card = $"Your card has {Gigabytes(cardMegabytes)} GB.";
+        string why = title == Engine_Title.Fable3 && !need.Measured
+            ? $"{card} Fable 3 needs less than Fable 2, but how much has not been measured yet."
+            : $"{title.Name} needs about {Gigabytes(need.Megabytes)} GB at {size.X}x{size.Y}" +
+                $"{(need.Measured ? string.Empty : " (an estimate)")}. {card}";
+        return $"This may be too much for your graphics card. {why} " +
+            $"If things go missing or the picture stutters, {instead}.";
+    }
+
+    private static Engine_CardMemoryFigures.Session Session(
+        Engine_Title title, IReadOnlyDictionary<string, string> values, int cardMegabytes, Vector2I screen, out Vector2I size)
+    {
+        bool classic = Engine_ClassicWindow.Enabled(Engine_RefiiConfig.Bool(values, Engine_ClassicWindow.Key, false), title);
+
+        // As the game reads them. In a window larger than the chosen size the scene keeps to that size,
+        // unless it is to match the window.
+        GameWindowSettings window = GameWindowSettings.FromValues(values, title.ConfigFileName);
+        bool fills = screen.X > 0 && screen.Y > 0 && (window.Fullscreen || window.Borderless || window.MatchWindowResolution);
+        Vector2I drawn = fills ? screen : window.Size;
+        size = window.MatchWindowResolution ? drawn : window.Size;
+
+        return new Engine_CardMemoryFigures.Session(
+            title,
+            classic,
+            Rests: classic && Engine_SceneTextureRest.Rests(
+                Engine_RefiiConfig.String(values, Engine_SceneTextureRest.Key, "auto"), cardMegabytes),
+            Traced: !classic && Engine_RayTracing.Settings.FromValues(values).PathTracing &&
+                Engine_RendererMode.RayTracingAllowedFor(values, title),
+            Enlarged: Engine_RefiiConfig.Bool(values, "texture_upscaling_enabled", true),
+            Level: Engine_TextureBudget.Resolve(
+                Engine_RefiiConfig.String(values, Engine_TextureBudget.Key, "auto"), cardMegabytes, classic),
+            ScenePixels: (long)((double)size.X * size.Y * window.RenderScale * window.RenderScale),
+            WindowPixels: (long)drawn.X * drawn.Y);
     }
 
     private static string Gigabytes(int megabytes) =>

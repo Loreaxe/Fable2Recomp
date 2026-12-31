@@ -1526,6 +1526,7 @@ public partial class LauncherApp : Control
 
 		RefreshGameMenu();
 		ApplyTitleScreen();
+		_settingsPanel.RefreshMemoryNote(); // it speaks of the chosen game
 		ReloadAndroidTitle();  // the phone's installation controls, LauncherApp.Android.cs
 		Log("Switched to " + title.Name + ".");
 		RefreshState();
@@ -2545,8 +2546,8 @@ public partial class LauncherApp : Control
 		Refii.Game.GameElevatedLaunch.TrimProcessWorkingSet();
 		Log($"Started {title.Name}{(elevated ? " as Administrator" : string.Empty)} (pid {handle.ProcessId}); " +
 			"the launcher will return when it closes.");
-		if (title == Refii.Core.Engine_Title.Fable2 && CardMemoryNote.For(
-				Refii.Core.Engine_RefiiConfig.ReadFor(title, out _), Refii.Core.Engine_VideoMemory.Megabytes) is { } note)
+		if (CardMemoryNote.For(title, Refii.Core.Engine_RefiiConfig.ReadFor(title, out _),
+				Refii.Core.Engine_VideoMemory.Megabytes, DisplayServer.ScreenGetSize()) is { } note)
 		{
 			Log(note);
 		}
