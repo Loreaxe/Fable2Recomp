@@ -202,6 +202,7 @@ public partial class GameWorld
 		else if (work == RegionRetirementWork.Complete)
 		{
 			ObserveRetirementMemory();
+			Refii.Textures.Engine_SceneTextureRest.LevelChanged(); // only now are the old textures off the card
 			GD.Print($"[region-retirement] completed in {_retirement.Status.ElapsedSeconds:0.00}s after {_retirement.Status.FinalizerPasses} pass(es): " +
 				$"managed {_retirementManagedBefore}->{_retirementManagedAfter} B, textures {_retirementTextureBefore}->{_retirementTextureAfter} B, " +
 				$"buffers {_retirementBufferBefore}->{_retirementBufferAfter} B; unreferenced retirement measured, allocation release not guaranteed");

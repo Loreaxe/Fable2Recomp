@@ -47,6 +47,14 @@ public static class Engine_SceneTextureRest
 	/// <summary>How often the room on the card is looked at while Godot shows the scene. A test shortens it.</summary>
 	internal static double LookAgainSeconds = UsualLookAgainSeconds;
 
+	/// <summary>
+	/// After a change of level the old textures are freed bit by bit, so for <see cref="ChangedSeconds"/> the room is
+	/// looked at this often while some stay small for want of it.
+	/// </summary>
+	private const double LookSoonSeconds = 0.5;
+
+	private const double ChangedSeconds = 10.0;
+
 	/// <summary>How much may be whole at a time on a card of which nothing is known. A test puts its own here.</summary>
 	internal static long UnknownRoomBytes = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;
 
@@ -109,6 +117,7 @@ public static class Engine_SceneTextureRest
 	private static int _left;            // textures that stay small for want of room
 	private static long _leftBytes;
 	private static long _lookedAt;
+	private static long _changedAt;      // when the level last changed; 0 is never
 
 	/// <summary>Reads the room on the card, given what Godot holds, both in bytes; null when nothing is known of the card. Any thread; a test puts its own here.</summary>
 	internal static Func<long, long?> Room = Engine_VideoMemory.RoomBytes;
@@ -251,6 +260,47 @@ public static class Engine_SceneTextureRest
 		}
 		Look();
 	}
+
+	/// <summary>
+	/// The old level's textures were let go of, or are gone now: what is known of the room is out of date. New
+	/// textures are small until the fresh look, which asks them back. Main thread; nothing while the scene rests.
+	/// </summary>
+	public static void LevelChanged()
+	{
+		if (!_on || _resting)
+		{
+			return;
+		}
+		_changedAt = Stopwatch.GetTimestamp();
+		LookAfresh();
+	}
+
+	/// <summary>
+	/// A photo is about to be taken: where textures stay small for want of room, <see cref="Settled"/> is false
+	/// until the room was looked at again and what fits is back. Main thread.
+	/// </summary>
+	public static void LookBeforePhoto()
+	{
+		if (CardIsFull && !_resting)
+		{
+			LookAfresh();
+		}
+	}
+
+	private static void LookAfresh()
+	{
+		lock (Gate)
+		{
+			_turn++; // a look that is under way saw the room of before
+			_asked = false;
+		}
+		Look();
+	}
+
+	private static double SecondsToNextLook() =>
+		_left > 0 && _changedAt != 0 && Stopwatch.GetElapsedTime(_changedAt).TotalSeconds < ChangedSeconds
+			? Math.Min(LookSoonSeconds, LookAgainSeconds)
+			: LookAgainSeconds;
 
 	/// <summary>Looks at the room on the card, off the main thread, and then asks back what fits. Main thread.</summary>
 	private static void Look()
@@ -523,7 +573,7 @@ public static class Engine_SceneTextureRest
 		}
 		Sweep(until);
 		Report();
-		if (!_resting && _asked && Stopwatch.GetElapsedTime(Volatile.Read(ref _lookedAt)).TotalSeconds >= LookAgainSeconds)
+		if (!_resting && _asked && Stopwatch.GetElapsedTime(Volatile.Read(ref _lookedAt)).TotalSeconds >= SecondsToNextLook())
 		{
 			Look();
 		}
@@ -744,6 +794,7 @@ public static class Engine_SceneTextureRest
 			_lookingFor = -1;
 			_room = _leftBytes = 0;
 			_left = 0;
+			_changedAt = 0;
 			Room = static _ => long.MaxValue / 2;
 			LookAgainSeconds = UsualLookAgainSeconds;
 			UnknownRoomBytes = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;

@@ -552,6 +552,7 @@ public partial class GamePhotoMode : Node
     /// </summary>
     private async Task TexturesBack(int generation)
     {
+        Refii.Textures.Engine_SceneTextureRest.LookBeforePhoto();
         if (Refii.Textures.Engine_SceneTextureRest.Settled) return;
         _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_TEXTURES"));
         long since = System.Diagnostics.Stopwatch.GetTimestamp();

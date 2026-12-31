@@ -72,6 +72,7 @@ public static class Engine_LevelCaches
 				Refii.Textures.Engine_TexLibrary.TrimToBudget((long)budgetMb * 1024L * 1024L);
 			}
 		}
+		Refii.Textures.Engine_SceneTextureRest.LevelChanged();
 		Refii.Level.Engine_LevelFx.ClearCaches();
 		Refii.Level.Engine_TerrainSplatMaterial.ClearSharedCache();
 		Refii.Lighting.Engine_LevelBakedLighting.ClearContainerCache();

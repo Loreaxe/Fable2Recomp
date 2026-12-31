@@ -487,6 +487,78 @@ public class ClassicSceneRestTests
 		AssertThat(Engine_SceneTextureRest.CardIsFull).IsTrue();
 	}
 
+	private static long _roomNow;
+
+	/// <summary>Ten textures on a card with room for five of them, shown and settled.</summary>
+	private static (List<ImageTexture> Textures, long Size) ShownOnAFullCard()
+	{
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		var all = Enumerable.Range(0, 10).Select(i => Get($"art/before{i}.tex")).ToList();
+		using Image one = Engine_SceneTextureRest.FullImage(all[0])!;
+		long size = one.GetDataSize();
+		Volatile.Write(ref _roomNow, size * 5);
+		Engine_SceneTextureRest.Room = _ => Volatile.Read(ref _roomNow);
+		Engine_SceneTextureRest.Turn(false);
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(Engine_SceneTextureRest.CardIsFull).IsTrue();
+		// No look by the clock from here on: what comes back does so because it was asked for.
+		Volatile.Write(ref _roomNow, 0);
+		Engine_SceneTextureRest.LookAgainSeconds = 1000;
+		return (all, size);
+	}
+
+	/// <summary>Two players, or the fallback: a new level is judged by the room it has, not by what the last one left.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ALevelChangeWhileShownLooksAtTheRoomAgain()
+	{
+		(List<ImageTexture> before, long size) = ShownOnAFullCard();
+		Volatile.Write(ref _roomNow, size * 1000);
+		Refii.Core.Engine_LevelCaches.ReleaseRegion(lowRamClear: false);
+		AssertThat(Engine_SceneTextureRest.Settled).IsFalse();
+		var next = Enumerable.Range(0, 10).Select(i => Get($"art/after{i}.tex")).ToList();
+		var clock = Stopwatch.StartNew();
+		Until(() => next.All(texture => texture.GetWidth() >= 256), "the new level stayed small");
+		AssertThat(clock.Elapsed.TotalSeconds < 3).IsTrue();
+		GC.KeepAlive(before);
+	}
+
+	/// <summary>The old textures leave the card some time after the change: until then it is looked at often.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ALevelChangeWhileShownWaitsForTheOldTexturesToGo()
+	{
+		(List<ImageTexture> before, long size) = ShownOnAFullCard();
+		Engine_SceneTextureRest.LevelChanged();
+		var next = Enumerable.Range(0, 10).Select(i => Get($"art/after{i}.tex")).ToList();
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(next.All(texture => texture.GetWidth() == Engine_SceneTextureRest.SmallEdge)).IsTrue();
+		Volatile.Write(ref _roomNow, size * 1000);
+		var clock = Stopwatch.StartNew();
+		Until(() => next.All(texture => texture.GetWidth() >= 256), "the new level stayed small");
+		AssertThat(clock.Elapsed.TotalSeconds < 3).IsTrue();
+		GC.KeepAlive(before);
+	}
+
+	/// <summary>The shutter does not trust a look from before: with textures held back it waits for a new one.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ThePhotoWaitsForAFreshLook()
+	{
+		(List<ImageTexture> all, long size) = ShownOnAFullCard();
+		Volatile.Write(ref _roomNow, size * 1000);
+		AssertThat(Engine_SceneTextureRest.Settled).IsTrue(); // by what was known
+		Engine_SceneTextureRest.LookBeforePhoto();
+		AssertThat(all.All(texture => texture.GetWidth() >= 256)).IsFalse();
+		AssertThat(Engine_SceneTextureRest.Settled).IsFalse();
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(all.All(texture => texture.GetWidth() >= 256)).IsTrue();
+
+		// All are back: the next photo has nothing to wait for.
+		Engine_SceneTextureRest.LookBeforePhoto();
+		AssertThat(Engine_SceneTextureRest.Settled).IsTrue();
+	}
+
 	// ---------------------------------------------------------------- the frame's share
 
 	/// <summary>A slow frame takes one texture and no more; without a limit all go.</summary>
