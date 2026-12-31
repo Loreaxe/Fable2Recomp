@@ -55,6 +55,7 @@ public partial class GameClassicWindow : CanvasLayer
 	private uint _framesEnded;
 	private double _sinceFrameEnded;
 	private bool _preparingSaid;
+	private int _waitsReported;
 
 	/// <summary>The node when this session's settings ask for it, otherwise null.</summary>
 	public static GameClassicWindow? CreateIfEnabled(Func<bool> guestHeld, Func<bool> boxUp)
@@ -196,7 +197,7 @@ public partial class GameClassicWindow : CanvasLayer
 		_texture.BoxUp = _sinceBox <= Engine_ClassicWindow.BoxLingerSeconds;
 		(bool arrived, bool compiling) = Pictures();
 		bool held = GuestHeld?.Invoke() ?? false;
-		bool preparing = Prepare(held, delta);
+		(uint stored, uint pending) = HostBridge.GuestPipelineProgress();
 		ReportGap(arrived, held, delta);
 		bool shown = _rules.Step(new Engine_ClassicWindow.Frame(
 			HasWorld: GameWorld.HasActiveWorld,
@@ -205,8 +206,9 @@ public partial class GameClassicWindow : CanvasLayer
 			LayerShown: Visible,
 			GuestHeld: held,
 			NewPicture: arrived,
-			Compiling: compiling || preparing,
+			Compiling: compiling || pending != 0,
 			Loading: _rules.HoldsCover && HostBridge.GetRenderFence() is { BlocksLevelLoad: true }), delta);
+		SayPreparing(stored, pending, held, delta);
 		ReportCover(delta);
 		Report();
 		Show(shown);
@@ -245,26 +247,30 @@ public partial class GameClassicWindow : CanvasLayer
 	}
 
 	/// <summary>
-	/// Whether the driver still creates pipelines of earlier sessions. When a draw waits for one the game stands,
-	/// before the title over a black window: then a line says what it waits for.
+	/// Says that the driver prepares shaders while the player has nothing new to look at. When a draw waits for a
+	/// pipeline of an earlier session the game stands, before the title over a black window. A new one, as with an
+	/// empty cache, holds back only the pictures: the last one or the load screen stays, and nothing is counted.
 	/// </summary>
-	private bool Prepare(bool held, double delta)
+	private void SayPreparing(uint stored, uint pending, bool held, double delta)
 	{
-		(uint stored, uint pending) = HostBridge.GuestPipelineProgress();
-		if (pending == 0 && !_preparingSaid)
-		{
-			return false;
-		}
 		uint ended = HostBridge.GuestPictureCounts().Frames;
-		_sinceFrameEnded = ended != _framesEnded ? 0.0 : held ? _sinceFrameEnded : _sinceFrameEnded + delta;
+		_sinceFrameEnded = pending == 0 || ended != _framesEnded ? 0.0 : held ? _sinceFrameEnded : _sinceFrameEnded + delta;
 		_framesEnded = ended;
 
-		string? line = Engine_ClassicWindow.Preparing(stored, pending, _sinceFrameEnded, GameVideo.FilmUp) is (var ready, var all)
-			? Refii.Text.Engine_OwnWords.Say("REFII_CLASSIC_PREPARING", ready, all)
-			: null;
-		if (line is not null && !_preparingSaid)
+		(uint Ready, uint All)? count = Engine_ClassicWindow.Preparing(
+			stored, pending, _sinceFrameEnded, GameVideo.FilmUp, _rules.WaitsForShaders);
+		if (count is null && !_preparingSaid)
 		{
-			GD.Print($"[classic-window] the game waits for its shaders: {stored - pending} of {stored} are ready");
+			return;
+		}
+		string? line = count is not (var ready, var all) ? null
+			: all == 0 ? Refii.Text.Engine_OwnWords.Say("REFII_CLASSIC_PREPARING_NEW")
+			: Refii.Text.Engine_OwnWords.Say("REFII_CLASSIC_PREPARING", ready, all);
+		if (line is not null && !_preparingSaid && _waitsReported < 40)
+		{
+			_waitsReported++;
+			GD.Print("[classic-window] the player is told that shaders are being prepared" +
+				(pending != 0 ? $": {stored - pending} of {stored} from earlier sessions are ready" : ", new ones"));
 		}
 		_preparingSaid = line is not null;
 		bool onStartupScreen = Refii.Models.Engine_ShaderWarmup.SayOnStartupScreen(line);
@@ -278,7 +284,6 @@ public partial class GameClassicWindow : CanvasLayer
 			_preparing.OffsetBottom = -height * 0.06f;
 			_preparing.Text = line;
 		}
-		return pending != 0;
 	}
 
 	/// <summary>Whether a picture went into the texture since the last frame, and whether one was held back.</summary>

@@ -58,8 +58,8 @@ public sealed class Engine_ClassicWindow
 	public const double CoverCompilingSeconds = CompilingSeconds;
 
 	/// <summary>
-	/// Behind the load screen the driver counts as compiling for this long after a frame it held back, as it does
-	/// for the last picture: a slow computer ends less than a frame a second then.
+	/// Behind the load screen and for the line about shaders the driver counts as compiling for this long after a
+	/// frame it held back, as it does for the last picture: a slow computer ends less than a frame a second then.
 	/// </summary>
 	public const double CompilingLingerSeconds = StaleSeconds;
 
@@ -77,17 +77,38 @@ public sealed class Engine_ClassicWindow
 	public const double PreparingSeconds = 1.0;
 
 	/// <summary>
-	/// The line "Preparing shaders 120 / 312": how many are ready and of how many, or null for no line. Pure.
+	/// The same is said once the player has looked at one kept picture, or at the load screen, for this long while
+	/// the driver compiles. The game goes on ending frames then, so <see cref="PreparingSeconds"/> never comes.
+	/// </summary>
+	public const double KeptSeconds = 3.0;
+
+	/// <summary>
+	/// The line "Preparing shaders 120 / 312": how many are ready and of how many, or null for no line. 0 of 0 is
+	/// the line without numbers: what the driver compiles for the first time it has not counted. Pure.
 	/// </summary>
 	/// <param name="stored">The pipelines the driver creates in the background at the start.</param>
 	/// <param name="pending">Those of them still to come.</param>
 	/// <param name="sinceFrame">Seconds since the game last ended a frame, while it was not held.</param>
 	/// <param name="filmUp">A film covers the window: there is something to see.</param>
-	public static (uint Ready, uint All)? Preparing(uint stored, uint pending, double sinceFrame, bool filmUp) =>
-		pending == 0 || pending > stored || filmUp || sinceFrame < PreparingSeconds ? null : (stored - pending, stored);
+	/// <param name="kept"><see cref="WaitsForShaders"/>.</param>
+	public static (uint Ready, uint All)? Preparing(uint stored, uint pending, double sinceFrame, bool filmUp, bool kept)
+	{
+		bool counted = pending != 0 && pending <= stored;
+		if (filmUp || (!kept && !(counted && sinceFrame >= PreparingSeconds)))
+		{
+			return null;
+		}
+		return counted ? (stored - pending, stored) : (0u, 0u);
+	}
 
 	/// <summary>The most one frame counts: while Godot itself hangs for seconds, nobody looked for a picture.</summary>
 	public const double LongestStep = 0.1;
+
+	/// <summary>
+	/// The same for <see cref="KeptSeconds"/>. Longer, as a processor busy with shaders may leave Godot only a few
+	/// frames a second, and the player waits in real time.
+	/// </summary>
+	public const double LongestKeptStep = 1.0;
 
 	/// <summary>How long after a box closed the rule for one still holds: the game first has to draw its scene again.</summary>
 	public const double BoxLingerSeconds = 1.0;
@@ -262,6 +283,7 @@ public sealed class Engine_ClassicWindow
 	private double _covered;   // since the level was built, behind the load screen
 	private double _compiled;  // of that, with the driver compiling
 	private double _sinceHeld = double.PositiveInfinity; // since a frame was held back for a pipeline
+	private double _kept;      // since the last picture, or since the level was built, the guest not held
 	private int _pictures;     // since the level was built
 
 	/// <summary>
@@ -278,6 +300,12 @@ public sealed class Engine_ClassicWindow
 	/// compiled: <see cref="CompilingSeconds"/>. Until the next picture or the next level.
 	/// </summary>
 	public bool CompilingRanOut { get; private set; }
+
+	/// <summary>
+	/// Whether the player has seen nothing new for <see cref="KeptSeconds"/>, in the window or behind the load
+	/// screen, because the driver compiles: then a line says so.
+	/// </summary>
+	public bool WaitsForShaders { get; private set; }
 
 	/// <summary>Whether the picture covers the window now.</summary>
 	public bool Shown { get; private set; }
@@ -297,14 +325,16 @@ public sealed class Engine_ClassicWindow
 			_have = false;
 			_age = _silence = 0.0;
 			Stale = false;
-			_covered = _compiled = 0.0;
+			_covered = _compiled = _kept = 0.0;
 			_sinceHeld = double.PositiveInfinity;
 			_pictures = 0;
 			CoverRanOut = CompilingRanOut = false;
 			HoldsCover = Wanted(frame.HasWorld, frame.Split) && frame.LoadHeld;
-			return Shown = false;
+			return Shown = WaitsForShaders = false;
 		}
 
+		_sinceHeld = frame.Compiling ? 0.0 : _sinceHeld + Math.Clamp(delta, 0.0, LongestStep);
+		_kept = frame.NewPicture ? 0.0 : frame.GuestHeld ? _kept : _kept + Math.Clamp(delta, 0.0, LongestKeptStep);
 		if (frame.NewPicture)
 		{
 			_have = true;
@@ -325,7 +355,6 @@ public sealed class Engine_ClassicWindow
 		{
 			double step = Math.Clamp(delta, 0.0, LongestStep);
 			_covered += step;
-			_sinceHeld = frame.Compiling ? 0.0 : _sinceHeld + step;
 			_compiled += _sinceHeld < CompilingLingerSeconds ? step : 0.0;
 			_pictures += frame.NewPicture ? 1 : 0;
 			bool drawn = frame.NewPicture && !frame.Loading && _pictures >= CoverPictures;
@@ -334,6 +363,9 @@ public sealed class Engine_ClassicWindow
 			HoldsCover = !drawn && !CoverRanOut;
 		}
 
-		return Shown = _have && !Stale && frame.LayerShown;
+		Shown = _have && !Stale && frame.LayerShown;
+		WaitsForShaders = (Shown || HoldsCover) && !frame.GuestHeld && _kept >= KeptSeconds &&
+			_sinceHeld < CompilingLingerSeconds;
+		return Shown;
 	}
 }

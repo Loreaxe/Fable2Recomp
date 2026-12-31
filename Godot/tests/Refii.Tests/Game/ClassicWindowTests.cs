@@ -140,27 +140,122 @@ public class ClassicWindowTests
 	[TestCase]
 	public void BothGamesHaveTheWords()
 	{
-		foreach (string key in new[] { "REFII_CLASSIC_NOT_STARTED", "REFII_CLASSIC_NOT_ON_THIS_CARD", "REFII_CLASSIC_PREPARING", "REFII_NOT_IN_CLASSIC" })
+		foreach (string key in new[] { "REFII_CLASSIC_NOT_STARTED", "REFII_CLASSIC_NOT_ON_THIS_CARD", "REFII_CLASSIC_PREPARING", "REFII_CLASSIC_PREPARING_NEW", "REFII_NOT_IN_CLASSIC" })
 		{
 			AssertThat(string.IsNullOrEmpty(Refii.Text.Engine_OwnWords.Shared.Get(key, "en-uk"))).OverrideFailureMessage(key).IsFalse();
 		}
 	}
 
-	/// <summary>The line about shaders comes only while the game stands for them, and counts those that are ready.</summary>
+	/// <summary>
+	/// The line about shaders comes while the game stands for stored ones, or while one picture is kept too long.
+	/// It counts those that are ready, and has no numbers where none are known.
+	/// </summary>
 	[TestCase]
 	public void AWaitForShadersIsSaid()
 	{
 		const double Long = Engine_ClassicWindow.PreparingSeconds;
-		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: false) == (120u, 312u)).IsTrue();
-		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long * 0.5, filmUp: false) is null).IsTrue();
-		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: true) is null).IsTrue();
-		AssertThat(Engine_ClassicWindow.Preparing(312u, 0u, Long, filmUp: false) is null).IsTrue();
-		AssertThat(Engine_ClassicWindow.Preparing(0u, 0u, Long, filmUp: false) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: false, kept: false) == (120u, 312u)).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long * 0.5, filmUp: false, kept: false) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, Long, filmUp: true, kept: true) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 0u, Long, filmUp: false, kept: false) is null).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(0u, 0u, Long, filmUp: false, kept: false) is null).IsTrue();
+
+		// The game goes on ending frames, so only the kept picture says that it is a wait.
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 192u, 0.0, filmUp: false, kept: true) == (120u, 312u)).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(312u, 0u, 0.0, filmUp: false, kept: true) == (0u, 0u)).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(0u, 0u, 0.0, filmUp: false, kept: true) == (0u, 0u)).IsTrue();
+		AssertThat(Engine_ClassicWindow.Preparing(0u, 0u, 0.0, filmUp: true, kept: true) is null).IsTrue();
 		foreach (string culture in Refii.Text.Engine_OwnWords.Cultures)
 		{
-			AssertThat(string.Format(Refii.Text.Engine_OwnWords.Shared.Get("REFII_CLASSIC_PREPARING", culture)!, 120u, 312u))
-				.OverrideFailureMessage(culture).Contains("120 / 312");
+			string counted = Refii.Text.Engine_OwnWords.Shared.Get("REFII_CLASSIC_PREPARING", culture)!;
+			AssertThat(string.Format(counted, 120u, 312u)).OverrideFailureMessage(culture).Contains("120 / 312");
+			AssertThat(Refii.Text.Engine_OwnWords.Shared.Get("REFII_CLASSIC_PREPARING_NEW", culture) ?? string.Empty)
+				.OverrideFailureMessage(culture).IsEqual(counted.Replace(" {0} / {1}", string.Empty));
 		}
+
+		string window = RepoSourceHelper.ReadRepoFile("Godot/src/game/GameClassicWindow.cs");
+		AssertThat(window).Contains("GameVideo.FilmUp, _rules.WaitsForShaders)");
+		AssertThat(window).Contains("Say(\"REFII_CLASSIC_PREPARING_NEW\")");
+	}
+
+	/// <summary>An empty cache on a first start: every frame is held back for a new pipeline, none is stored.</summary>
+	[TestCase]
+	public void AKeptPictureIsExplainedWhileTheDriverCompiles()
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		Engine_ClassicWindow.Frame compiling = Playing with { Compiling = true };
+		For(rules, compiling, Engine_ClassicWindow.KeptSeconds - 0.2);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+		For(rules, compiling, 0.4);
+		AssertThat(rules.WaitsForShaders).IsTrue();
+
+		// It stays between two held back frames, and until the wait has its end, one way or the other.
+		for (int i = 0; i < 20; i++)
+		{
+			rules.Step(compiling, Frame60);
+			For(rules, Playing, 1.5);
+			AssertThat(rules.WaitsForShaders).IsTrue();
+		}
+		rules.Step(Playing with { NewPicture = true }, Frame60);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+		For(rules, compiling, Engine_ClassicWindow.CompilingSeconds - 0.1);
+		AssertThat(rules.WaitsForShaders).IsTrue();
+		For(rules, compiling, 0.3);
+		AssertThat(rules.Shown || rules.WaitsForShaders).IsFalse();
+	}
+
+	/// <summary>Three seconds are the player's, also where Godot has only four frames a second left.</summary>
+	[TestCase]
+	public void AKeptPictureIsExplainedInTimeOnASlowComputer()
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		for (int i = 0; i < 11; i++)
+		{
+			rules.Step(Playing with { Compiling = true }, 0.25);
+			AssertThat(rules.WaitsForShaders).IsFalse();
+		}
+		rules.Step(Playing with { Compiling = true }, 0.25);
+		AssertThat(rules.WaitsForShaders).IsTrue();
+	}
+
+	[TestCase]
+	public void AKeptPictureForAnotherReasonIsNotCalledShaders()
+	{
+		// A driver that stopped, seen at four frames a second: its silence is not yet long enough for Godot's scene.
+		Engine_ClassicWindow rules = WithPicture();
+		for (int i = 0; i < 16; i++)
+		{
+			rules.Step(Playing, 0.25);
+			AssertThat(rules.Shown && !rules.WaitsForShaders).IsTrue();
+		}
+
+		// The game held by a pause, and the picture hidden by photo mode.
+		rules = WithPicture();
+		For(rules, Playing with { Compiling = true }, 5.0);
+		AssertThat(rules.WaitsForShaders).IsTrue();
+		rules.Step(Playing with { GuestHeld = true }, Frame60);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+		rules.Step(Playing with { Compiling = true, LayerShown = false }, Frame60);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+		rules.Step(Playing with { Compiling = true }, Frame60);
+		AssertThat(rules.WaitsForShaders).IsTrue();
+		rules.Step(Playing with { HasWorld = false, Compiling = true }, Frame60);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+	}
+
+	/// <summary>The first level of a first start: the load screen stands, and there is no picture yet.</summary>
+	[TestCase]
+	public void ALoadScreenThatWaitsForShadersSaysSo()
+	{
+		var rules = new Engine_ClassicWindow();
+		For(rules, Playing with { LoadHeld = true, Compiling = true }, 10.0);
+		AssertThat(rules.WaitsForShaders).IsFalse();
+		For(rules, Playing with { Loading = true }, 5.0);
+		AssertThat(rules.HoldsCover && !rules.WaitsForShaders).IsTrue();
+		rules.Step(Playing with { Compiling = true }, Frame60);
+		AssertThat(rules.HoldsCover && rules.WaitsForShaders).IsTrue();
+		For(rules, Playing, Engine_ClassicWindow.CompilingLingerSeconds + 0.1);
+		AssertThat(rules.HoldsCover && !rules.WaitsForShaders).IsTrue();
 	}
 
 	/// <summary>

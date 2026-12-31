@@ -178,6 +178,11 @@ public static class Engine_OwnWords
 			"Shader werden vorbereitet {0} / {1}", "Preparazione degli shader {0} / {1}", "Preparando los shaders {0} / {1}",
 			"Подготовка шейдеров {0} / {1}", "Przygotowywanie shaderów {0} / {1}", "Příprava shaderů {0} / {1}",
 			"Árnyalók előkészítése {0} / {1}", "シェーダーを準備中 {0} / {1}", "셰이더 준비 중 {0} / {1}", "正在準備著色器 {0} / {1}")
+		// While it creates new ones, which nobody has counted.
+		.Add("REFII_CLASSIC_PREPARING_NEW", "Preparing shaders", "Préparation des shaders",
+			"Shader werden vorbereitet", "Preparazione degli shader", "Preparando los shaders",
+			"Подготовка шейдеров", "Przygotowywanie shaderów", "Příprava shaderů",
+			"Árnyalók előkészítése", "シェーダーを準備中", "셰이더 준비 중", "正在準備著色器")
 		.Add("REFII_NOT_IN_CLASSIC", "Not used in Classic", "Sans effet en Classic", "Ohne Wirkung in Classic",
 			"Senza effetto in Classic", "Sin efecto en Classic", "Не действует в Classic", "Nie działa w Classic",
 			"V Classic bez účinku", "Classic módban hatástalan", "Classicでは無効", "Classic에서는 적용 안 됨", "Classic 中無效")
