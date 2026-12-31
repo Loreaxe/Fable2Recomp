@@ -332,6 +332,34 @@ public class ClassicSceneRestTests
 		AssertThat(all.All(texture => texture.GetWidth() >= 256)).IsTrue();
 	}
 
+	/// <summary>Leaving the game reads no textures back and asks the driver nothing; a session that goes on without the window does.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void NothingComesBackWhenTheGameEnds()
+	{
+		foreach (bool ends in new[] { true, false })
+		{
+			Engine_SceneTextureRest.ResetForTest();
+			Engine_TexLibrary.Clear();
+			Engine_SceneTextureRest.Begin(true, d3D12: false);
+			var all = Enumerable.Range(0, 12).Select(i => Get($"art/end{i}.tex")).ToList();
+			int looks = 0;
+			Engine_SceneTextureRest.Room = _ =>
+			{
+				Interlocked.Increment(ref looks);
+				return long.MaxValue / 2;
+			};
+			Engine_SceneTextureRest.End(processEnds: ends);
+			for (int i = 0; i < 300; i++)
+			{
+				Engine_SceneTextureRest.Pump();
+				Thread.Sleep(1);
+			}
+			AssertThat(Volatile.Read(ref looks)).IsEqual(ends ? 0 : 1);
+			AssertThat(all.Count(texture => texture.GetWidth() >= 256)).IsEqual(ends ? 0 : 12);
+		}
+	}
+
 	// ---------------------------------------------------------------- old levels
 
 	private static int Library() => Engine_TexLibrary.LiveCount;

@@ -381,7 +381,8 @@ public partial class GameClassicWindow : CanvasLayer
 	public override void _ExitTree()
 	{
 		HidesScene = HoldsCover = Active = false;
-		Refii.Textures.Engine_SceneTextureRest.End();
+		// The game is a process of its own, which ends with its window (GameExit.EndChildProcess).
+		Refii.Textures.Engine_SceneTextureRest.End(processEnds: GameChildProcess.IsChild || GameExit.Quitting);
 		Refii.Ui.Engine_UiAspectLock.PictureAspect = float.PositiveInfinity;
 		if (_asking)
 		{

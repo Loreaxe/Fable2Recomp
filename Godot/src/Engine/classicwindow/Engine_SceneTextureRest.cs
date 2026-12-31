@@ -783,7 +783,21 @@ public static class Engine_SceneTextureRest
 	}
 
 	/// <summary>Ends the session's part: whatever is small comes back, and nothing is made small any more.</summary>
-	public static void End() => Turn(false);
+	/// <param name="processEnds">The game ends with it: nobody sees the scene again, so nothing is read or asked.</param>
+	public static void End(bool processEnds = false)
+	{
+		if (!processEnds)
+		{
+			Turn(false);
+			return;
+		}
+		lock (Gate)
+		{
+			_on = false;
+			_turn++;
+			Wanted.Clear();
+		}
+	}
 
 	internal static void ResetForTest()
 	{
