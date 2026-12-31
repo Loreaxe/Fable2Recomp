@@ -40,6 +40,7 @@ public partial class SettingsPanel : VBoxContainer
 	private List<(string Look, string Text)> _looks = new();
 	private OptionButton? _presetOption;
 	private Label? _presetSummary;
+	private Label? _memoryNote;
 	private VBoxContainer _list = null!;
 	private ScrollContainer _scroll = null!;
 	private bool _built;
@@ -708,6 +709,13 @@ public partial class SettingsPanel : VBoxContainer
 				Rebuild();
 			};
 			lookRow.AddChild(_lookOption);
+
+			_memoryNote = MakeLabel(string.Empty);
+			_memoryNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+			_memoryNote.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
+			_memoryNote.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
+			col.AddChild(_memoryNote);
+			RefreshMemoryNote();
 			RefreshLook();
 		}
 
@@ -775,6 +783,19 @@ public partial class SettingsPanel : VBoxContainer
 		RefreshPresetHero();
 
 		_list.AddChild(card);
+	}
+
+	/// <summary>Whether the graphics card may be too small for what is chosen; no line at all when it is not.</summary>
+	private void RefreshMemoryNote()
+	{
+		if (_memoryNote is null || !IsInstanceValid(_memoryNote))
+		{
+			return;
+		}
+
+		string? note = CardMemoryNote.For(_model.Values, Refii.Core.Engine_VideoMemory.Megabytes);
+		_memoryNote.Text = note ?? string.Empty;
+		_memoryNote.Visible = note is not null;
 	}
 
 	private void ApplyGraphicsPresetChoice(string preset)
@@ -1509,6 +1530,10 @@ public partial class SettingsPanel : VBoxContainer
 		if (definition.Name is "lighting_model" or "modern_tone_curve")
 		{
 			RefreshLook();
+		}
+		if (definition.Name is "texture_upscaling_enabled" or Refii.Textures.Engine_TextureBudget.Key)
+		{
+			RefreshMemoryNote();
 		}
 		RefreshSettingNote(definition.Name, value); // SettingsPanel.SettingNotes.cs
 		UpdateStatusText(_model.StatusMessage);

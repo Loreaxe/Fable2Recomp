@@ -108,12 +108,14 @@ public static class SettingMetadata
 
     /// <summary>
     /// Whether <paramref name="definition"/> changes only Godot's scene: the Graphics tab, apart from the look itself
-    /// and the HDR switch, which is the window's, and the scene's settings on other tabs.
+    /// the HDR switch, which is the window's, and the texture size, whose memory counts behind the Classic picture
+    /// too; and the scene's settings on other tabs.
     /// </summary>
     public static bool IsSceneOnly(RuntimeCVarDefinition definition) =>
         SceneSettings.Contains(definition.Name) ||
         (Classify(definition).Tab == SettingsTab.Graphics &&
-            definition.Name != Refii.ClassicWindow.Engine_ClassicWindow.Key && definition.Name != "hdr_output");
+            definition.Name != Refii.ClassicWindow.Engine_ClassicWindow.Key && definition.Name != "hdr_output" &&
+            definition.Name != Refii.Textures.Engine_TextureBudget.Key);
 
     private static bool ClassicPicture(IReadOnlyDictionary<string, string> values) =>
         Refii.Core.Engine_RefiiConfig.Bool(values, Refii.ClassicWindow.Engine_ClassicWindow.Key, false);
@@ -1218,6 +1220,10 @@ public static class SettingMetadata
                 SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "HD Enhanced Textures",
                 "Enhances world, character, and UI textures at runtime while keeping disk cache.",
                 Order: 110),
+            [Refii.Textures.Engine_TextureBudget.Key] = new(
+                SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Texture Size",
+                "Smaller world textures need less graphics memory. Automatic goes by your card. Menus and text stay sharp.",
+                Order: 111),
             ["texture_orm_enabled"] = new(
                 SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Modern PBR Surface Detail",
                 "Derives cavity occlusion, roughness, and metallic reflections from shipped maps.",

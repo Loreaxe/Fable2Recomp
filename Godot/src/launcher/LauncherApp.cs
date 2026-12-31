@@ -1522,6 +1522,7 @@ public partial class LauncherApp : Control
 		Recompile.GameCodeBuild.InvalidateStatus();
 		// Read from the title's own config file: the next asset build takes this title's settings.
 		Refii.Textures.Engine_TexSettings.Invalidate();
+		Refii.Textures.Engine_TextureBudget.Invalidate();
 
 		RefreshGameMenu();
 		ApplyTitleScreen();
@@ -2544,6 +2545,12 @@ public partial class LauncherApp : Control
 		Refii.Game.GameElevatedLaunch.TrimProcessWorkingSet();
 		Log($"Started {title.Name}{(elevated ? " as Administrator" : string.Empty)} (pid {handle.ProcessId}); " +
 			"the launcher will return when it closes.");
+		if (title == Refii.Core.Engine_Title.Fable2 && CardMemoryNote.For(
+				Refii.Core.Engine_RefiiConfig.ReadFor(title, out _), Refii.Core.Engine_VideoMemory.Megabytes) is { } note)
+		{
+			Log(note);
+		}
+
 		RefreshState();
 	}
 

@@ -83,7 +83,7 @@ public sealed class RuntimeSettingsModel
         {
             return !SettingMetadata.IsTouchEssential(definition.Name);
         }
-        if (definition.Name is "lighting_model" or "texture_upscaling_enabled"
+        if (definition.Name is "lighting_model" or "texture_upscaling_enabled" or Refii.Textures.Engine_TextureBudget.Key
             or "hdr_output" or "bloom_scale" or GraphicsPresets.Key)
         {
             return false;

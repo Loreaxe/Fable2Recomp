@@ -15,6 +15,15 @@ public static partial class RuntimeCVarsGodot
             "Enhance textures at runtime. Off keeps the original assets exactly as shipped. Takes effect at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
+        new(Refii.Textures.Engine_TextureBudget.Key, Category, RuntimeCVarType.String, "auto",
+            "How large the world's textures may get in graphics memory. 'auto' goes by the card: 8 GB or more "
+            + "keeps everything, about 6 GB takes Medium and about 4 GB Small. Medium enhances the world less. "
+            + "Small keeps the world's original textures, with less surface detail. Menus, HUD and text are never "
+            + "made smaller. Takes effect at the next launch.",
+            "auto|Automatic,full|Full,medium|Medium,small|Small",
+            Capabilities: SettingCapabilities.DesktopWindow,
+            ApplyTiming: SettingApplyTiming.NextLaunch),
+
         new("texture_upscaling_model", Category, RuntimeCVarType.String, "resample",
             "Which upscaler to use: 'resample' is the built-in classical filter, "
             + "'realesrgan' the neural one (falls back to resample if unavailable). Takes effect at the next launch.",
