@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shlex
 import shutil
@@ -28,6 +28,14 @@ from android_common import inspect_elf, private_resource  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 HEADER_SUFFIXES = ('.h', '.hpp', '.hxx', '.inc', '.inl', '.ipp', '.def', '.tcc')
+# The checkout's folders whose headers go into the bundle at the same path.
+CHECKOUT_HEADERS = ('src', 'Fable2/src', 'Fable3/src', 'tools/android')
+# Tracy for Fable 2's hooks, which name its macros with the profiler off (Fable2/src/hooks/CMakeLists.txt).
+# The Android SDK package is built without Tracy and installs none of it, so what Tracy.hpp reads then
+# comes from the SDK's source.
+SDK_SOURCE = 'rexglue-net/rexglue-sdk'
+TRACY = SDK_SOURCE + '/thirdparty/tracy'
+TRACY_HEADERS = ('tracy/Tracy.hpp', 'common/TracyApi.h', 'common/TracyColor.hpp', 'common/TracySystem.hpp')
 
 
 def sha(path: Path) -> str:
@@ -56,6 +64,27 @@ def copy_headers(source: Path, target: Path) -> None:
             shutil.copyfile(file, dest)
 
 
+def sdk_source(repo: Path, build: Path) -> Path:
+    """The SDK source tree the build was configured with: this checkout's submodule unless it names another."""
+    cache = build / 'CMakeCache.txt'
+    if cache.is_file():
+        match = re.search(r'(?m)^REFII_REXGLUE_SDK_SOURCE_DIR:[A-Z]+=(.+)$', cache.read_text(encoding='utf-8'))
+        if match:
+            return Path(match.group(1))
+    return repo / SDK_SOURCE
+
+
+def copy_tracy(sdk: Path, data: Path) -> None:
+    """Tracy's headers as the hooks need them with the profiler off, and its licence."""
+    tracy = sdk / 'thirdparty/tracy'
+    for source, target in ((tracy / 'LICENSE', data / 'licenses/tracy/LICENSE'),
+                           *((tracy / 'public' / name, data / TRACY / 'public' / name) for name in TRACY_HEADERS)):
+        if not source.is_file():
+            raise ValueError(f'The SDK source has no {source}; run: git submodule update --init --recursive {SDK_SOURCE}')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
 def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path) -> list[str]:
     """A hook's -I directories as bundle paths: the SDK package beside the build is sdk/, and a checkout
     directory keeps its path."""
@@ -66,7 +95,7 @@ def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path
             found.append(words[i + 1])
         elif word.startswith('-I') and len(word) > 2:
             found.append(word[2:])
-    roots = ((build.parent / 'sdk', 'sdk'), (repo, ''), ((built_from or repo), ''))
+    roots = ((build.parent / 'sdk', 'sdk'), (sdk_source(repo, build), SDK_SOURCE), (repo, ''), ((built_from or repo), ''))
     result = []
     for directory in found:
         path = Path(directory).resolve()
@@ -85,6 +114,34 @@ def hook_includes(command: str, repo: Path, built_from: Path | None, build: Path
         else:
             raise ValueError('Hook include outside this checkout and build: ' + directory)
     return result
+
+
+def hook_titles(command: str) -> tuple[bool, bool]:
+    """Whether a compile command is of Fable 2's hooks and of Fable 3's; the payload's shared sources are of both."""
+    shared = 'refii_payload_core.dir' in command
+    return shared or 'refii_hooks.dir' in command, shared or 'refiii_hooks.dir' in command
+
+
+def bundled(include: str) -> bool:
+    """Whether pack() puts the headers of an include directory (a bundle path) into the bundle."""
+    path = PurePosixPath(include)
+    return path.is_relative_to('sdk/include') or include == TRACY + '/public' or \
+        any(path.is_relative_to(root) for root in CHECKOUT_HEADERS)
+
+
+def check_hook_includes(repo: Path, build: Path) -> None:
+    """Stops when a configured build gives a hook an include directory the bundle does not carry. build-native.py
+    asks before it compiles anything, so that a new directory is not first missed at the end of the build."""
+    missing: dict[str, str] = {}
+    for row in json.loads((build / 'compile_commands.json').read_text(encoding='utf-8')):
+        if any(hook_titles(row.get('command', ''))):
+            for include in hook_includes(row['command'], repo, None, build):
+                if not bundled(include):
+                    missing.setdefault(include, row['file'])
+    if missing:
+        raise ValueError('The phone compiler bundle does not carry these include directories of the hooks; '
+                         'tools/android/pack-phone-bundle.py has to copy their headers, and their licence: ' +
+                         ', '.join(f'{include} (for {Path(file).name})' for include, file in missing.items()))
 
 
 def sdk_definitions(command: str) -> list[str]:
@@ -112,7 +169,7 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
     for relative in ('src', 'Fable2', 'Fable3', 'tools', 'rexglue-net', 'versions', 'sdk', 'sdk-generated'):
         if (data / relative).exists():
             shutil.rmtree(data / relative)
-    for relative in ('src', 'Fable2/src', 'Fable3/src', 'tools/android'):
+    for relative in CHECKOUT_HEADERS:
         if (repo / relative).is_dir():
             copy_headers(repo / relative, data / relative)
     # The SDK as the build used it: one include folder with its own headers and those it installs of
@@ -121,6 +178,7 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
     if not (sdk_package / 'include/rex/ppc/context.h').is_file():
         raise ValueError(f'{native} has no ReXGlue SDK package (sdk/include); build it with this build-native.py')
     copy_headers(sdk_package / 'include', data / 'sdk/include')
+    copy_tracy(sdk_source(built_from or repo, build), data)
 
     # The payload hooks the phone compiles beside the generated game code, in the build's order, and the
     # payload's shared sources (refii_payload_core), which the module also needs. Fable 2's hooks
@@ -135,9 +193,7 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
     fable3_includes = []
     for row in commands:
         command = row.get('command', '')
-        shared = 'refii_payload_core.dir' in command
-        fable2 = shared or 'refii_hooks.dir' in command
-        fable3 = shared or 'refiii_hooks.dir' in command
+        fable2, fable3 = hook_titles(command)
         if not (fable2 or fable3) or not row['file'].endswith('.cpp'):
             continue
         for include in hook_includes(row['command'], repo, built_from, build):
