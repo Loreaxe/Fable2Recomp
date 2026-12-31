@@ -10,7 +10,7 @@
 # it (a draft) until its workflow is re-run.
 #
 # The source of the LGPL libraries in the package is attached first, so no package is ever
-# published without it.
+# published without it; source that no package of the release needs any more is removed.
 name: Publish package (shared steps)
 
 on:
@@ -50,10 +50,7 @@ jobs:
         run: |
           # releases.yml creates the draft within a minute of the tag; a build takes far longer.
           gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null
-          tools/licenses/attach_lgpl_source.sh sources "$TAG"
-          # A desktop package is a zip, the phone's an APK.
-          shopt -s nullglob
-          gh release upload "$TAG" packages/*.zip packages/*.apk --repo "${{ github.repository }}" --clobber
+          tools/licenses/publish_packages.sh "$TAG" packages
 
       - name: Replace this platform's package in the nightly pre-release
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -70,6 +67,4 @@ jobs:
               --title "Nightly dev build $(date -u +%Y-%m-%d) (${GITHUB_SHA::9})" \
               --notes "**Nightly dev build, not a release.** Untested beyond the automated checks; expect breakage. Betas are the numbered releases."
           fi
-          tools/licenses/attach_lgpl_source.sh sources nightly
-          shopt -s nullglob
-          gh release upload nightly packages/*.zip packages/*.apk --repo "${{ github.repository }}" --clobber
+          tools/licenses/publish_packages.sh nightly packages
