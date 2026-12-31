@@ -21,7 +21,7 @@ ROOT = pathlib.Path(ARGS[0] if ARGS else pathlib.Path(__file__).resolve().parent
 def hooks():
     """Yields (config, name, address, registers) for every [[midasm_hook]] entry."""
     for path in sorted(ROOT.glob("Fable*/versions/*/*_config.toml")):
-        for hook in tomllib.loads(path.read_text()).get("midasm_hook", []):
+        for hook in tomllib.loads(path.read_text(encoding="utf-8")).get("midasm_hook", []):
             yield path.parent.name, hook["name"], f"0x{hook['address']:08X}", hook.get("registers", [])
 
 
@@ -30,7 +30,7 @@ def bodies():
     found = {}
     for game in ("Fable2/src", "Fable3/src", "src"):
         for path in sorted((ROOT / game).rglob("*.cpp")):
-            text = path.read_text(errors="replace")
+            text = path.read_text(encoding="utf-8", errors="replace")
             plain = re.sub(r"//[^\n]*", lambda m: " " * len(m.group()), text)
             for m in re.finditer(r"^\s*(?:extern \"C\" )?(?:void|bool) (Refii\w+?)(##\w+)?\(([^)]*)\)\s*\{", plain, re.M):
                 at, depth = m.end(), 1
