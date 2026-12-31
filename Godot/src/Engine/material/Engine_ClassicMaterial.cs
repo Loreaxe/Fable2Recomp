@@ -240,7 +240,7 @@ public static class Engine_ClassicMaterial
     internal static bool DrawsBothSides(string family, IReadOnlyCollection<string> pixelTokens, bool albedoHasAlpha) =>
         albedoHasAlpha && family switch
         {
-            "STANDARDMATERIAL" => false,
+            "STANDARDMATERIAL" or "REPEATEDMATERIAL" => false,
             "TREEMATERIAL" => !System.Linq.Enumerable.Contains(pixelTokens, "TRUNK1"),
             _ => true,
         };
@@ -507,7 +507,8 @@ public static class Engine_ClassicMaterial
         // draw (`sub_8221BD40`), cutouts included. A tree takes the view's cull too unless its
         // texture set names the canopy slot (`sub_82210DD0`, the flag TRUNK1 is the absence of),
         // which no shipped tree does: a canopy over the camera shows only back faces, and is not
-        // drawn. Scatter keeps both sides (its own state setup is not read).
+        // drawn. Scatter is set to the view's cull before its draws too (`sub_82223588`; Fable 3's
+        // update 0x82217E20): drawn from both sides, a tuft had twice its cards.
         string renderMode = !DrawsBothSides(family, pixelTokens, albedoHasAlpha)
             ? "unshaded, depth_draw_opaque, cull_back"
             : "unshaded, depth_draw_opaque, cull_disabled";

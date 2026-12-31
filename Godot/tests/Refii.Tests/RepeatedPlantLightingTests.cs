@@ -125,11 +125,11 @@ public sealed class RepeatedPlantLightingTests
 
     /// <summary>A tree without the canopy slot shows its front faces only, as a standard surface does.</summary>
     [TestCase]
-    public void OnlyCanopyTreesAndScatterShowBothSides()
+    public void OnlyCanopyTreesShowBothSides()
     {
         AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", new[] { "TRUNK1" }, true)).IsFalse();
         AssertThat(Engine_ClassicMaterial.DrawsBothSides("TREEMATERIAL", Array.Empty<string>(), true)).IsTrue();
-        AssertThat(Engine_ClassicMaterial.DrawsBothSides("REPEATEDMATERIAL", Array.Empty<string>(), true)).IsTrue();
+        AssertThat(Engine_ClassicMaterial.DrawsBothSides("REPEATEDMATERIAL", Array.Empty<string>(), true)).IsFalse();
         AssertThat(Engine_ClassicMaterial.DrawsBothSides("STANDARDMATERIAL", Array.Empty<string>(), true)).IsFalse();
     }
 
