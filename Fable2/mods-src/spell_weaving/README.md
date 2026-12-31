@@ -140,7 +140,7 @@ intensity and size; nothing else, and no table of casts is published.
 
 **What the looks are made of.** Fable 3's weaves are authored looks, not a second spell played
 over the first (read from Fable III's own `globals.gdb` and particle bank — see
-`/home/loreaxe/Fable 2/Fable 3/README.md` for the table and Lionhead's emitter numbers). Each pair's
+our Fable 3 notes for the table and Lionhead's emitter numbers). Each pair's
 effect is built the way Fable III builds that pair's look — the same kinds of bank entity, chained
 the same way, at the same rates, speeds, lives and sizes — drawn with Fable II's own textures
 (nothing of Fable III's is shipped):
@@ -228,7 +228,7 @@ plain, dressed and an optional reference effect side by side and writes PNGs at 
 The Lua itself reloads live with the Studio's **↻ Reload mods + Lua** (`Godot/docs/modding/live-iteration.md`, "Live
 iteration"): the handlers are dropped and `mod/init.lua` runs again over the live state.
 
-## How Fable III builds a weave (from its binary; `/home/loreaxe/Fable 2/Fable 3/README.md`)
+## How Fable III builds a weave (from its binary)
 
 One cast makes ONE spell object: the primary, carrying its partner's type, the combo index and
 the power. The primary's own class then issues a SECOND, real Targeted cast of the partner on the

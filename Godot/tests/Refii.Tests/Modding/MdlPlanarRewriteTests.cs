@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using GdUnit4;
 using static GdUnit4.Assertions;
@@ -584,13 +585,13 @@ public class MdlPlanarRewriteTests
 
 	// ------------------------------------------------------------------ the shipped models
 
-	private static readonly string Fable3Game = ShippedGameFiles.GameFolder("Fable3") ??
-		"/home/loreaxe/Fable 2/refii-clean/refii/out/package/Fable Return to Albion/assets/Fable3/game";
+	private static readonly string? Fable3Game = ShippedGameFiles.GameFolder("Fable3");
 
-	private static void WithMount(Action<BnkFileSystem> body)
+	private static void WithMount(Action<BnkFileSystem> body, [CallerMemberName] string test = "")
 	{
-		if (!Directory.Exists(Path.Combine(Fable3Game, "data")))
+		if (Fable3Game is null)
 		{
+			Console.WriteLine($"{test}: Fable 3 game files not present; skipped");
 			return;
 		}
 

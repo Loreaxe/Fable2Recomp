@@ -20,9 +20,9 @@ log_max_files = 20
 
 # Runtime
 # Override game data path.
-game_data_root = "/home/loreaxe/Fable 2/refii-clean/refii/Godot/assets"
+game_data_root = "assets"
 # Override user data path.
-user_data_root = "/home/loreaxe/Fable 2/refii-clean/refii/Godot/assets/save"
+user_data_root = "assets/save"
 # Override update data path.
 update_data_root = ""
 # Override shader cache path.
