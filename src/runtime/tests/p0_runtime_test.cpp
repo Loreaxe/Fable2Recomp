@@ -1036,7 +1036,7 @@ uint32_t MissingFrames(FakeGuest& guest, uint32_t steps, uint32_t periods, uint3
         }
       }
       reserve = meter.Step(now + step * 50, 512, short_of_frames);
-      refii::vfs::RaiseHostAudioReserve(reserve);
+      refii::vfs::SetHostAudioReserve(reserve);
     }
     now += steps * 10'667ull;
   }
@@ -1078,6 +1078,15 @@ void TestTheReserveOfSound() {
     Require(guest.lost == 0, "no credit past the kernel's limit");
     guest.Run();
     Require(refii::vfs::HostAudioQueuedFrames() == 18, "the guest stops at the reserve");
+    // An ordinary device takes its place: what waits is played, and the guest's own eight stay.
+    refii::vfs::SetHostAudioReserve(0);
+    std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame);
+    for (uint32_t i = 0; i < 30; ++i) {
+      Require(refii::vfs::PopHostAudioFrames(frame.data(), 1) == 1, "nothing is missing on the way down");
+      guest.Run();
+    }
+    Require(refii::vfs::HostAudioQueuedFrames() == 8, "the added delay is gone");
+    Require(guest.lost == 0, "no credit past the kernel's limit on the way down");
     refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
   }
   refii::vfs::SetHostAudioConsumerAttached(false);

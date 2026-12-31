@@ -201,17 +201,18 @@ bool PushHostAudioFrame(const float* planar_be, uint32_t timeout_ms) {
     return true;
 }
 
-void RaiseHostAudioReserve(uint32_t frames) {
+void SetHostAudioReserve(uint32_t frames) {
     auto& ring = Ring();
     uint32_t credit = 0;
     HostAudioCreditFn credit_fn = nullptr;
     void* credit_context = nullptr;
     {
         std::lock_guard guard(ring.mutex);
-        if (frames <= ring.reserve) {
-            return;
+        if (frames > ring.reserve) {
+            credit = ring.credits.AddReserve(frames - ring.reserve);
+        } else {
+            ring.credits.DropReserve(ring.reserve - frames);
         }
-        credit = ring.credits.AddReserve(frames - ring.reserve);
         ring.reserve = frames;
         credit_fn = ring.credit_fn;
         credit_context = ring.credit_context;

@@ -126,7 +126,7 @@ bool Fill(Output& o, size_t count) {
     return true;
 }
 
-/// Raises the reserve when the device keeps asking for more at once than the guest has waiting.
+/// Keeps the reserve at what the device asks for at once beyond the frames the guest has waiting.
 void Measure(Output& o, size_t count, bool filled) {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
     const uint32_t reserve = o.bursts.Step(
@@ -135,11 +135,12 @@ void Measure(Output& o, size_t count, bool filled) {
     if (reserve == o.reserve) {
         return;
     }
+    const bool more = reserve > o.reserve;
     o.reserve = reserve;
-    refii::vfs::RaiseHostAudioReserve(reserve);
-    REXLOG_INFO("refii audio: the device takes more at once than the guest had waiting; {} more "
-                "frames are kept, {:.0f} ms",
-                reserve,
+    refii::vfs::SetHostAudioReserve(reserve);
+    REXLOG_INFO("refii audio: the device takes {} at once than before; {} frames are kept beyond the "
+                "guest's own, {:.0f} ms",
+                more ? "more" : "less", reserve,
                 reserve * refii::vfs::kGuestAudioSamplesPerFrame * 1000.0 /
                     refii::vfs::kGuestAudioSampleRate);
 }
