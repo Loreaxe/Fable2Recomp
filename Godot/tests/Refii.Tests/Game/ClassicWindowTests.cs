@@ -85,7 +85,7 @@ public class ClassicWindowTests
 			AssertThat(Engine_ClassicWindow.Offered(directory)).IsFalse();
 			System.IO.File.WriteAllText(System.IO.Path.Combine(directory, file), string.Empty);
 			AssertThat(Engine_ClassicWindow.HasDriver(directory)).IsTrue();
-			AssertThat(Engine_ClassicWindow.Offered(directory)).IsEqual(System.OperatingSystem.IsLinux());
+			AssertThat(Engine_ClassicWindow.Offered(directory)).IsTrue();
 		}
 		finally
 		{

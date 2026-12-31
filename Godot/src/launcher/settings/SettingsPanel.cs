@@ -393,7 +393,7 @@ public partial class SettingsPanel : VBoxContainer
 	internal const string OriginalLookExperimentalTooltip =
 		"The game draws its own picture, as on the console: 1280x720 and 30 pictures a second, with black bars where " +
 		"the window has another shape. The graphics settings below and mods that change the scene do not show in it. " +
-		"Modern is recommended.";
+		"So far it was only tried on Linux. Modern is recommended.";
 
 	internal static bool IsExperimentalLook(string? look) =>
 		string.Equals(look, "classic", StringComparison.OrdinalIgnoreCase) ||

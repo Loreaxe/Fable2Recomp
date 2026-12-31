@@ -223,9 +223,9 @@ public sealed class Engine_ClassicWindow
 
 	/// <summary>
 	/// Whether the launcher offers the Classic look: the driver is in <paramref name="directory"/>, where the
-	/// runtime library is, and this is a system on which it was tried. Only Linux so far.
+	/// runtime library is. It has only been played on Linux; where the driver does not start, Godot draws the scene.
 	/// </summary>
-	public static bool Offered(string directory) => OperatingSystem.IsLinux() && HasDriver(directory);
+	public static bool Offered(string directory) => HasDriver(directory);
 
 	/// <summary>Whether <paramref name="directory"/> holds a graphics driver, in any build configuration.</summary>
 	public static bool HasDriver(string directory)
