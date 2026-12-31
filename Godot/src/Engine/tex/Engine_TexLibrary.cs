@@ -114,6 +114,9 @@ public static class Engine_TexLibrary
 
 		public long ApproxBytes;
 
+		/// <summary>While the texture rests small (<see cref="Engine_SceneTextureRest"/>), what it returns to; otherwise 0 or less than it holds.</summary>
+		public long ReturnBytes;
+
 		public long LastAccess;
 
 		public ulong TracedRidId;
@@ -368,7 +371,7 @@ public static class Engine_TexLibrary
 			// Classic Emulated, the scene hidden: the small image goes up in place of the full one.
 			long fullBytes = _cpuImage.GetDataSize();
 			Engine_SceneTextureRest.SmallImage? small = Engine_SceneTextureRest.SmallOf(_cpuImage, _semantic, HasAlpha);
-			Image? smallImage = small is not null && Engine_SceneTextureRest.Resting ? small.Make() : null;
+			Image? smallImage = small is not null && Engine_SceneTextureRest.StartsSmall(fullBytes) ? small.Make() : null;
 			Image uploaded = smallImage ?? _cpuImage;
 			ImageTexture texture = Engine_TextureUpload.CreateTextureOnMainThread(uploaded, world: true);
 			long dataBytes = Math.Max(256L, uploaded.GetDataSize());
@@ -402,6 +405,7 @@ public static class Engine_TexLibrary
 					Read = _read!,
 					State = _enhanced ? EnhancementState.Enhanced : EnhancementState.None,
 					ApproxBytes = dataBytes,
+					ReturnBytes = smallImage is null ? 0L : fullBytes,
 					LastAccess = NextAccess(),
 					TracedRidId = tracedId,
 				};
@@ -409,6 +413,7 @@ public static class Engine_TexLibrary
 				LibraryEntries.AddOrUpdate(texture, createdEntry);
 			}
 
+			Engine_TextureCensus.Note(_semantic == TexSemantic.Ui ? TextureOwner.Ui : TextureOwner.Library, texture);
 			if (small is not null)
 			{
 				TrackRest(createdEntry, texture, small, smallImage is not null, fullBytes);
@@ -559,6 +564,8 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
+		// As at the first upload: a card with little memory gets no more back than it had.
+		image = temporary.Own(Engine_TextureBudget.Fit(image, semantic))!;
 		if (!temporary.TryTransfer(image))
 		{
 			image = (Image)image.Duplicate(); // the upload cache's own
@@ -579,8 +586,11 @@ public static class Engine_TexLibrary
 				}
 			}
 
-			// It was not asked for while the texture was small.
-			RequestEnhanced(path, semantic, TexPriority.Scene, read);
+			// It was not asked for while the texture was small. On a full card it is not asked for at all.
+			if (!Engine_SceneTextureRest.CardIsFull)
+			{
+				RequestEnhanced(path, semantic, TexPriority.Scene, read);
+			}
 		});
 	}
 
@@ -590,6 +600,7 @@ public static class Engine_TexLibrary
 		bytes = Math.Max(256L, bytes);
 		lock (Gate)
 		{
+			entry.ReturnBytes = bytes < entry.ApproxBytes ? entry.ApproxBytes : 0L;
 			entry.ApproxBytes = bytes;
 		}
 
@@ -727,15 +738,35 @@ public static class Engine_TexLibrary
 	private static long _syncUiEnhancedBytesThisFrame;
 	private static long _pumpedBytesThisFrame;
 
+	private static bool _completionsSatOut;
+
+	/// <summary>What textures that come back may take of one frame's bytes and time. Pure.</summary>
+	internal static (long Bytes, long Ticks) FrameShare(long bytes, long ticks, bool completionsWait) =>
+		completionsWait ? (bytes / 2, ticks / 2) : (bytes, ticks);
+
 	public static int Pump(int budget = 2)
 	{
 		Interlocked.Exchange(ref _syncUiEnhancedBytesThisFrame, 0);
-		Interlocked.Exchange(ref _pumpedBytesThisFrame, 0);
-		Engine_SceneTextureRest.Pump();
 		int applied = 0;
 		long startStamp = System.Diagnostics.Stopwatch.GetTimestamp();
 		long maxTicks = (long)(1.5 * (System.Diagnostics.Stopwatch.Frequency / 1000.0));
 		bool enforceTimeBudget = budget <= 8;
+
+		// Textures that come back (Classic Emulated) spend from the same frame: half of it while completions
+		// wait, else all of it. Completions sit out a frame that is spent, but never two in a row.
+		bool completionsWait = !Completions.IsEmpty;
+		(long backBytes, long backTicks) = FrameShare(MaxPumpBytesPerFrame, maxTicks, completionsWait);
+		long back = Engine_SceneTextureRest.Pump(
+			backBytes, enforceTimeBudget ? startStamp + backTicks : long.MaxValue);
+		Interlocked.Exchange(ref _pumpedBytesThisFrame, back);
+		if (enforceTimeBudget && back > 0 && completionsWait && !_completionsSatOut &&
+			(back >= MaxPumpBytesPerFrame || System.Diagnostics.Stopwatch.GetTimestamp() - startStamp >= maxTicks))
+		{
+			_completionsSatOut = true;
+			return 0;
+		}
+
+		_completionsSatOut = false;
 		while (applied < budget && Completions.TryDequeue(out Action? action))
 		{
 			try
@@ -757,6 +788,18 @@ public static class Engine_TexLibrary
 		}
 
 		return applied;
+	}
+
+	/// <summary>How many textures the library holds by path.</summary>
+	internal static int LiveCount
+	{
+		get
+		{
+			lock (Gate)
+			{
+				return Live.Count;
+			}
+		}
 	}
 
 	/// <summary>Drops the live maps. The disk cache is untouched.</summary>
@@ -809,7 +852,7 @@ public static class Engine_TexLibrary
 				{
 					if (entry.Texture is not null)
 					{
-						items.Add(("T:" + memKey, entry.ApproxBytes, entry.LastAccess));
+						items.Add(("T:" + memKey, Math.Max(entry.ApproxBytes, entry.ReturnBytes), entry.LastAccess));
 					}
 					else if (entry.WeakTexture is null || !entry.WeakTexture.TryGetTarget(out _))
 					{
@@ -826,7 +869,7 @@ public static class Engine_TexLibrary
 				{
 					if (ormEntry.Texture is not null)
 					{
-						items.Add(("O:" + ormKey, ormEntry.ApproxBytes, ormEntry.LastAccess));
+						items.Add(("O:" + ormKey, Math.Max(ormEntry.ApproxBytes, ormEntry.ReturnBytes), ormEntry.LastAccess));
 					}
 				}
 
@@ -845,7 +888,7 @@ public static class Engine_TexLibrary
 						string k = tagged[2..];
 						if (Live.Remove(k, out Entry? removed))
 						{
-							evictedBytes += Math.Max(0L, removed.ApproxBytes);
+							evictedBytes += Math.Max(removed.ApproxBytes, removed.ReturnBytes);
 							if (removed.TracedRidId != 0)
 							{
 								freedIds.Add(removed.TracedRidId);
@@ -863,7 +906,7 @@ public static class Engine_TexLibrary
 						string k = tagged[2..];
 						if (LiveOrm.Remove(k, out OrmEntry? removedOrm))
 						{
-							evictedBytes += Math.Max(0L, removedOrm.ApproxBytes);
+							evictedBytes += Math.Max(removedOrm.ApproxBytes, removedOrm.ReturnBytes);
 							if (removedOrm.TracedRidId != 0)
 							{
 								freedIds.Add(removedOrm.TracedRidId);
@@ -1622,6 +1665,7 @@ public static class Engine_TexLibrary
 		public ImageTexture? Texture;
 		public bool HasHeight;
 		public long ApproxBytes;
+		public long ReturnBytes; // as Entry's
 		public long LastAccess;
 		public ulong TracedRidId;
 	}
@@ -1748,6 +1792,7 @@ public static class Engine_TexLibrary
 				try
 				{
 					created = Engine_TextureUpload.CreateTextureOnMainThread(uploadSource);
+					Engine_TextureCensus.Note(TextureOwner.Composites, created);
 				}
 				finally
 				{
@@ -1826,7 +1871,7 @@ public static class Engine_TexLibrary
 				? null
 				: Engine_SceneTextureRest.SmallOf(_cpuImage, TexSemantic.Orm, hasAlpha: false);
 			long fullBytes = small is null ? 0L : _cpuImage!.GetDataSize();
-			bool resting = small is not null && Engine_SceneTextureRest.Resting;
+			bool resting = small is not null && Engine_SceneTextureRest.StartsSmall(fullBytes);
 			if (resting)
 			{
 				Engine_TextureUpload.RetireTransientImage(_cpuImage);
@@ -1870,11 +1915,13 @@ public static class Engine_TexLibrary
 					Texture = built,
 					HasHeight = HasHeight,
 					ApproxBytes = dataBytes,
+					ReturnBytes = resting ? fullBytes : 0L,
 					LastAccess = NextAccess(),
 					TracedRidId = tracedId,
 				};
 			}
 
+			Engine_TextureCensus.Note(TextureOwner.Library, built);
 			if (built is not null && small is not null && Rebuild is { } rebuild)
 			{
 				var weak = new WeakReference<OrmEntry>(createdEntry); // it holds the texture
@@ -2186,6 +2233,7 @@ public static class Engine_TexLibrary
 		bytes = Math.Max(256L, bytes);
 		lock (Gate)
 		{
+			entry.ReturnBytes = bytes < entry.ApproxBytes ? entry.ApproxBytes : 0L;
 			entry.ApproxBytes = bytes;
 		}
 
@@ -3322,6 +3370,7 @@ public static class Engine_TexLibrary
 							? EnhancementState.Enhanced
 							: EnhancementState.None;
 						entry.ApproxBytes = swappedBytes;
+						entry.ReturnBytes = 0L;
 						entry.LastAccess = NextAccess();
 						Interlocked.Increment(ref entry.Version);
 					}

@@ -82,8 +82,9 @@ public partial class GameClassicWindow : CanvasLayer
 		Active = true;
 		// Tree cards are pictures taken of the scene's models, also while it is hidden: they need the full textures.
 		Refii.Textures.Engine_SceneTextureRest.Begin(
-			Engine_RefiiConfig.Bool(Engine_RefiiConfig.Read(out _), Refii.Textures.Engine_SceneTextureRest.Key, true) &&
-				!Refii.Level.Engine_TreeCards.On,
+			Refii.Textures.Engine_SceneTextureRest.Rests(
+				Engine_RefiiConfig.String(Engine_RefiiConfig.Read(out _), Refii.Textures.Engine_SceneTextureRest.Key, "auto"),
+				Engine_VideoMemory.Megabytes) && !Refii.Level.Engine_TreeCards.On,
 			Refii.Textures.Engine_TextureUpload.IsD3D12Driver);
 
 		// Over the window's world and the split view (1), under the UI (5), the load screen (8) and films (10).

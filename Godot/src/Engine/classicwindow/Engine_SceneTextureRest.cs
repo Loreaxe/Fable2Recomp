@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Godot;
+using Refii.Core;
 
 namespace Refii.Textures;
 
@@ -18,6 +19,10 @@ namespace Refii.Textures;
 /// (<see cref="Engine_TexLibrary"/>). So no material, mesh or node knows of it, and a scene shown at once is
 /// there at once, soft until the textures have arrived.
 ///
+/// Only on a card that needs it (<see cref="Rests"/>). And only as much comes back as the card has room for
+/// (<see cref="Engine_VideoMemory.RoomBytes"/>), colour first: a texture that stays small looks plain, a full card
+/// drops pictures. The room is looked at again every <see cref="LookAgainSeconds"/> while the scene is shown.
+///
 /// Only the maps of model materials take part. A colour map with an alpha does not: cut-out shadows are drawn
 /// from it, and Godot keeps a shadow map until something in it moves.
 ///
@@ -25,7 +30,7 @@ namespace Refii.Textures;
 /// </remarks>
 public static class Engine_SceneTextureRest
 {
-	/// <summary>refii.toml: hold the hidden scene's textures small in Classic Emulated. On by default.</summary>
+	/// <summary>refii.toml: hold the hidden scene's textures small in Classic Emulated: "auto" (by the card), "on" or "off".</summary>
 	public const string Key = "classic_window_rest_textures";
 
 	/// <summary>The longer edge a resting texture keeps.</summary>
@@ -36,6 +41,9 @@ public static class Engine_SceneTextureRest
 
 	/// <summary>The most one frame uploads when textures come back.</summary>
 	private const long FrameBytes = 16L * 1024 * 1024;
+
+	/// <summary>How often the room on the card is looked at while Godot shows the scene.</summary>
+	private const double LookAgainSeconds = 5.0;
 
 	/// <summary>The most that waits between the readers and the upload.</summary>
 	private const long WaitingBytes = 96L * 1024 * 1024;
@@ -89,11 +97,68 @@ public static class Engine_SceneTextureRest
 	private static int _failed;
 	private static int _tidyAt = TidyLeast;
 
+	private static int _turn;            // counts the changes between hidden and shown
+	private static int _lookingFor = -1; // the turn for which the room is being looked at
+	private static bool _asked;          // since the scene is shown, the textures that fit were asked back
+	private static long _room;           // what may still come back, or be made whole, in bytes
+	private static int _left;            // textures that stay small for want of room
+	private static long _leftBytes;
+	private static long _lookedAt;
+
+	/// <summary>Reads the room on the card, given what Godot holds, both in bytes. Any thread; a test puts its own here.</summary>
+	internal static Func<long, long> Room = Engine_VideoMemory.RoomBytes;
+
 	/// <summary>This session has a classic window and holds its hidden scene's textures small.</summary>
 	public static bool On => _on;
 
 	/// <summary>The scene is hidden now: new textures of it are uploaded small, and the others made small.</summary>
 	public static bool Resting => _on && _resting;
+
+	/// <summary>The scene is shown, and textures of it stay small because the card has no room for them.</summary>
+	public static bool CardIsFull => _on && _left > 0;
+
+	/// <summary>Whether the scene looks as well as it will: shown, and nothing more on its way back.</summary>
+	public static bool Settled
+	{
+		get
+		{
+			if (!_on)
+			{
+				return true;
+			}
+			lock (Gate)
+			{
+				return !_resting && _asked && Wanted.Count == 0 && _reading == 0 && Arrived.IsEmpty;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Whether the scene's textures rest, for a setting and a card: on its own only where the card is known and
+	/// small, as the photo mode, a second player and the fallback pay for it with a soft moment. Pure.
+	/// </summary>
+	/// <param name="setting">The value of <see cref="Key"/>; "true" and "false" count as on and off.</param>
+	/// <param name="cardMegabytes"><see cref="Engine_VideoMemory.Megabytes"/>; 0 is not known.</param>
+	public static bool Rests(string? setting, int cardMegabytes) =>
+		(setting ?? string.Empty).Trim().Trim('"').ToLowerInvariant() switch
+		{
+			"on" or "true" or "1" => true,
+			"off" or "false" or "0" => false,
+			_ => cardMegabytes is > 0 and <= Engine_TextureBudget.MediumCardMegabytes,
+		};
+
+	/// <summary>Whether a new texture of the scene is uploaded small: the scene is hidden, or there is no room for all of it.</summary>
+	internal static bool StartsSmall(long fullBytes)
+	{
+		if (!_on)
+		{
+			return false;
+		}
+		lock (Gate)
+		{
+			return _resting || !_asked || fullBytes > _room;
+		}
+	}
 
 	/// <summary>
 	/// The mip level a texture keeps, or 0 where it stays whole. Each step must halve both sides exactly and
@@ -124,13 +189,15 @@ public static class Engine_SceneTextureRest
 	{
 		TexSemantic.Albedo => 1,
 		TexSemantic.Normal => 2,
-		_ => 3,
+		_ => LastOrder,
 	};
 
-	/// <summary>Called once, when the classic window exists. Not on Direct3D 12, which may not replace a live texture.</summary>
-	public static void Begin(bool setting, bool d3D12)
+	private const int LastOrder = 3;
+
+	/// <summary>Called once, when the classic window exists, with what <see cref="Rests"/> says. Not on Direct3D 12, which may not replace a live texture.</summary>
+	public static void Begin(bool rests, bool d3D12)
 	{
-		_on = setting && !d3D12;
+		_on = rests && !d3D12;
 		_resting = _on;
 		if (_on)
 		{
@@ -149,6 +216,10 @@ public static class Engine_SceneTextureRest
 		lock (Gate)
 		{
 			_resting = resting;
+			_turn++;
+			_asked = false;
+			_left = 0;
+			_leftBytes = 0;
 			if (resting)
 			{
 				foreach ((Record record, _) in Wanted.UnorderedItems)
@@ -172,14 +243,89 @@ public static class Engine_SceneTextureRest
 			_backFrom = Stopwatch.GetTimestamp();
 			_back = _failed = 0;
 			_backBytes = 0;
-			foreach (Record record in Records)
+		}
+		Look();
+	}
+
+	/// <summary>Looks at the room on the card, off the main thread, and then asks back what fits. Main thread.</summary>
+	private static void Look()
+	{
+		int turn;
+		lock (Gate)
+		{
+			if (_lookingFor == _turn)
 			{
-				if (record.IsSmall)
+				return;
+			}
+			turn = _lookingFor = _turn;
+		}
+		long held = (long)(Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) +
+			Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed));
+		ThreadPool.QueueUserWorkItem(_ =>
+		{
+			long room;
+			try
+			{
+				room = Room(held);
+			}
+			catch (Exception e)
+			{
+				GD.PushWarning($"[classic-window] the room on the graphics card was not read: {e.Message}");
+				room = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;
+			}
+			lock (Gate)
+			{
+				if (turn != _turn)
 				{
-					WantLocked(record);
+					return; // hidden again, or hidden and shown
+				}
+				_lookingFor = -1;
+				_lookedAt = Stopwatch.GetTimestamp();
+				if (!_resting)
+				{
+					AskBackLocked(room);
+				}
+			}
+		});
+	}
+
+	private const long Megabyte = 1024L * 1024;
+
+	/// <summary>Asks back what fits into <paramref name="room"/>: colour first, then the bumps, and of each the newest first.</summary>
+	private static void AskBackLocked(long room)
+	{
+		foreach (Record record in Records)
+		{
+			// On its way, but not on the card yet.
+			room -= record.Queued ? record.FullBytes : 0;
+		}
+		_asked = true;
+		_room = room;
+		_left = 0;
+		_leftBytes = 0;
+		for (int order = 1; order <= LastOrder; order++)
+		{
+			for (int i = Records.Count - 1; i >= 0; i--)
+			{
+				Record record = Records[i];
+				if (record.Order == order && record.IsSmall && !record.Queued && record.Texture.TryGetTarget(out _))
+				{
+					WantIfRoomLocked(record);
 				}
 			}
 		}
+	}
+
+	private static void WantIfRoomLocked(Record record)
+	{
+		if (record.FullBytes > _room)
+		{
+			_left++;
+			_leftBytes += record.FullBytes;
+			return;
+		}
+		_room -= record.FullBytes;
+		WantLocked(record);
 	}
 
 	/// <summary>The small image of <paramref name="full"/>, or null where it does not take part.</summary>
@@ -231,9 +377,16 @@ public static class Engine_SceneTextureRest
 			Records.Add(record);
 			ByTexture.AddOrUpdate(texture, record);
 			// The scene was shown, or hidden, between the choice of the image and now.
-			if (isSmall && !_resting)
+			if (!_resting && _asked)
 			{
-				WantLocked(record);
+				if (isSmall)
+				{
+					WantIfRoomLocked(record);
+				}
+				else
+				{
+					_room -= fullBytes;
+				}
 			}
 			else if (!isSmall && _resting && _sweepAt < 0)
 			{
@@ -327,15 +480,24 @@ public static class Engine_SceneTextureRest
 		return record.Load()?.Image;
 	}
 
-	/// <summary>Uploads what came back and makes the next few small. Main thread, once a frame.</summary>
-	public static void Pump()
+	/// <summary>As <see cref="Pump(long, long)"/>, with a frame's bytes and no limit of time.</summary>
+	internal static void Pump() => Pump(FrameBytes, long.MaxValue);
+
+	/// <summary>
+	/// Uploads what came back and makes the next few small. Main thread, once a frame, out of what the frame
+	/// has for textures (<see cref="Engine_TexLibrary.Pump"/>). At least one goes each time, however slow.
+	/// </summary>
+	/// <param name="maxBytes">No further upload begins once this much went up.</param>
+	/// <param name="until">Nor after this time, by <see cref="Stopwatch.GetTimestamp"/>.</param>
+	/// <returns>The bytes uploaded.</returns>
+	internal static long Pump(long maxBytes, long until)
 	{
 		if (!_on)
 		{
-			return;
+			return 0;
 		}
 		long uploaded = 0;
-		while (uploaded < FrameBytes && Arrived.TryDequeue(out (Record Record, int Version, Full Full, long Bytes) next))
+		while ((uploaded == 0 || (uploaded < maxBytes && Stopwatch.GetTimestamp() < until)) && Arrived.TryDequeue(out (Record Record, int Version, Full Full, long Bytes) next))
 		{
 			lock (Gate)
 			{
@@ -344,8 +506,13 @@ public static class Engine_SceneTextureRest
 			}
 			uploaded += Take(next.Record, next.Version, next.Full);
 		}
-		Sweep();
+		Sweep(until);
 		Report();
+		if (!_resting && _asked && Stopwatch.GetElapsedTime(Volatile.Read(ref _lookedAt)).TotalSeconds >= LookAgainSeconds)
+		{
+			Look();
+		}
+		return uploaded;
 	}
 
 	private static long Take(Record record, int version, Full full)
@@ -379,14 +546,14 @@ public static class Engine_SceneTextureRest
 		return bytes;
 	}
 
-	private static void Sweep()
+	private static void Sweep(long frameUntil)
 	{
 		if (_sweepAt < 0)
 		{
 			return;
 		}
-		long until = Stopwatch.GetTimestamp() + (long)(SweepMilliseconds * Stopwatch.Frequency / 1000.0);
-		while (Stopwatch.GetTimestamp() < until)
+		long until = Math.Min(frameUntil, Stopwatch.GetTimestamp() + (long)(SweepMilliseconds * Stopwatch.Frequency / 1000.0));
+		do
 		{
 			Record record;
 			ImageTexture? texture;
@@ -431,6 +598,7 @@ public static class Engine_SceneTextureRest
 			_swept++;
 			_sweptBytes += record.FullBytes - small.Data.Length;
 		}
+		while (Stopwatch.GetTimestamp() < until);
 	}
 
 	/// <summary>One line when the last texture of a scene that is shown again is back.</summary>
@@ -440,17 +608,21 @@ public static class Engine_SceneTextureRest
 		{
 			return;
 		}
+		int left;
+		long leftBytes;
 		lock (Gate)
 		{
-			if (Wanted.Count > 0 || _reading > 0 || !Arrived.IsEmpty)
+			if (!_asked || Wanted.Count > 0 || _reading > 0 || !Arrived.IsEmpty)
 			{
 				return;
 			}
+			(left, leftBytes) = (_left, _leftBytes);
 		}
-		if (_back + _failed > 0)
+		if (_back + _failed + left > 0)
 		{
 			GD.Print($"[classic-window] Godot's scene is shown: {_back:N0} texture(s), {_backBytes / 1048576.0:0} MB, " +
-				$"back in {Stopwatch.GetElapsedTime(_backFrom).TotalSeconds:0.0} s" + (_failed > 0 ? $", {_failed:N0} could not be read" : string.Empty));
+				$"back in {Stopwatch.GetElapsedTime(_backFrom).TotalSeconds:0.0} s" + (_failed > 0 ? $", {_failed:N0} could not be read" : string.Empty) +
+				(left > 0 ? $"; {left:N0} stay small, as the graphics card has no room for {leftBytes / 1048576.0:0} MB more" : string.Empty));
 		}
 		_backFrom = 0;
 	}
@@ -552,7 +724,12 @@ public static class Engine_SceneTextureRest
 	{
 		lock (Gate)
 		{
-			_on = _resting = false;
+			_on = _resting = _asked = false;
+			_turn++;
+			_lookingFor = -1;
+			_room = _leftBytes = 0;
+			_left = 0;
+			Room = static _ => long.MaxValue / 2;
 			_sweepAt = -1;
 			_backFrom = 0;
 			_waiting = 0;

@@ -37,7 +37,8 @@ public static class Engine_LevelCaches
 		Refii.Level.Engine_TranslucentSurfaceSplit.ClearCache();
 
 		bool fullTextureClear;
-		if (lowRamClear || Refii.Models.Engine_ClassicMaterial.Active)
+		// Textures that rest cost nothing to keep now, but all of them would come back at once later.
+		if (lowRamClear || Refii.Models.Engine_ClassicMaterial.Active || Refii.Textures.Engine_SceneTextureRest.Resting)
 		{
 			fullTextureClear = true;
 			Refii.Textures.Engine_TexLibrary.Clear();
