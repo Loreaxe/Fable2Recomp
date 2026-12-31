@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Refii.Core;
 
@@ -138,6 +139,42 @@ public sealed class Engine_ClassicWindow
 		enabled && (configuredDriver ?? string.Empty).Trim().Trim('"', '\'').Trim() is ("" or "none")
 			? new[] { $"--{DriverKey}={AnyDriver}" }
 			: Array.Empty<string>();
+
+	/// <summary>The driver's own limits for its texture cache, in MB: the setting, what it is without us, and what a small card gets.</summary>
+	private static readonly (string Name, string Usual, int Small)[] CacheLimits =
+	{
+		("texture_cache_memory_limit_soft", "384", 256),
+		("texture_cache_memory_limit_hard", "768", 512),
+	};
+
+	/// <summary>
+	/// The driver's texture cache on a small card: above the soft limit it drops what was not used for a while,
+	/// above the hard one what was used longest ago, never what is in use, and reads it again when needed. So
+	/// the picture is the same. Nothing where the card is larger or not known, nor where the player set one of
+	/// the limits. Pure.
+	/// </summary>
+	/// <remarks>
+	/// Our config files of before hold the limits under their short names at the driver's usual values, written by
+	/// the launcher, not by the player. The driver no longer knows those names.
+	/// </remarks>
+	/// <param name="values">The title's config.</param>
+	/// <param name="cardMegabytes"><see cref="Engine_VideoMemory.Megabytes"/>; 0 is not known.</param>
+	public static string[] CacheArguments(IReadOnlyDictionary<string, string> values, int cardMegabytes)
+	{
+		if (cardMegabytes is <= 0 or > Refii.Textures.Engine_TextureBudget.SmallCardMegabytes)
+		{
+			return Array.Empty<string>();
+		}
+		foreach ((string name, string usual, _) in CacheLimits)
+		{
+			if (values.ContainsKey("gpu.xenos." + name) || values.ContainsKey("xenos." + name) ||
+				(values.TryGetValue(name, out string? old) && old.Trim().Trim('"') != usual))
+			{
+				return Array.Empty<string>();
+			}
+		}
+		return Array.ConvertAll(CacheLimits, limit => $"--gpu.xenos.{limit.Name}={limit.Small}");
+	}
 
 	/// <summary>
 	/// Whether the launcher offers the Classic look: the driver is in <paramref name="directory"/>, where the

@@ -9,6 +9,7 @@ using System.Threading;
 using GdUnit4;
 using Godot;
 using Refii.ClassicWindow;
+using Refii.Core;
 using Refii.Textures;
 using static GdUnit4.Assertions;
 
@@ -294,6 +295,237 @@ public class ClassicSceneRestTests
 		Until(() => texture.GetWidth() == Engine_SceneTextureRest.SmallEdge, "the new file did not rest");
 		Engine_SceneTextureRest.Turn(false);
 		Until(() => texture.GetWidth() >= 256, "the new file did not come back");
+	}
+
+	// ---------------------------------------------------------------- only where needed
+
+	[TestCase]
+	public void OnlyASmallKnownCardRestsOnItsOwn()
+	{
+		foreach (int card in new[] { 2048, 4096, 6144 })
+		{
+			AssertThat(Engine_SceneTextureRest.Rests("auto", card)).IsTrue();
+			AssertThat(Engine_SceneTextureRest.Rests(null, card)).IsTrue();
+			AssertThat(Engine_SceneTextureRest.Rests("off", card)).IsFalse();
+			AssertThat(Engine_SceneTextureRest.Rests("false", card)).IsFalse();
+		}
+		foreach (int card in new[] { 0, 7168, 8176, 8192, 24576 })
+		{
+			AssertThat(Engine_SceneTextureRest.Rests("auto", card)).IsFalse();
+			AssertThat(Engine_SceneTextureRest.Rests("\"on\"", card)).IsTrue();
+			AssertThat(Engine_SceneTextureRest.Rests("true", card)).IsTrue();
+		}
+	}
+
+	/// <summary>The photo's shutter asks this: at once elsewhere, and here only once everything is back.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheShutterWaitsForTheTextures()
+	{
+		AssertThat(Engine_SceneTextureRest.Settled).IsTrue();
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		var all = Enumerable.Range(0, 12).Select(i => Get($"art/photo{i}.tex")).ToList();
+		AssertThat(Engine_SceneTextureRest.Settled).IsFalse(); // still hidden
+		Engine_SceneTextureRest.Turn(false);
+		AssertThat(Engine_SceneTextureRest.Settled).IsFalse();
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(all.All(texture => texture.GetWidth() >= 256)).IsTrue();
+	}
+
+	// ---------------------------------------------------------------- old levels
+
+	private static int Library() => Engine_TexLibrary.LiveCount;
+
+	/// <summary>What is kept of old levels is counted by what it returns to, not by the few KB it holds now.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void KeptTexturesCountWithTheirFullSize()
+	{
+		Engine_TexLibrary.Clear();
+		long full = Get("art/size.tex").GetImage().GetDataSize();
+		Engine_TexLibrary.Clear();
+
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		for (int level = 0; level < 4; level++)
+		{
+			for (int i = 0; i < 40; i++)
+			{
+				AssertThat(Get($"art/level{level}_{i}.tex").GetWidth()).IsEqual(Engine_SceneTextureRest.SmallEdge);
+			}
+			Engine_TexLibrary.TrimToBudget(full * 20);
+			AssertThat(Library()).IsEqual(20);
+		}
+
+		// Whole, then small again: the same count.
+		Engine_SceneTextureRest.Turn(false);
+		Until(() => Engine_SceneTextureRest.Settled, "they did not come back");
+		Engine_TexLibrary.TrimToBudget(full * 20);
+		AssertThat(Library()).IsEqual(20);
+		Engine_SceneTextureRest.Turn(true);
+		Until(() => Engine_SceneTextureRest.Counts().Small == Engine_SceneTextureRest.Counts().Known, "they did not rest");
+		Engine_TexLibrary.TrimToBudget(full * 5);
+		AssertThat(Library()).IsEqual(5);
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ALevelChangeLetsGoOfTexturesThatRest()
+	{
+		Get("art/kept.tex");
+		Refii.Core.Engine_LevelCaches.ReleaseRegion(lowRamClear: false);
+		AssertThat(Library()).IsEqual(1); // as without the classic window
+
+		Engine_TexLibrary.Clear();
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		Get("art/old.tex");
+		Refii.Core.Engine_LevelCaches.ReleaseRegion(lowRamClear: false);
+		AssertThat(Library()).IsEqual(0);
+	}
+
+	// ---------------------------------------------------------------- the card's room
+
+	/// <summary>On a card with little memory a normal map returns to the size it had, not to the file's.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheBudgetHoldsWhenATextureReturns()
+	{
+		using Image image = Gradient(1024, 1024);
+		image.GenerateMipmaps();
+		AssertThat(Engine_TexWriter.TryWrite(
+			image.GetData(), 1024, 1024, TexSurfaceFormat.Bc1, out byte[] file, out string error)).OverrideFailureMessage("not written: " + error).IsTrue();
+		ImageTexture Large(string path) => (ImageTexture)Engine_TexLibrary.Get(path, TexSemantic.Specular, _ => file, out _)!;
+		try
+		{
+			Engine_TextureBudget.SetForTests(TextureBudgetLevel.Small);
+			int without = Large("art/large.tex").GetWidth();
+			AssertThat(without).IsEqual(Engine_TextureBudget.SmallDetailEdge);
+			Engine_TexLibrary.Clear();
+
+			Engine_SceneTextureRest.Begin(true, d3D12: false);
+			ImageTexture texture = Large("art/large.tex");
+			AssertThat(texture.GetWidth()).IsEqual(Engine_SceneTextureRest.SmallEdge);
+			Engine_SceneTextureRest.Turn(false);
+			Until(() => Engine_SceneTextureRest.Settled, "it did not come back");
+			AssertThat(texture.GetWidth()).IsEqual(without);
+		}
+		finally
+		{
+			Engine_TextureBudget.SetForTests(null);
+		}
+	}
+
+	/// <summary>The fallback on a full card: what does not fit stays small, colour comes first, nothing new is whole.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void AFullCardKeepsSmallTextures()
+	{
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		var bumps = Enumerable.Range(0, 10).Select(i => Get($"art/s{i}.tex", TexSemantic.Specular)).ToList();
+		var colours = Enumerable.Range(0, 10).Select(i => Get($"art/c{i}.tex")).ToList();
+		using Image one = Engine_SceneTextureRest.FullImage(colours[0])!;
+		long room = one.GetDataSize() * 5;
+		Engine_SceneTextureRest.Room = _ => room;
+		Engine_SceneTextureRest.Turn(false);
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(colours.Count(texture => texture.GetWidth() >= 256)).IsEqual(5);
+		AssertThat(bumps.All(texture => texture.GetWidth() == Engine_SceneTextureRest.SmallEdge)).IsTrue();
+		AssertThat(Engine_SceneTextureRest.CardIsFull).IsTrue();
+		AssertThat(Get("art/new.tex").GetWidth()).IsEqual(Engine_SceneTextureRest.SmallEdge);
+
+		// Nothing at all on a card without any room.
+		Engine_SceneTextureRest.Turn(true);
+		Until(() => Engine_SceneTextureRest.Counts().Small == 21, "they did not rest");
+		AssertThat(Engine_SceneTextureRest.CardIsFull).IsFalse();
+		Engine_SceneTextureRest.Room = _ => 0;
+		Engine_SceneTextureRest.Turn(false);
+		Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+		AssertThat(Engine_SceneTextureRest.Counts().Small).IsEqual(21);
+	}
+
+	[TestCase]
+	public void TheRoomIsWhatIsFreeOrWhatTheSizeLeaves()
+	{
+		AssertThat(Engine_CardMemoryFigures.Room(1000, 4096, 1500)).IsEqual(744);
+		AssertThat(Engine_CardMemoryFigures.Room(100, 4096, 0)).IsEqual(0);
+		// The driver does not tell: 4096 less the desktop, the emulated graphics, Godot's own and a spare.
+		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 1500)).IsEqual(4096 - 500 - 1279 - 1500 - 256);
+		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 3000)).IsEqual(0);
+		AssertThat(Engine_CardMemoryFigures.Room(null, 0, 3000)).IsEqual(Engine_CardMemoryFigures.RoomWhenUnknown);
+	}
+
+	// ---------------------------------------------------------------- the frame's share
+
+	/// <summary>A slow frame takes one texture and no more; without a limit all go.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheReturnIsSpreadByTimeAndBySize()
+	{
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		var all = Enumerable.Range(0, 10).Select(i => Get($"art/t{i}.tex")).ToList();
+		using Image one = Engine_SceneTextureRest.FullImage(all[0])!;
+		long size = one.GetDataSize();
+		int Whole() => all.Count(texture => texture.GetWidth() >= 256);
+		Engine_SceneTextureRest.Turn(false);
+		Thread.Sleep(500); // read by now, and nothing uploaded
+		AssertThat(Whole()).IsEqual(0);
+
+		AssertThat(Engine_SceneTextureRest.Pump(long.MaxValue, until: 0)).IsEqual(size); // no time left
+		AssertThat(Whole()).IsEqual(1);
+		AssertThat(Engine_SceneTextureRest.Pump(size * 3, long.MaxValue)).IsEqual(size * 3);
+		AssertThat(Whole()).IsEqual(4);
+		Until(() => Whole() == 10, "the rest did not come");
+	}
+
+	[TestCase]
+	public void TheLibrarysOwnUploadsKeepHalfOfTheFrame()
+	{
+		AssertThat(Engine_TexLibrary.FrameShare(100, 40, completionsWait: false)).IsEqual((100L, 40L));
+		AssertThat(Engine_TexLibrary.FrameShare(100, 40, completionsWait: true)).IsEqual((50L, 20L));
+	}
+
+	// ---------------------------------------------------------------- the driver's texture cache
+
+	[TestCase]
+	public void ASmallCardGetsASmallerDriverCacheUnlessThePlayerSetOne()
+	{
+		string Args(int card, params (string Key, string Value)[] config) => string.Join(' ',
+			Engine_ClassicWindow.CacheArguments(config.ToDictionary(c => c.Key, c => c.Value), card));
+		const string Small = "--gpu.xenos.texture_cache_memory_limit_soft=256 --gpu.xenos.texture_cache_memory_limit_hard=512";
+
+		AssertThat(Args(4096)).IsEqual(Small);
+		foreach (int card in new[] { 0, 6144, 8192 })
+		{
+			AssertThat(Args(card)).IsEqual(string.Empty);
+		}
+		// Our shipped config file names the usual values itself.
+		AssertThat(Args(4096, ("texture_cache_memory_limit_soft", "384"), ("texture_cache_memory_limit_hard", "768"))).IsEqual(Small);
+		AssertThat(Args(4096, ("texture_cache_memory_limit_hard", "1024"))).IsEqual(string.Empty);
+		AssertThat(Args(4096, ("gpu.xenos.texture_cache_memory_limit_soft", "384"))).IsEqual(string.Empty);
+		AssertThat(Args(4096, ("xenos.texture_cache_memory_limit_hard", "600"))).IsEqual(string.Empty);
+	}
+
+	// ---------------------------------------------------------------- the line by owner
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheLogSplitsTextureMemoryByOwner()
+	{
+		long[] before = Engine_TextureCensus.Count();
+		ImageTexture texture = Get("art/census.tex");
+		using Image image = Gradient(64, 64);
+		ImageTexture page = Engine_TextureCensus.Note(TextureOwner.Landscape, Engine_TextureUpload.CreateTexture(image))!;
+		using var layers = new Texture2DArray();
+		Engine_TextureCensus.Note(TextureOwner.Terrain, layers, 1000);
+		long[] after = Engine_TextureCensus.Count();
+		AssertThat(after[(int)TextureOwner.Library] - before[(int)TextureOwner.Library]).IsEqual(texture.GetImage().GetDataSize());
+		AssertThat(after[(int)TextureOwner.Landscape] - before[(int)TextureOwner.Landscape]).IsEqual(64L * 64 * 4);
+		AssertThat(after[(int)TextureOwner.Terrain] - before[(int)TextureOwner.Terrain]).IsEqual(1000L);
+		GC.KeepAlive(page);
+
+		const long Mb = 1L << 20;
+		AssertThat(Engine_TextureCensus.Line(new[] { 900 * Mb, 300 * Mb, 80 * Mb, 60 * Mb, 50 * Mb, 40 * Mb, 10 * Mb }, 2000 * Mb)).IsEqual(
+			"[tex] texture memory at the end of the level, MB: library 900, ui 300, terrain 80, landscape 60, atlases 50, " +
+			"composites 40, other 10; Godot's own (screen, shadows, fonts) 560; all 2000");
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]

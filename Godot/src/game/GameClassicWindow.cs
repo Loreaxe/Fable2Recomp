@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Refii.ClassicWindow;
 using Refii.Core;
@@ -71,7 +72,15 @@ public partial class GameClassicWindow : CanvasLayer
 		{
 			values.TryGetValue(Engine_ClassicWindow.OldPluginKey, out driver);
 		}
-		return Engine_ClassicWindow.GuestArguments(Enabled(values), driver);
+		string[] arguments = Engine_ClassicWindow.GuestArguments(Enabled(values), driver);
+		string[] cache = Enabled(values)
+			? Engine_ClassicWindow.CacheArguments(values, Engine_VideoMemory.Megabytes)
+			: Array.Empty<string>();
+		if (cache.Length != 0)
+		{
+			GD.Print($"[classic-window] small graphics card: {string.Join(' ', cache)}");
+		}
+		return arguments.Concat(cache).ToArray();
 	}
 
 	private static bool Enabled(IReadOnlyDictionary<string, string> values) => Engine_ClassicWindow.Enabled(
