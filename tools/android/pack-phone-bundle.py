@@ -30,6 +30,9 @@ REPO = Path(__file__).resolve().parents[2]
 HEADER_SUFFIXES = ('.h', '.hpp', '.hxx', '.inc', '.inl', '.ipp', '.def', '.tcc')
 # The checkout's folders whose headers go into the bundle at the same path.
 CHECKOUT_HEADERS = ('src', 'Fable2/src', 'Fable3/src', 'tools/android')
+# Other projects' sources below src (Capstone, ncnn, the shader tools, zlib, the asset browser): 35 MB of
+# headers for the PC's tools and the profiler, which no hook reads. Fable2/src/lua keeps its Lua.
+NOT_BUNDLED = ('thirdparty', 'assetbrowser-sdk')
 # Tracy for Fable 2's hooks, which name its macros with the profiler off (Fable2/src/hooks/CMakeLists.txt).
 # The Android SDK package is built without Tracy and installs none of it, so what Tracy.hpp reads then
 # comes from the SDK's source.
@@ -53,10 +56,12 @@ def host_abi(repo: Path) -> int:
     return int(match.group(1))
 
 
-def copy_headers(source: Path, target: Path) -> None:
-    """Overlays the public text headers under source; a private resource name stops the run."""
+def copy_headers(source: Path, target: Path, without: tuple[str, ...] = ()) -> None:
+    """Overlays the public text headers under source, less the folders named in without; a private resource
+    name stops the run."""
     for file in source.rglob('*'):
-        if file.is_file() and file.suffix.lower() in HEADER_SUFFIXES:
+        if file.suffix.lower() in HEADER_SUFFIXES and file.is_file() and \
+                not any(part in without for part in file.relative_to(source).parts):
             if private_resource(file.name):
                 raise ValueError('Private header selected: ' + str(file))
             dest = target / file.relative_to(source)
@@ -125,6 +130,8 @@ def hook_titles(command: str) -> tuple[bool, bool]:
 def bundled(include: str) -> bool:
     """Whether pack() puts the headers of an include directory (a bundle path) into the bundle."""
     path = PurePosixPath(include)
+    if path.is_relative_to('src') and any(part in NOT_BUNDLED for part in path.parts):
+        return False
     return path.is_relative_to('sdk/include') or include == TRACY + '/public' or \
         any(path.is_relative_to(root) for root in CHECKOUT_HEADERS)
 
@@ -171,7 +178,7 @@ def pack(repo: Path, native: Path, tools_from: Path, out: Path, built_from: Path
             shutil.rmtree(data / relative)
     for relative in CHECKOUT_HEADERS:
         if (repo / relative).is_dir():
-            copy_headers(repo / relative, data / relative)
+            copy_headers(repo / relative, data / relative, NOT_BUNDLED if relative == 'src' else ())
     # The SDK as the build used it: one include folder with its own headers and those it installs of
     # others (SDL, simde, Dear ImGui).
     sdk_package = native / 'sdk'

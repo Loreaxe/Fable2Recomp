@@ -99,8 +99,14 @@ class PackPhoneBundleTests(unittest.TestCase):
         recipe, _ = self.pack()
         self.assertIn(TRACY_PUBLIC, recipe['Includes'])
 
+    def test_other_projects_sources_stay_out_but_the_games_lua(self):
+        _, files = self.pack()
+        self.assertFalse([name for name in files if name.startswith(('src/thirdparty', 'src/assetbrowser'))])
+        self.assertIn('Fable2/src/lua/thirdparty/lua512/src/lua.h', files)
+        self.assertIn('Fable2/src/lua/thirdparty/lua512/src/lapi.c', files)
+
     def test_an_include_directory_the_bundle_lacks_is_named_with_its_hook(self):
-        for directory in (packer.SDK_SOURCE + '/thirdparty/new/include',):
+        for directory in (packer.SDK_SOURCE + '/thirdparty/new/include', 'src/thirdparty/capstone'):
             with self.subTest(directory):
                 (self.repo / directory).mkdir(parents=True, exist_ok=True)
                 self.commands(self.repo / directory)
