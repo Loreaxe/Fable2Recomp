@@ -36,6 +36,31 @@ public partial class Engine_PropStreamer : Node3D
     /// </summary>
     public const string RecordsMeta = "record_hashes";
 
+    /// <summary>
+    /// On a batch that holds a whole region's copies of a model and is drawn without per-plant culling
+    /// (Engine_GpuIndirectFoliage put it back for ray tracing): see <see cref="RangeSpread"/>.
+    /// </summary>
+    public const string RegionWideMeta = "region_wide_batch";
+
+    /// <summary>The most a cell's size may add to its draw distance, in metres.</summary>
+    public const float CellSpreadMetres = 24f;
+
+    /// <summary>
+    /// What a batch's draw distance is widened by, because Godot measures it to the centre of the batch's box.
+    /// A cell adds at most <see cref="CellSpreadMetres"/>. A region-wide batch adds its whole half diagonal: its
+    /// centre can be hundreds of metres from a plant at the hero's feet, and with a cell's share every small
+    /// plant of the region went missing. Pure.
+    /// </summary>
+    public static float RangeSpread(float spread, bool regionWide)
+    {
+        if (!float.IsFinite(spread) || spread <= 0f)
+        {
+            return 0f;
+        }
+
+        return regionWide ? spread : MathF.Min(spread, CellSpreadMetres);
+    }
+
     private const string ExactBoundsMeta = "exact_batch_bounds";
 
     /// <summary>Bounded wind-sway vertex displacement margin (metres) used instead of +64m ModelReach.</summary>

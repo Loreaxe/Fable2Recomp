@@ -111,6 +111,54 @@ public sealed class EntityPropLeversTests
         }
     }
 
+    /// <summary>A cell adds at most 24 m to its draw distance, a region-wide batch its whole half diagonal.</summary>
+    [TestCase]
+    public void RangeSpreadIsCappedForACellOnly()
+    {
+        AssertThat(Refii.Level.Engine_PropStreamer.RangeSpread(10f, false)).IsEqual(10f);
+        AssertThat(Refii.Level.Engine_PropStreamer.RangeSpread(300f, false)).IsEqual(24f);
+        AssertThat(Refii.Level.Engine_PropStreamer.RangeSpread(300f, true)).IsEqual(300f);
+        AssertThat(Refii.Level.Engine_PropStreamer.RangeSpread(-1f, true)).IsEqual(0f);
+        AssertThat(Refii.Level.Engine_PropStreamer.RangeSpread(float.NaN, true)).IsEqual(0f);
+    }
+
+    /// <summary>
+    /// Plants put back from GPU culling for ray tracing: one batch spans the region, so it is in reach from every
+    /// plant in it, and asking for the ranges again (a live setting change) keeps that.
+    /// </summary>
+    [TestCase]
+    [RequireGodotRuntime]
+    public void ARegionWideBatchReachesItsFarthestPlant()
+    {
+        var mesh = new BoxMesh { Size = new Vector3(0.4f, 0.4f, 0.4f) };
+        var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = 2 };
+        multi.SetInstanceTransform(0, new Transform3D(Basis.Identity, new Vector3(-300f, 0f, 0f)));
+        multi.SetInstanceTransform(1, new Transform3D(Basis.Identity, new Vector3(300f, 0f, 0f)));
+        var node = new MultiMeshInstance3D { Multimesh = multi };
+        try
+        {
+            node.SetMeta(Refii.Level.Engine_PropStreamer.BatchSpreadMeta, 300f);
+            Refii.Level.Engine_PropStreamer.ApplyVisibilityRange(node, mesh);
+            float cell = node.VisibilityRangeEnd;
+            if (cell <= 0f)
+            {
+                return; // prop_cull_distance_scale 0 in this configuration: nothing is cut.
+            }
+
+            AssertThat(cell).IsLess(300f);
+            node.SetMeta(Refii.Level.Engine_PropStreamer.RegionWideMeta, true);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Refii.Level.Engine_PropStreamer.ApplyVisibilityRange(node, mesh);
+                AssertThat(node.VisibilityRangeEnd).IsEqualApprox(cell - 24f + 300f, 1e-3f);
+            }
+        }
+        finally
+        {
+            node.Free();
+        }
+    }
+
     /// <summary>Every key is registered with its default and has a player's name.</summary>
     [TestCase]
     public void EveryKeyIsRegisteredWithItsDefaultAndAPlayersName()

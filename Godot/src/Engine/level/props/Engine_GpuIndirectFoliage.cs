@@ -52,7 +52,8 @@ public static class Engine_GpuIndirectFoliage
     /// NOT THE FORM A LOAD UNDER RAY TRACING BUILDS. A batch that was to be upgraded was placed as
     /// one MultiMesh for the whole region (Engine_LevelProps.Placements, consolidateIndirectFoliage),
     /// because the compute shader then culls it plant by plant. Put back, it is that region-wide
-    /// MultiMesh: drawn or hidden as one box at one draw distance, interior and record-gated plants
+    /// MultiMesh, its draw distance widened by its own size (Engine_PropStreamer.RangeSpread) so that
+    /// it is there wherever one of its plants is in reach, interior and record-gated plants
     /// in it, and not registered with the Hi-Z culler. A region built while tracing gets the usual
     /// per-cell batches instead. So after a switch in play the plants' look at a distance and their
     /// cost can differ from a fresh load until the region is rebuilt; a level reload gives the
@@ -113,6 +114,13 @@ public static class Engine_GpuIndirectFoliage
         node.VisibilityRangeEnd = entry.PlainRangeEnd;
         node.VisibilityRangeEndMargin = entry.PlainRangeEndMargin;
         node.Layers = entry.PlainLayers;
+        // The distances above were worked out for a cell. This batch spans the region, so they are worked out again
+        // for its size, and each plant still fades at its own distance (Engine_PropFade).
+        node.SetMeta(Engine_PropStreamer.RegionWideMeta, true);
+        if (plain.Mesh is { } mesh)
+        {
+            Engine_PropStreamer.ApplyVisibilityRange(node, mesh);
+        }
         entry.Plain = null;
         entry.Node = null;
         return true;

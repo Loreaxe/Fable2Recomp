@@ -491,7 +491,8 @@ public partial class Engine_PropStreamer
                 : 0f;
         perPlantDrawDist = ComputeIndirectFoliageMaxDrawDist(extent, effectiveCullScale, reachScale, statedPerInstanceEnd);
 
-        float cappedSpread = MathF.Min(spread, 24f);
+        bool regionWide = instance.HasMeta(RegionWideMeta);
+        float cappedSpread = RangeSpread(spread, regionWide);
         float tieredEnd = CalculateTieredCullDistance(extent, effectiveCullScale) * reachScale;
         if (tieredEnd > 0f)
         {
@@ -551,6 +552,11 @@ public partial class Engine_PropStreamer
         if (legacyEnd >= CullFarthestMetres)
         {
             return 0f;
+        }
+
+        if (regionWide)
+        {
+            legacyEnd += cappedSpread;
         }
 
         instance.VisibilityRangeEnd = legacyEnd;
