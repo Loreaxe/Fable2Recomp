@@ -1907,6 +1907,9 @@ public static class Engine_OwnWords
 			"Игра приостановлена", "Gra wstrzymana", "Hra pozastavena", "Játék szüneteltetve", "ゲーム一時停止中", "게임 일시 정지됨", "遊戲已暫停")
 		.Add("REFII_PHOTO_TAKE", "Take photo", "Prendre une photo", "Foto aufnehmen", "Scatta foto", "Hacer foto",
 			"Сделать снимок", "Zrób zdjęcie", "Vyfotit", "Fénykép készítése", "撮影", "사진 찍기", "拍照")
+		.Add("REFII_PHOTO_TEXTURES", "Loading textures…", "Chargement des textures…", "Texturen werden geladen…",
+			"Caricamento delle texture…", "Cargando texturas…", "Загрузка текстур…", "Wczytywanie tekstur…", "Načítání textur…",
+			"Textúrák betöltése…", "テクスチャを読み込み中…", "텍스처 불러오는 중…", "正在載入材質…")
 		.Add("REFII_PHOTO_RESET", "Reset", "Réinitialiser", "Zurücksetzen", "Ripristina", "Restablecer", "Сбросить",
 			"Resetuj", "Obnovit", "Visszaállítás", "リセット", "초기화", "重設")
 		.Add("REFII_HIDE_UI", "Hide UI", "Masquer l'interface", "UI ausblenden", "Nascondi interfaccia", "Ocultar interfaz",

@@ -498,9 +498,11 @@ public partial class GamePhotoMode : Node
         StatePanel();
         int generation = _generation;
         bool visible = _controls.Visible;
-        _controls.Visible = false;
         try
         {
+            await TexturesBack(generation);
+            if (!Active || generation != _generation) return;
+            _controls.Visible = false;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (!Active || generation != _generation) return;
@@ -538,6 +540,29 @@ public partial class GamePhotoMode : Node
             }
             Capturing = _capturing;
             StatePanel();
+        }
+    }
+
+    /// <summary>The longest the shutter waits for the scene's textures; then the photo is taken as the scene is.</summary>
+    private const double LongestTextureWait = 8.0;
+
+    /// <summary>
+    /// Classic Emulated on a small card: the scene was hidden, and its textures are still on their way back
+    /// (<see cref="Refii.Textures.Engine_SceneTextureRest"/>). Elsewhere this ends at once.
+    /// </summary>
+    private async Task TexturesBack(int generation)
+    {
+        if (Refii.Textures.Engine_SceneTextureRest.Settled) return;
+        _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_TEXTURES"));
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (Active && generation == _generation && !Refii.Textures.Engine_SceneTextureRest.Settled)
+        {
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds >= LongestTextureWait)
+            {
+                GD.Print($"[photo-mode] the textures were not back after {LongestTextureWait:0} s; the photo is taken without them");
+                return;
+            }
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
     }
 
