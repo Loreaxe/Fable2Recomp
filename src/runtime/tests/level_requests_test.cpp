@@ -79,6 +79,35 @@ struct Game {
   bool Rests() const { return modes.size() == 1u && waiting.Empty(); }
 };
 
+/// A co-op host and its joiner, as both games' code has it: the host's change orders the joiner's load in
+/// step 2, reports its arrival in step 6 and waits in step 8 for the joiner, whose own waits in step 4.
+struct Session {
+  explicit Session(bool rule) : host(rule), joiner(false) {}
+
+  Game host;
+  Game joiner;  // its requests are never kept
+  bool arrived = false;
+  bool ready = false;
+
+  void Tick() {
+    const Mode top = host.modes.back();
+    if (top.type != kLevelChange || top.step != 8u || ready) {
+      host.Tick();
+      const Mode& now = host.modes.back();
+      if (now.type == kLevelChange && now.step == 2u) {
+        arrived = ready = false;
+        joiner.Ask(now.level);
+      }
+      arrived |= now.type == kLevelChange && now.step == 6u;
+    }
+    const Mode& theirs = joiner.modes.back();
+    if (theirs.type != kLevelChange || theirs.step != 4u || arrived) {
+      joiner.Tick();
+      ready |= joiner.modes.back().type == kLevelChange && joiner.modes.back().step == kLastStep;
+    }
+  }
+};
+
 int g_failed = 0;
 
 void Check(bool ok, const char* what, uint32_t at = 0u) {
@@ -213,6 +242,28 @@ int main() {
     Check(refused == 5u, "the limit");
     game.Ticks(400);
     Check(game.asked == 1 + static_cast<int>(kMost) && game.cut_off == 0 && game.Rests(), "all within it go on");
+  }
+
+  // A co-op host that asks again at every step of its change, also while the joiner waits for it.
+  for (uint32_t at = 2u; at <= kLastStep; ++at) {
+    for (const bool rule : {false, true}) {
+      Session both(rule);
+      both.host.Ask("a");
+      for (int i = 0; i < 60 && both.host.modes.back().step != at; ++i) {
+        both.Tick();
+      }
+      both.host.Ask("b");
+      for (int i = 0; i < 200; ++i) {
+        both.Tick();
+      }
+      if (rule) {
+        Check(both.host.Rests() && both.joiner.Rests(), "host and joiner do not wait for each other", at);
+        Check(both.host.loaded == "ab" && both.joiner.loaded == "ab", "both load both, in order", at);
+        Check(both.joiner.cut_off == 0, "the joiner's load is not cut off", at);
+      } else if (at == 5u) {
+        Check(both.joiner.cut_off == 1, "let through, the second order cuts the joiner's load off", at);
+      }
+    }
   }
 
   if (g_failed == 0) {

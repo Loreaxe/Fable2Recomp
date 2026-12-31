@@ -6,6 +6,8 @@
 //
 // NOT ON A CO-OP JOINER. Its level changes come from the host, whose message takes a running one off the
 // stack itself (TU3 sub_82375C78) before it asks; what is right there takes a test with two players.
+// The host's are kept, a joiner or not: its change orders the joiner's load (0xF1), reports its arrival
+// (0xF4) and waits for the joiner (0xF5), all within the change that runs (core/level_requests.h).
 
 #include "level_requests.h"
 

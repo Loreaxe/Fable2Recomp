@@ -3,6 +3,9 @@
 //
 // NOT ON A CO-OP JOINER. Its level changes come from the host (message 0x11A), which waits for the joiner
 // in turn: whether one may be kept there without both waiting for each other takes a test with two players.
+// The host's are kept, a joiner or not: its change orders the joiner's load (0x11A), reports its arrival
+// (0x11F) and waits for the joiner (0x120), all within the change that runs (core/level_requests.h).
+// The joiner's handler of 0x11A does not take a load off that still runs, so a second must not reach it.
 
 #include "hooks/level_requests.h"
 

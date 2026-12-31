@@ -15,6 +15,14 @@
 //
 // What waits belongs to one stack. When the game leaves it (a save loaded, the title), it is dropped.
 //
+// ON A CO-OP HOST requests are kept too, also while a joiner waits. Read in both games' code, not yet
+// played: a running change on the host tells the joiner to load, tells it when the host has arrived, and
+// then waits for the joiner to report ready. The joiner waits only for that arrival, and all three belong
+// to the change that runs. Keeping the next request stops none of them, so the two cannot wait for each
+// other through it. Letting it through would be the harmful one: a second load order reaches a joiner
+// that still loads, and its report for the first may be taken for the second. If the joiner never
+// reports, the host's own change does not end either; what waits then goes when the game is left.
+//
 //                          Fable 2 TU1   disc         Fable 3 TU3   disc
 //   request a change       0x82350B20   0x8234AAC8    0x8235D3C8   0x82354F60
 //   its step (mode +0x2C, 1 set by the constructor)
