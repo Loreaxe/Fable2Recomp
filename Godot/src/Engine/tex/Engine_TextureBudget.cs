@@ -163,7 +163,7 @@ public static class Engine_TextureBudget
 		return drop == 0 ? image : Engine_TexturePrepare.WithoutTopMips(image, drop) ?? image;
 	}
 
-	/// <summary>What the disk cache's completion marker says about the level: nothing at Full, as before.</summary>
+	/// <summary>What the marker of a finished sweep of the world's textures says about the level: nothing at Full, as before.</summary>
 	public static string FingerprintPart(TextureBudgetLevel level) =>
 		level == TextureBudgetLevel.Full ? string.Empty : $";size={level.ToString().ToLowerInvariant()}";
 

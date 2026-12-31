@@ -196,6 +196,11 @@ public static class Engine_TexPrebuild
 	/// What a finished sweep was built for: the settings that enter the cache keys. A marker
 	/// whose fingerprint is not this one belongs to another configuration and does not count.
 	/// </summary>
+	/// <remarks>
+	/// WITHOUT THE LEVEL OF <see cref="Engine_TextureBudget"/>: the packed ORM maps and the ground's
+	/// layers are the same at each. Only a sweep of the world's textures differs, and says so itself
+	/// (<see cref="MarkerPathFor(Engine_Title, TextureBudgetLevel)"/>).
+	/// </remarks>
 	public static string Fingerprint() => Fingerprint(Engine_Title.Active);
 
 	public static string Fingerprint(Engine_Title title)
@@ -215,13 +220,22 @@ public static class Engine_TexPrebuild
 			$"upscale={Engine_TexSettings.UpscaleEnabled};orm={Engine_TexSettings.OrmEnabled};" +
 			$"ao={Engine_TexSettings.OrmAoStrength:F2};metal={Engine_TexSettings.OrmMetallicStrength:F2};" +
 			$"height={Engine_TexSettings.OrmHeight};converter={Engine_TexCache.ConverterVersion};" +
-			$"policy={Engine_TexSemantic.PolicyVersion};dlc={dlcPart}" +
-			Engine_TextureBudget.FingerprintPart(Engine_TextureBudget.Current);
+			$"policy={Engine_TexSemantic.PolicyVersion};dlc={dlcPart}";
 	}
 
-	/// <summary>Beside the cache it describes for <paramref name="title"/>, so clearing the cache clears the claim.</summary>
-	public static string MarkerPathFor(Engine_Title title) =>
-		System.IO.Path.Combine(Engine_TexCache.CacheRootFor(title), "prebuild.txt");
+	/// <summary>
+	/// Beside the cache it describes for <paramref name="title"/>, so clearing the cache clears the claim.
+	/// One for each level: a small card has one in Modern and another in Classic Emulated, and a player
+	/// who goes to and fro must not pay for the same sweep again.
+	/// </summary>
+	public static string MarkerPathFor(Engine_Title title, TextureBudgetLevel level) =>
+		System.IO.Path.Combine(Engine_TexCache.CacheRootFor(title), $"prebuild{LevelSuffix(level)}.txt");
+
+	public static string MarkerPathFor(Engine_Title title) => MarkerPathFor(title, Engine_TextureBudget.Current);
+
+	/// <summary>Nothing at Full, so what was finished before there were levels still counts.</summary>
+	private static string LevelSuffix(TextureBudgetLevel level) =>
+		level == TextureBudgetLevel.Full ? string.Empty : $"_{level.ToString().ToLowerInvariant()}";
 
 	/// <summary>Beside the cache it describes, so clearing the cache clears the claim.</summary>
 	public static string MarkerPath =>
@@ -231,23 +245,28 @@ public static class Engine_TexPrebuild
 	public static string OrmMarkerPath =>
 		System.IO.Path.Combine(Engine_TexCache.CacheRoot, "orm_prebuild.txt");
 
-	/// <summary>Fast boot marker for the texture upscale sweep, keyed by fingerprint and mounted file count.</summary>
-	public static string TexturesMarkerPath =>
-		System.IO.Path.Combine(Engine_TexCache.CacheRoot, "textures_prebuild.txt");
+	/// <summary>
+	/// Fast boot marker for the texture upscale sweep, keyed by fingerprint and mounted file count; one for
+	/// each level, as <see cref="MarkerPathFor(Engine_Title, TextureBudgetLevel)"/>.
+	/// </summary>
+	public static string TexturesMarkerPathFor(TextureBudgetLevel level) =>
+		System.IO.Path.Combine(Engine_TexCache.CacheRoot, $"textures_prebuild{LevelSuffix(level)}.txt");
 
-	private static string BootFingerprint(int fileCount) =>
-		$"{Fingerprint()};files={fileCount}";
+	private static string BootFingerprint(int fileCount, TextureBudgetLevel level) =>
+		$"{Fingerprint()}{Engine_TextureBudget.FingerprintPart(level)};files={fileCount}";
 
 	/// <summary>
 	/// Checks whether a boot prebuild marker matches the current settings and mounted file count,
 	/// allowing warm boots to skip re-reading and hashing thousands of <c>.mdl</c> and <c>.tex</c> files.
 	/// </summary>
+	/// <param name="level">The level a sweep of the world's textures was for; left out by the others.</param>
 	public static bool TryReadFastMarker(
 		string markerPath,
 		int fileCount,
 		out int built,
 		out int total,
-		out int failed)
+		out int failed,
+		TextureBudgetLevel level = TextureBudgetLevel.Full)
 	{
 		built = 0;
 		total = 0;
@@ -287,7 +306,7 @@ public static class Engine_TexPrebuild
 				}
 			}
 
-			return total > 0 && string.Equals(fp, BootFingerprint(fileCount), StringComparison.Ordinal);
+			return total > 0 && string.Equals(fp, BootFingerprint(fileCount, level), StringComparison.Ordinal);
 		}
 		catch (Exception)
 		{
@@ -296,13 +315,16 @@ public static class Engine_TexPrebuild
 	}
 
 	/// <summary>Writes a fast boot marker keyed by fingerprint and mounted file count.</summary>
-	public static void WriteFastMarker(string markerPath, int fileCount, int built, int total, int failed)
+	/// <param name="level">As in <see cref="TryReadFastMarker"/>.</param>
+	public static void WriteFastMarker(
+		string markerPath, int fileCount, int built, int total, int failed,
+		TextureBudgetLevel level = TextureBudgetLevel.Full)
 	{
 		try
 		{
 			System.IO.Directory.CreateDirectory(Engine_TexCache.CacheRoot);
 			System.IO.File.WriteAllText(markerPath,
-				$"fingerprint={BootFingerprint(fileCount)}\n" +
+				$"fingerprint={BootFingerprint(fileCount, level)}\n" +
 				$"built={built}\ntotal={total}\nfailed={failed}\n" +
 				$"when={DateTime.Now:yyyy-MM-dd HH:mm}\n");
 		}
@@ -323,7 +345,7 @@ public static class Engine_TexPrebuild
 		{
 			System.IO.Directory.CreateDirectory(Engine_TexCache.CacheRoot);
 			System.IO.File.WriteAllText(MarkerPath,
-				$"fingerprint={Fingerprint()}\n" +
+				$"fingerprint={Fingerprint()}{Engine_TextureBudget.FingerprintPart(Engine_TextureBudget.Current)}\n" +
 				$"built={final.Built}\ntotal={final.Total}\nfailed={final.Failed}\n" +
 				$"when={DateTime.Now:yyyy-MM-dd HH:mm}\n");
 		}
@@ -372,7 +394,10 @@ public static class Engine_TexPrebuild
 		values.TryGetValue("total", out string? total);
 		values.TryGetValue("when", out string? when);
 		values.TryGetValue("fingerprint", out string? fingerprint);
-		bool current = string.Equals(fingerprint, Fingerprint(title), StringComparison.Ordinal);
+		bool current = string.Equals(
+			fingerprint,
+			Fingerprint(title) + Engine_TextureBudget.FingerprintPart(Engine_TextureBudget.Current),
+			StringComparison.Ordinal);
 		detail = current
 			? $"Built {built ?? "?"} of {total ?? "?"} on {when ?? "?"}. The game's boot sweep finds them ready."
 			: $"Built on {when ?? "?"} for other settings; build again for the current ones.";
@@ -405,7 +430,9 @@ public static class Engine_TexPrebuild
 
 		using BnkFileSystem? owned = mount is null ? BnkFileSystem.Mount(gameDirectory) : null;
 		BnkFileSystem banks = mount?.Value ?? owned!;
-		if (TryReadFastMarker(TexturesMarkerPath, banks.FileCount, out int cachedBuilt, out int cachedTotal, out int cachedFailed))
+		TextureBudgetLevel level = Engine_TextureBudget.Current;
+		if (TryReadFastMarker(
+				TexturesMarkerPathFor(level), banks.FileCount, out int cachedBuilt, out int cachedTotal, out int cachedFailed, level))
 		{
 			Progress fast = new(cachedTotal, cachedTotal, cachedBuilt, cachedFailed, string.Empty);
 			report?.Invoke(fast);
@@ -470,7 +497,8 @@ public static class Engine_TexPrebuild
 		Progress final = Snapshot(done, total, built, failed, current);
 		if (!cancel.IsCancellationRequested && total > 0)
 		{
-			WriteFastMarker(TexturesMarkerPath, banks.FileCount, final.Built, final.Total, final.Failed);
+			WriteFastMarker(
+				TexturesMarkerPathFor(level), banks.FileCount, final.Built, final.Total, final.Failed, level);
 		}
 		report?.Invoke(final);
 		return final;

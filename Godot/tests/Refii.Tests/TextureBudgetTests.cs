@@ -152,6 +152,54 @@ public sealed class TextureBudgetTests
 		AssertThat(Engine_TextureBudget.FingerprintPart(TextureBudgetLevel.Small)).IsEqual(";size=small");
 	}
 
+	/// <summary>
+	/// A small card has one level in Modern and another in Classic Emulated. The packed material maps and
+	/// the ground's layers are the same in both, and what was finished for one level stays finished.
+	/// </summary>
+	[TestCase]
+	public void GoingToAnotherLevelAndBackRepeatsNoFinishedSweep()
+	{
+		const int Files = 1234;
+		bool Finished(string marker, TextureBudgetLevel level) =>
+			Engine_TexPrebuild.TryReadFastMarker(marker, Files, out _, out _, out _, level);
+		string folder = System.IO.Path.Combine(TestTemp.Root, "refii-level-marker-" + Guid.NewGuid().ToString("N"));
+		System.IO.Directory.CreateDirectory(folder);
+		System.IO.Directory.CreateDirectory(Engine_TexCache.CacheRoot);
+		string InFolder(string marker) => System.IO.Path.Combine(folder, System.IO.Path.GetFileName(marker));
+		try
+		{
+			// As the ORM and terrain sweeps write and read theirs: with no level.
+			Engine_TextureBudget.SetForTests(TextureBudgetLevel.Medium);
+			string orm = InFolder(Engine_TexPrebuild.OrmMarkerPath);
+			Engine_TexPrebuild.WriteFastMarker(orm, Files, 1, 1, 0);
+			foreach (TextureBudgetLevel level in Levels)
+			{
+				Engine_TextureBudget.SetForTests(level);
+				AssertThat(Engine_TexPrebuild.TryReadFastMarker(orm, Files, out _, out _, out _)).IsTrue();
+			}
+
+			// The world's textures: a file for each level.
+			AssertThat(Levels.Select(Engine_TexPrebuild.TexturesMarkerPathFor).Distinct().Count()).IsEqual(3);
+			AssertThat(Levels.Select(level => Engine_TexPrebuild.MarkerPathFor(Engine_Title.Active, level)).Distinct().Count()).IsEqual(3);
+			AssertThat(System.IO.Path.GetFileName(Engine_TexPrebuild.TexturesMarkerPathFor(TextureBudgetLevel.Full)))
+				.IsEqual("textures_prebuild.txt");
+			string medium = InFolder(Engine_TexPrebuild.TexturesMarkerPathFor(TextureBudgetLevel.Medium));
+			string small = InFolder(Engine_TexPrebuild.TexturesMarkerPathFor(TextureBudgetLevel.Small));
+			Engine_TexPrebuild.WriteFastMarker(medium, Files, 1, 1, 0, TextureBudgetLevel.Medium);
+			AssertThat(Finished(small, TextureBudgetLevel.Small)).IsFalse();
+			Engine_TexPrebuild.WriteFastMarker(small, Files, 1, 1, 0, TextureBudgetLevel.Small);
+			AssertThat(Finished(medium, TextureBudgetLevel.Medium)).IsTrue();
+			AssertThat(Finished(small, TextureBudgetLevel.Small)).IsTrue();
+			// A file says what it is for, whatever its name.
+			AssertThat(Finished(medium, TextureBudgetLevel.Small)).IsFalse();
+			AssertThat(Finished(medium, TextureBudgetLevel.Full)).IsFalse();
+		}
+		finally
+		{
+			System.IO.Directory.Delete(folder, recursive: true);
+		}
+	}
+
 	[TestCase]
 	[RequireGodotRuntime]
 	public void ASmallCardsNormalMapIsTheShippedOnesSecondLevel()
