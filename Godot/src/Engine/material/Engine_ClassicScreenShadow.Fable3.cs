@@ -73,12 +73,12 @@ public partial class Engine_ClassicScreenShadow
         {
             Engine_ClassicSpotShadows.MaskSpot spot = mask.Spots[k];
             spot.Rows.AsSpan(0, 16).CopyTo(block.Slice(at, 16));
-            ReadOnlySpan<float> rest = stackalloc float[12]
-            {
+            ReadOnlySpan<float> rest =
+            [
                 spot.Position.X, spot.Position.Y, spot.Position.Z, spot.Range,
                 spot.Direction.X, spot.Direction.Y, spot.Direction.Z, spot.Cos,
                 spot.Layer, 0f, 0f, 0f,
-            };
+            ];
             rest.CopyTo(block.Slice(at + 16, 12));
         }
     }

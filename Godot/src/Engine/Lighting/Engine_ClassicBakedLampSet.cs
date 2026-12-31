@@ -31,11 +31,12 @@ public partial class Engine_ClassicBakedLampSet : Node3D
             // A spot shines along its dummy's global +Z (Engine_ClassicPlacedLights).
             Vector3 along = item.Transform.Basis.Z.Normalized();
             bool spot = light.Type == Engine_LevelLights.LightTypeSpot;
-            values.AddRange(stackalloc float[Stride]
-            {
+            ReadOnlySpan<float> lamp =
+            [
                 at.X, at.Y, at.Z, colour.X, colour.Y, colour.Z, light.Range, spot ? 1f : 0f,
                 along.X, along.Y, along.Z, spot ? MathF.Cos(light.HalfAngleRadians) : -1f,
-            });
+            ];
+            values.AddRange(lamp);
         }
         return values.Count == 0 ? null : new Engine_ClassicBakedLampSet { Name = NodeName, Values = values.ToArray() };
     }
