@@ -91,9 +91,10 @@ public static partial class Engine_VideoMemory
 	{
 		if (reserved <= 0)
 		{
-			// The heap is the reserved piece where it is small, or larger than all the system has. In between
-			// it is mostly the system's memory by another name (drivers of AMD and Intel do that), and says nothing.
-			reserved = heap <= system / 2 || heap > system ? heap : 0;
+			// The heap is the reserved piece where it is clearly less than half, or larger than all the system
+			// has. In between it is mostly the system's memory by another name (drivers of AMD and Intel do that,
+			// some with exactly half), and says nothing.
+			reserved = heap < system / 5 * 2 || heap > system ? heap : 0;
 		}
 		return Math.Max(reserved, (system + reserved) / 2);
 	}

@@ -245,6 +245,26 @@ public sealed class TextureBudgetTests
 		AssertThat(Level(Usable(2870, 7680, 512))).IsEqual(TextureBudgetLevel.Small);
 	}
 
+	/// <summary>A driver that calls half of the system's memory the chip's own reserves nothing: it is not added again.</summary>
+	[TestCase]
+	public void HalfOfTheSystemsMemoryIsNoReservedPiece()
+	{
+		const long Megabyte = 1L << 20;
+		int Usable(long heap, long system) => Engine_VideoMemory.UsableMegabytes(
+			new("Chip", Engine_VideoMemory.DeviceKind.Integrated, heap * Megabyte), system * Megabyte);
+
+		foreach (int system in new[] { 7988, 11878, 15872 })
+		{
+			// Exactly half, a hair less and a hair more are the same chip.
+			foreach (int heap in new[] { system / 2, (system / 2) - 8, (system / 2) + 8 })
+			{
+				AssertThat(Usable(heap, system)).OverrideFailureMessage($"{heap} of {system}").IsBetween(system / 2, (system / 2) + 8);
+			}
+		}
+		AssertThat(Engine_TextureBudget.Resolve("auto", Usable(3994, 7988), false)).IsEqual(TextureBudgetLevel.Small);
+		AssertThat(Engine_TextureBudget.Resolve("auto", Usable(5939, 11878), false)).IsEqual(TextureBudgetLevel.Medium);
+	}
+
 	[TestCase]
 	public void WhatIsFreeIsReadByItsLayout()
 	{
