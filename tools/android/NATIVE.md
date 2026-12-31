@@ -43,7 +43,7 @@ export checks the signed APK's copy against those hashes. No game file, generate
 module is in it.
 
 The hooks' include directories come from the build's compile commands. Their headers are the SDK
-package's, this checkout's, and four of Tracy's from the
+package's, this checkout's (without other projects' sources below `src`), and four of Tracy's from the
 SDK's source with its licence: Fable 2's hooks name Tracy's macros with the profiler off, and the
 Android SDK package has no Tracy.
 
