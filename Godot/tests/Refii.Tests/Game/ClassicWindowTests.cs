@@ -174,7 +174,7 @@ public class ClassicWindowTests
 		}
 
 		string window = RepoSourceHelper.ReadRepoFile("Godot/src/game/GameClassicWindow.cs");
-		AssertThat(window).Contains("GameVideo.FilmUp, _rules.WaitsForShaders)");
+		AssertThat(window).Contains("_sinceFrameEnded, GameVideo.FilmUp, HostBridge.FrontEndGuiIsUp, delta)");
 		AssertThat(window).Contains("Say(\"REFII_CLASSIC_PREPARING_NEW\")");
 	}
 
@@ -216,6 +216,160 @@ public class ClassicWindowTests
 		}
 		rules.Step(Playing with { Compiling = true }, 0.25);
 		AssertThat(rules.WaitsForShaders).IsTrue();
+	}
+
+	/// <summary>
+	/// The limit is three minutes of the player's time at any rate of frames, for the last picture and for the load
+	/// screen. A PC that slept in between counts as one second, not as the whole wait.
+	/// </summary>
+	[TestCase(0.25)]
+	[TestCase(0.5)]
+	[TestCase(1.0)]
+	public void TheLimitIsRealTimeOnASlowComputerToo(double frame)
+	{
+		Engine_ClassicWindow.Frame compiling = Playing with { Compiling = true };
+		Engine_ClassicWindow playing = WithPicture();
+		var loading = new Engine_ClassicWindow();
+		loading.Step(Playing with { LoadHeld = true }, Frame60);
+		playing.Step(compiling, 3600.0);
+		loading.Step(compiling, 3600.0);
+
+		int frames = (int)((Engine_ClassicWindow.CompilingSeconds - Engine_ClassicWindow.LongestWaitStep) / frame);
+		for (int i = 0; i < frames - 1; i++)
+		{
+			playing.Step(compiling, frame);
+			loading.Step(compiling, frame);
+		}
+		AssertThat(playing.Shown && loading.HoldsCover).IsTrue();
+		AssertThat(playing.CompilingRanOut || loading.CompilingRanOut).IsFalse();
+		for (int i = 0; i < 2; i++)
+		{
+			playing.Step(compiling, frame);
+			loading.Step(compiling, frame);
+		}
+		AssertThat(playing.Shown || loading.HoldsCover).IsFalse();
+		AssertThat(playing.CompilingRanOut && loading.CompilingRanOut).IsTrue();
+	}
+
+	/// <summary>A load screen without a compiling driver waits as before: its time does not run out faster.</summary>
+	[TestCase]
+	public void ALoadScreenWithoutShadersKeepsItsTimeOnASlowComputer()
+	{
+		var rules = new Engine_ClassicWindow();
+		rules.Step(Playing with { LoadHeld = true }, Frame60);
+		for (int i = 0; i < 100; i++)
+		{
+			rules.Step(Playing with { Loading = true }, 0.25);
+		}
+		AssertThat(rules.HoldsCover).IsTrue();
+	}
+
+	private static bool LineAfter(
+		Engine_ClassicWindow rules, Engine_ClassicWindow.Frame frame, double delta = 0.05,
+		bool filmUp = false, bool frontEndUp = false)
+	{
+		rules.Step(frame, delta);
+		return rules.Line(0u, 0u, 0.0, filmUp, frontEndUp, delta) is not null;
+	}
+
+	private static Engine_ClassicWindow WithLine()
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		for (int i = 0; i < 80; i++)
+		{
+			LineAfter(rules, Playing with { Compiling = true });
+		}
+		AssertThat(rules.WaitsForShaders).IsTrue();
+		return rules;
+	}
+
+	/// <summary>One picture gets through every few seconds: the line comes once and stands still.</summary>
+	[TestCase(3.2, 0.05)]
+	[TestCase(4.0, 0.05)]
+	[TestCase(5.5, 0.05)]
+	[TestCase(9.0, 0.05)]
+	[TestCase(4.0, 0.25)]
+	[TestCase(5.0, 1.0)]
+	public void TheLineAboutShadersDoesNotBlink(double apart, double frame)
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		int each = (int)System.Math.Round(apart / frame);
+		int changes = 0;
+		bool before = false;
+		for (int i = 1; i <= each * 10; i++)
+		{
+			bool line = LineAfter(rules, Playing with { Compiling = true, NewPicture = i % each == 0 }, frame);
+			changes += line != before ? 1 : 0;
+			before = line;
+		}
+		AssertThat(changes).IsEqual(1);
+
+		// Once pictures come for good it goes, and does not return.
+		for (double t = 0.0; t < Engine_ClassicWindow.LineSeconds + frame; t += frame)
+		{
+			before = LineAfter(rules, Playing with { NewPicture = true }, frame);
+		}
+		AssertThat(before).IsFalse();
+	}
+
+	/// <summary>The time a line stays is for the game's own picture and the load screen, nothing else.</summary>
+	[TestCase]
+	public void TheLineAboutShadersGoesAtOnceWhereItDoesNotBelong()
+	{
+		Engine_ClassicWindow.Frame picture = Playing with { NewPicture = true };
+		AssertThat(LineAfter(WithLine(), picture)).IsTrue();
+		AssertThat(LineAfter(WithLine(), picture with { HasWorld = false })).IsTrue();
+
+		void Gone(Engine_ClassicWindow.Frame frame, bool filmUp = false, bool frontEndUp = false)
+		{
+			// Whether the wait still ran or was over a moment ago, and it does not come back afterwards.
+			foreach (bool over in new[] { false, true })
+			{
+				Engine_ClassicWindow rules = WithLine();
+				if (over)
+				{
+					AssertThat(LineAfter(rules, picture)).IsTrue();
+				}
+				AssertThat(LineAfter(rules, frame, filmUp: filmUp, frontEndUp: frontEndUp))
+					.OverrideFailureMessage($"{frame} film {filmUp} front end {frontEndUp}").IsFalse();
+				AssertThat(LineAfter(rules, picture)).IsFalse();
+			}
+		}
+
+		Gone(Playing with { Compiling = true }, filmUp: true);
+		Gone(picture, filmUp: true);
+		Gone(Playing with { Compiling = true, LayerShown = false });
+		Gone(Playing with { GuestHeld = true });
+		Gone(Playing with { Split = true });
+		Gone(Playing with { HasWorld = false }, frontEndUp: true);
+
+		// Godot's scene comes up at the limit, and when the driver falls silent.
+		Engine_ClassicWindow limit = WithLine();
+		Engine_ClassicWindow silent = WithLine();
+		int shown = 0;
+		for (int i = 0; i < 4000; i++)
+		{
+			AssertThat(LineAfter(limit, Playing with { Compiling = true })).IsEqual(limit.Shown);
+			bool line = LineAfter(silent, Playing);
+			AssertThat(!line || silent.Shown).IsTrue();
+			shown += limit.Shown ? 1 : 0;
+		}
+		AssertThat(shown).IsBetween(3400, 3600);
+		AssertThat(limit.Stale && silent.Stale).IsTrue();
+	}
+
+	/// <summary>Before the title the game stands for stored pipelines, one after the other, over a black window.</summary>
+	[TestCase]
+	public void TheLineBeforeTheTitleStaysBetweenTwoWaits()
+	{
+		var rules = new Engine_ClassicWindow();
+		Engine_ClassicWindow.Frame front = Playing with { HasWorld = false };
+		rules.Step(front, 0.05);
+		AssertThat(rules.Line(312u, 192u, 1.2, false, false, 0.05) == (120u, 312u)).IsTrue();
+		rules.Step(front, 0.05);
+		AssertThat(rules.Line(312u, 190u, 0.0, false, false, 0.05) == (122u, 312u)).IsTrue();
+		rules.Step(front, 0.05);
+		AssertThat(rules.Line(312u, 190u, 0.0, false, true, 0.05) is null).IsTrue();
 	}
 
 	[TestCase]

@@ -250,6 +250,7 @@ public partial class GameClassicWindow : CanvasLayer
 	/// Says that the driver prepares shaders while the player has nothing new to look at. When a draw waits for a
 	/// pipeline of an earlier session the game stands, before the title over a black window. A new one, as with an
 	/// empty cache, holds back only the pictures: the last one or the load screen stays, and nothing is counted.
+	/// The line outlasts its wait a little, so that it does not blink.
 	/// </summary>
 	private void SayPreparing(uint stored, uint pending, bool held, double delta)
 	{
@@ -257,8 +258,8 @@ public partial class GameClassicWindow : CanvasLayer
 		_sinceFrameEnded = pending == 0 || ended != _framesEnded ? 0.0 : held ? _sinceFrameEnded : _sinceFrameEnded + delta;
 		_framesEnded = ended;
 
-		(uint Ready, uint All)? count = Engine_ClassicWindow.Preparing(
-			stored, pending, _sinceFrameEnded, GameVideo.FilmUp, _rules.WaitsForShaders);
+		(uint Ready, uint All)? count = _rules.Line(
+			stored, pending, _sinceFrameEnded, GameVideo.FilmUp, HostBridge.FrontEndGuiIsUp, delta);
 		if (count is null && !_preparingSaid)
 		{
 			return;

@@ -41,7 +41,7 @@ public sealed class Engine_ClassicWindow
 	/// pipeline of theirs is being compiled. Meanwhile Godot's own scene must not come up: it is not the look the
 	/// player chose, and on a small card all its resting textures would come back for it. With an empty cache the
 	/// first level took 25 s of compiling on a fast processor, and a slow one takes several times that. After this
-	/// Godot draws: such a pipeline will not come any more.
+	/// Godot draws: such a pipeline will not come any more. The player's seconds, see <see cref="LongestWaitStep"/>.
 	/// </summary>
 	public const double CompilingSeconds = 180.0;
 
@@ -83,6 +83,12 @@ public sealed class Engine_ClassicWindow
 	public const double KeptSeconds = 3.0;
 
 	/// <summary>
+	/// How long the line about shaders stays after the wait it was for. Longer than <see cref="KeptSeconds"/>, so
+	/// where single pictures come through between two waits the line stands still instead of going and coming.
+	/// </summary>
+	public const double LineSeconds = KeptSeconds + 0.5;
+
+	/// <summary>
 	/// The line "Preparing shaders 120 / 312": how many are ready and of how many, or null for no line. 0 of 0 is
 	/// the line without numbers: what the driver compiles for the first time it has not counted. Pure.
 	/// </summary>
@@ -101,14 +107,18 @@ public sealed class Engine_ClassicWindow
 		return counted ? (stored - pending, stored) : (0u, 0u);
 	}
 
-	/// <summary>The most one frame counts: while Godot itself hangs for seconds, nobody looked for a picture.</summary>
+	/// <summary>
+	/// The most one frame counts where silence is judged: while Godot itself hangs for seconds, nobody looked for a
+	/// picture.
+	/// </summary>
 	public const double LongestStep = 0.1;
 
 	/// <summary>
-	/// The same for <see cref="KeptSeconds"/>. Longer, as a processor busy with shaders may leave Godot only a few
-	/// frames a second, and the player waits in real time.
+	/// The same for how long the player waits: <see cref="KeptSeconds"/>, <see cref="LineSeconds"/> and
+	/// <see cref="CompilingSeconds"/>. Longer, as a processor busy with shaders may leave Godot only a few frames a
+	/// second, and the player waits in real time. A PC that slept for an hour still counts as one second.
 	/// </summary>
-	public const double LongestKeptStep = 1.0;
+	public const double LongestWaitStep = 1.0;
 
 	/// <summary>How long after a box closed the rule for one still holds: the game first has to draw its scene again.</summary>
 	public const double BoxLingerSeconds = 1.0;
@@ -281,10 +291,12 @@ public sealed class Engine_ClassicWindow
 	private double _silence;   // of that, since the last sign of a driver at work
 
 	private double _covered;   // since the level was built, behind the load screen
-	private double _compiled;  // of that, with the driver compiling
+	private double _idle;      // of that, without the driver compiling
 	private double _sinceHeld = double.PositiveInfinity; // since a frame was held back for a pipeline
 	private double _kept;      // since the last picture, or since the level was built, the guest not held
 	private int _pictures;     // since the level was built
+	private double _lineLeft;  // how long the line about shaders still stays
+	private Frame _frame;      // the last one taken in
 
 	/// <summary>
 	/// Whether the load screen stays up: this level was loaded behind it and the game does not draw it for good yet.
@@ -319,13 +331,16 @@ public sealed class Engine_ClassicWindow
 	/// <summary>Takes one frame in; returns <see cref="Shown"/>.</summary>
 	public bool Step(in Frame frame, double delta)
 	{
+		_frame = frame;
+		double waited = Math.Clamp(delta, 0.0, LongestWaitStep);
+		double step = Math.Clamp(delta, 0.0, LongestStep);
 		if (!Wanted(frame.HasWorld, frame.Split) || frame.LoadHeld)
 		{
 			// What is shown next is a picture made after this, never the last one before it.
 			_have = false;
 			_age = _silence = 0.0;
 			Stale = false;
-			_covered = _compiled = _kept = 0.0;
+			_covered = _idle = _kept = 0.0;
 			_sinceHeld = double.PositiveInfinity;
 			_pictures = 0;
 			CoverRanOut = CompilingRanOut = false;
@@ -333,8 +348,8 @@ public sealed class Engine_ClassicWindow
 			return Shown = WaitsForShaders = false;
 		}
 
-		_sinceHeld = frame.Compiling ? 0.0 : _sinceHeld + Math.Clamp(delta, 0.0, LongestStep);
-		_kept = frame.NewPicture ? 0.0 : frame.GuestHeld ? _kept : _kept + Math.Clamp(delta, 0.0, LongestKeptStep);
+		_sinceHeld = frame.Compiling ? 0.0 : _sinceHeld + step;
+		_kept = frame.NewPicture ? 0.0 : frame.GuestHeld ? _kept : _kept + waited;
 		if (frame.NewPicture)
 		{
 			_have = true;
@@ -343,8 +358,7 @@ public sealed class Engine_ClassicWindow
 		}
 		else if (_have && !frame.GuestHeld)
 		{
-			double step = Math.Clamp(delta, 0.0, LongestStep);
-			_age += step;
+			_age += waited;
 			_silence = frame.Compiling ? 0.0 : _silence + step;
 			// Once Godot draws, only a new picture brings the window back: no going to and fro.
 			CompilingRanOut |= !Stale && _silence <= StaleSeconds && _age > CompilingSeconds;
@@ -353,13 +367,12 @@ public sealed class Engine_ClassicWindow
 
 		if (HoldsCover)
 		{
-			double step = Math.Clamp(delta, 0.0, LongestStep);
-			_covered += step;
-			_compiled += _sinceHeld < CompilingLingerSeconds ? step : 0.0;
+			_covered += waited;
+			_idle += _sinceHeld < CompilingLingerSeconds ? 0.0 : step;
 			_pictures += frame.NewPicture ? 1 : 0;
 			bool drawn = frame.NewPicture && !frame.Loading && _pictures >= CoverPictures;
-			CoverRanOut = !drawn && (_covered - _compiled >= CoverSeconds || _covered >= CoverCompilingSeconds);
-			CompilingRanOut |= CoverRanOut && _sinceHeld < CompilingLingerSeconds && _covered - _compiled < CoverSeconds;
+			CoverRanOut = !drawn && (_idle >= CoverSeconds || _covered >= CoverCompilingSeconds);
+			CompilingRanOut |= CoverRanOut && _sinceHeld < CompilingLingerSeconds && _idle < CoverSeconds;
 			HoldsCover = !drawn && !CoverRanOut;
 		}
 
@@ -367,5 +380,25 @@ public sealed class Engine_ClassicWindow
 		WaitsForShaders = (Shown || HoldsCover) && !frame.GuestHeld && _kept >= KeptSeconds &&
 			_sinceHeld < CompilingLingerSeconds;
 		return Shown;
+	}
+
+	/// <summary>
+	/// <see cref="Preparing"/> after a <see cref="Step"/>, once a frame: the line then stays for
+	/// <see cref="LineSeconds"/> after its wait. It goes at once where it would stand over something else: a film,
+	/// photo mode, a pause, Godot's scene or the front end.
+	/// </summary>
+	/// <param name="frontEndUp">The game's front end is up, which Godot draws.</param>
+	public (uint Ready, uint All)? Line(
+		uint stored, uint pending, double sinceFrame, bool filmUp, bool frontEndUp, double delta)
+	{
+		if (Preparing(stored, pending, sinceFrame, filmUp, WaitsForShaders) is { } line)
+		{
+			_lineLeft = LineSeconds;
+			return line;
+		}
+		bool stays = !filmUp && _frame.LayerShown && !_frame.GuestHeld &&
+			(_frame.HasWorld ? Shown || HoldsCover : !frontEndUp);
+		_lineLeft = stays ? _lineLeft - Math.Clamp(delta, 0.0, LongestWaitStep) : 0.0;
+		return _lineLeft > 0.0 ? Preparing(stored, pending, sinceFrame, filmUp, kept: true) : null;
 	}
 }
