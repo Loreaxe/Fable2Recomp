@@ -20,7 +20,7 @@ namespace Refii.Textures;
 /// there at once, soft until the textures have arrived.
 ///
 /// Only on a card that needs it (<see cref="Rests"/>). And only as much comes back as the card has room for
-/// (<see cref="Engine_VideoMemory.RoomBytes"/>), colour first: a texture that stays small looks plain, a full card
+/// (<see cref="Engine_VideoMemory.RoomBytes(long)"/>), colour first: a texture that stays small looks plain, a full card
 /// drops pictures. The room is looked at again every <see cref="LookAgainSeconds"/> while the scene is shown.
 ///
 /// Only the maps of model materials take part. A colour map with an alpha does not: cut-out shadows are drawn
@@ -42,8 +42,13 @@ public static class Engine_SceneTextureRest
 	/// <summary>The most one frame uploads when textures come back.</summary>
 	private const long FrameBytes = 16L * 1024 * 1024;
 
-	/// <summary>How often the room on the card is looked at while Godot shows the scene.</summary>
-	private const double LookAgainSeconds = 5.0;
+	private const double UsualLookAgainSeconds = 5.0;
+
+	/// <summary>How often the room on the card is looked at while Godot shows the scene. A test shortens it.</summary>
+	internal static double LookAgainSeconds = UsualLookAgainSeconds;
+
+	/// <summary>How much may be whole at a time on a card of which nothing is known. A test puts its own here.</summary>
+	internal static long UnknownRoomBytes = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;
 
 	/// <summary>The most that waits between the readers and the upload.</summary>
 	private const long WaitingBytes = 96L * 1024 * 1024;
@@ -105,8 +110,8 @@ public static class Engine_SceneTextureRest
 	private static long _leftBytes;
 	private static long _lookedAt;
 
-	/// <summary>Reads the room on the card, given what Godot holds, both in bytes. Any thread; a test puts its own here.</summary>
-	internal static Func<long, long> Room = Engine_VideoMemory.RoomBytes;
+	/// <summary>Reads the room on the card, given what Godot holds, both in bytes; null when nothing is known of the card. Any thread; a test puts its own here.</summary>
+	internal static Func<long, long?> Room = Engine_VideoMemory.RoomBytes;
 
 	/// <summary>This session has a classic window and holds its hidden scene's textures small.</summary>
 	public static bool On => _on;
@@ -263,7 +268,7 @@ public static class Engine_SceneTextureRest
 			Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed));
 		ThreadPool.QueueUserWorkItem(_ =>
 		{
-			long room;
+			long? room = null;
 			try
 			{
 				room = Room(held);
@@ -271,7 +276,6 @@ public static class Engine_SceneTextureRest
 			catch (Exception e)
 			{
 				GD.PushWarning($"[classic-window] the room on the graphics card was not read: {e.Message}");
-				room = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;
 			}
 			lock (Gate)
 			{
@@ -283,13 +287,24 @@ public static class Engine_SceneTextureRest
 				_lookedAt = Stopwatch.GetTimestamp();
 				if (!_resting)
 				{
-					AskBackLocked(room);
+					AskBackLocked(room ?? UnknownRoomBytes - WholeLocked());
 				}
 			}
 		});
 	}
 
 	private const long Megabyte = 1024L * 1024;
+
+	/// <summary>What the textures that are whole hold: a card nobody knows gets one limit for all, not a new one at each look.</summary>
+	private static long WholeLocked()
+	{
+		long bytes = 0;
+		foreach (Record record in Records)
+		{
+			bytes += !record.IsSmall && record.Texture.TryGetTarget(out _) ? record.FullBytes : 0;
+		}
+		return bytes;
+	}
 
 	/// <summary>Asks back what fits into <paramref name="room"/>: colour first, then the bumps, and of each the newest first.</summary>
 	private static void AskBackLocked(long room)
@@ -730,6 +745,8 @@ public static class Engine_SceneTextureRest
 			_room = _leftBytes = 0;
 			_left = 0;
 			Room = static _ => long.MaxValue / 2;
+			LookAgainSeconds = UsualLookAgainSeconds;
+			UnknownRoomBytes = Engine_CardMemoryFigures.RoomWhenUnknown * Megabyte;
 			_sweepAt = -1;
 			_backFrom = 0;
 			_waiting = 0;

@@ -14,7 +14,7 @@ namespace Refii.Core;
 /// </summary>
 /// <remarks>
 /// THE SIZE OF THE CARD, not what is free: free memory changes with every other program, and a
-/// default must not. (What is free is asked only before much is loaded at once: <see cref="RoomBytes"/>.) Anything not known for certain (no Vulkan, several cards and none by Godot's
+/// default must not. (What is free is asked only before much is loaded at once: <see cref="RoomBytes(long)"/>.) Anything not known for certain (no Vulkan, several cards and none by Godot's
 /// name, a phone, macOS, a test) is 0, and at 0 nothing changes and nothing is said.
 /// </remarks>
 public static partial class Engine_VideoMemory

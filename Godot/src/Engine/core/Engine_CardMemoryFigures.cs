@@ -91,7 +91,10 @@ public static class Engine_CardMemoryFigures
 	/// <summary>What is left free on the card when textures come back: the game itself goes on loading.</summary>
 	private const int SpareWhenTexturesReturn = 256;
 
-	/// <summary>How much may come back where neither the card's size nor what is free on it can be read. A choice, not a measurement.</summary>
+	/// <summary>
+	/// How much of the scene's textures may be whole at a time, all together, where neither the card's size nor
+	/// what is free on it can be read. A choice, not a measurement.
+	/// </summary>
 	public const int RoomWhenUnknown = 512;
 
 	/// <summary>What the desktop and other programs hold of a card.</summary>
@@ -145,13 +148,15 @@ public static class Engine_CardMemoryFigures
 
 	/// <summary>
 	/// How much may come back of the hidden scene's textures, in MiB, 0 when the card is full. What the driver
-	/// says is free goes first; without it, what a card of this size has left beside the rest of the process. Pure.
+	/// says is free goes first; without it, what a card of this size has left beside the rest of the process.
+	/// Null where neither is known: then <see cref="RoomWhenUnknown"/> holds for all of them together. Pure.
 	/// </summary>
 	/// <param name="freeMegabytes">What the driver says is free, or null.</param>
 	/// <param name="cardMegabytes"><see cref="Engine_VideoMemory.Megabytes"/>; 0 is not known.</param>
 	/// <param name="godotMegabytes">What Godot itself holds now.</param>
-	public static int Room(int? freeMegabytes, int cardMegabytes, int godotMegabytes) => Math.Max(0,
-		freeMegabytes is { } free ? free - SpareWhenTexturesReturn
-		: cardMegabytes > 0 ? cardMegabytes - Desktop.Megabytes - EmulatedGraphics.Megabytes - godotMegabytes - SpareWhenTexturesReturn
-		: RoomWhenUnknown);
+	public static int? Room(int? freeMegabytes, int cardMegabytes, int godotMegabytes) =>
+		freeMegabytes is { } free ? Math.Max(0, free - SpareWhenTexturesReturn)
+		: cardMegabytes > 0 ? Math.Max(0,
+			cardMegabytes - Desktop.Megabytes - EmulatedGraphics.Megabytes - godotMegabytes - SpareWhenTexturesReturn)
+		: null;
 }

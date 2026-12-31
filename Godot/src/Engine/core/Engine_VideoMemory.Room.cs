@@ -13,22 +13,37 @@ public static partial class Engine_VideoMemory
 	private static bool _budgetReported;
 
 	/// <summary>
-	/// How much may be loaded onto the card at once, in bytes, given what Godot holds; 0 when it is full. The
-	/// first call makes a Vulkan instance of its own and keeps it, so not for the main thread.
+	/// How much may be loaded onto the card at once, in bytes, given what Godot holds; 0 when it is full, null
+	/// when neither its size nor what is free is known. The first call makes a Vulkan instance of its own and
+	/// keeps it, so not for the main thread.
 	/// </summary>
-	internal static long RoomBytes(long godotBytes)
+	internal static long? RoomBytes(long godotBytes) => RoomBytes(ReadBudget, Simulated(), Megabytes, godotBytes);
+
+	/// <summary>The same for a driver, a simulated card and a card's size. A driver that fails counts as one that does not tell.</summary>
+	internal static long? RoomBytes(Func<(int Budget, int Used)?> driver, int simulated, int cardMegabytes, long godotBytes)
 	{
-		(int Budget, int Used)? now = ReadBudget();
-		int? free = FreeMegabytes(now, Simulated());
-		int room = Engine_CardMemoryFigures.Room(free, Megabytes, ToMegabytes(godotBytes));
+		(int Budget, int Used)? now = null;
+		string failed = string.Empty;
+		try
+		{
+			now = driver();
+		}
+		catch (Exception error)
+		{
+			failed = $" ({error.Message})";
+		}
+		int? free = FreeMegabytes(now, simulated);
+		int? room = Engine_CardMemoryFigures.Room(free, cardMegabytes, ToMegabytes(godotBytes));
 		if (!_budgetReported)
 		{
 			_budgetReported = true;
 			GD.Print(free is { } known && now is { } read
 				? $"[video-memory] free on the card: {known} MiB (this process holds {read.Used} of {read.Budget}); room for {room} MiB"
-				: $"[video-memory] what is free on the card is not known; room for {room} MiB by its size");
+				: $"[video-memory] what is free on the card is not known{failed}; " + (room is { } left
+					? $"room for {left} MiB by its size"
+					: $"nor is its size; at most {Engine_CardMemoryFigures.RoomWhenUnknown} MiB of the scene's textures are whole"));
 		}
-		return (long)room << 20;
+		return (long?)room << 20;
 	}
 
 	/// <summary>

@@ -445,12 +445,46 @@ public class ClassicSceneRestTests
 	[TestCase]
 	public void TheRoomIsWhatIsFreeOrWhatTheSizeLeaves()
 	{
-		AssertThat(Engine_CardMemoryFigures.Room(1000, 4096, 1500)).IsEqual(744);
-		AssertThat(Engine_CardMemoryFigures.Room(100, 4096, 0)).IsEqual(0);
+		AssertThat(Engine_CardMemoryFigures.Room(1000, 4096, 1500)!.Value).IsEqual(744);
+		AssertThat(Engine_CardMemoryFigures.Room(100, 4096, 0)!.Value).IsEqual(0);
 		// The driver does not tell: 4096 less the desktop, the emulated graphics, Godot's own and a spare.
-		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 1500)).IsEqual(4096 - 500 - 1279 - 1500 - 256);
-		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 3000)).IsEqual(0);
-		AssertThat(Engine_CardMemoryFigures.Room(null, 0, 3000)).IsEqual(Engine_CardMemoryFigures.RoomWhenUnknown);
+		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 1500)!.Value).IsEqual(4096 - 500 - 1279 - 1500 - 256);
+		AssertThat(Engine_CardMemoryFigures.Room(null, 4096, 3000)!.Value).IsEqual(0);
+		AssertThat(Engine_CardMemoryFigures.Room(null, 0, 3000) is null).IsTrue();
+	}
+
+	/// <summary>A driver that fails leaves the card's size to go by, where that is known.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ADriverThatFailsLeavesTheCardsSize()
+	{
+		static (int, int)? Fails() => throw new InvalidOperationException("no answer");
+		AssertThat(Engine_VideoMemory.RoomBytes(Fails, 0, 4096, 1500L << 20)!.Value).IsEqual((4096L - 500 - 1279 - 1500 - 256) << 20);
+		AssertThat(Engine_VideoMemory.RoomBytes(Fails, 0, 4096, 3000L << 20)!.Value).IsEqual(0L);
+		AssertThat(Engine_VideoMemory.RoomBytes(Fails, 0, 0, 0) is null).IsTrue();
+		AssertThat(Engine_VideoMemory.RoomBytes(() => (7000, 5000), 0, 0, 0)!.Value).IsEqual((2000L - 256) << 20);
+	}
+
+	/// <summary>Where nothing is known of the card, the limit is one for all textures: looking again grants no more.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheLimitOfAnUnknownCardIsNotGrantedAgain()
+	{
+		Engine_SceneTextureRest.Begin(true, d3D12: false);
+		var all = Enumerable.Range(0, 20).Select(i => Get($"art/u{i}.tex")).ToList();
+		using Image one = Engine_SceneTextureRest.FullImage(all[0])!;
+		Engine_SceneTextureRest.UnknownRoomBytes = one.GetDataSize() * 5;
+		int looks = 0;
+		Engine_SceneTextureRest.Room = _ =>
+		{
+			Interlocked.Increment(ref looks);
+			return null;
+		};
+		Engine_SceneTextureRest.LookAgainSeconds = 0.05;
+		Engine_SceneTextureRest.Turn(false);
+		Until(() => Volatile.Read(ref looks) >= 6 && Engine_SceneTextureRest.Settled, "it was not looked at again");
+		AssertThat(all.Count(texture => texture.GetWidth() >= 256)).IsEqual(5);
+		AssertThat(Engine_SceneTextureRest.CardIsFull).IsTrue();
 	}
 
 	// ---------------------------------------------------------------- the frame's share
