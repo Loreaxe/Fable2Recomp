@@ -442,18 +442,7 @@ public static class Engine_ClassicTerrain
                     custom[v * 4 + 3] = 0f;
                 }
             }
-            for (int y = 0; y < quadrant; y++)
-            {
-                for (int x = 0; x < quadrant; x++)
-                {
-                    int i00 = baseVertex + y * edge + x;
-                    int i10 = i00 + 1;
-                    int i01 = i00 + edge;
-                    int i11 = i01 + 1;
-                    indices[k++] = i00; indices[k++] = i01; indices[k++] = i10;
-                    indices[k++] = i10; indices[k++] = i01; indices[k++] = i11;
-                }
-            }
+            k = QuadrantTriangles(indices, k, baseVertex, quadrant);
         }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
@@ -468,6 +457,38 @@ public static class Engine_ClassicTerrain
         Refii.Core.Engine_ArrayMeshes.AddSurface(mesh, Mesh.PrimitiveType.Triangles, arrays, null, null,
             (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift));
         return mesh;
+    }
+
+    /// <summary>
+    /// One quadrant's triangles, split as the tessellator splits a square: every cell's diagonal runs
+    /// outwards from the quadrant's middle, so the four quarters mirror each other. On a bumpy slope
+    /// the other diagonal lies centimetres higher or lower, and the plants stand on this ground: tufts
+    /// lost their lowest leaves in it. Returns the place after the last index.
+    /// </summary>
+    internal static int QuadrantTriangles(int[] indices, int k, int baseVertex, int quadrant)
+    {
+        int edge = quadrant + 1;
+        for (int y = 0; y < quadrant; y++)
+        {
+            for (int x = 0; x < quadrant; x++)
+            {
+                int i00 = baseVertex + y * edge + x;
+                int i10 = i00 + 1;
+                int i01 = i00 + edge;
+                int i11 = i01 + 1;
+                if ((x < quadrant / 2) == (y < quadrant / 2))
+                {
+                    indices[k++] = i00; indices[k++] = i01; indices[k++] = i11;
+                    indices[k++] = i00; indices[k++] = i11; indices[k++] = i10;
+                }
+                else
+                {
+                    indices[k++] = i00; indices[k++] = i01; indices[k++] = i10;
+                    indices[k++] = i10; indices[k++] = i01; indices[k++] = i11;
+                }
+            }
+        }
+        return k;
     }
 
     private static float HeightAt(GhfHeights heights, float gx, float gy)
