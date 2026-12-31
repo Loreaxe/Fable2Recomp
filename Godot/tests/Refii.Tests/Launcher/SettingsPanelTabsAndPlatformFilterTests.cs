@@ -164,6 +164,25 @@ public sealed class SettingsPanelTabsAndPlatformFilterTests
 		AssertThat(SettingMetadata.Classify(loader).Tier).IsEqual(SettingTier.Advanced);
 	}
 
+	/// <summary>
+	/// It is not shown before it has been played with (<see cref="Refii.Assets.Engine_GameAssets.LoaderOffered"/>),
+	/// neither in its tab nor in the search, but a file that states it keeps it.
+	/// </summary>
+	[TestCase]
+	public void TheLoaderSwitchIsShownOnlyWhenItIsOffered()
+	{
+		SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
+		bool offered = Refii.Assets.Engine_GameAssets.LoaderOffered;
+		RuntimeCVarDefinition loader = RuntimeCVarSet.All.Single(d => d.Name == Refii.Assets.Engine_GameAssets.LoaderKey);
+		AssertThat(RuntimeConfig.ShouldShowCVar(loader)).IsEqual(offered);
+		AssertThat(RuntimeConfig.ShouldWriteCVar(loader)).IsTrue();
+
+		var model = new RuntimeSettingsModel();
+		(var essential, var advanced) = model.BuildTabSections(SettingsTab.Developer, includeContextualHidden: true);
+		AssertThat(essential.Concat(advanced).SelectMany(s => s.Rows).Any(d => d.Name == loader.Name)).IsEqual(offered);
+		AssertThat(model.SearchAll(loader.Name, includeDeveloper: true).SelectMany(g => g.Rows).Any(d => d.Name == loader.Name)).IsEqual(offered);
+	}
+
 	[TestCase]
 	public void WindowModeComposite_AndCrossTabSearch_AndKeybindingSlotHelper_WorkEndToEnd()
 	{

@@ -1137,6 +1137,12 @@ public partial class Engine_GameAssets : Node
 	/// </summary>
 	public const string LoaderKey = "files_from_godot";
 
+	/// <summary>
+	/// Whether the launcher shows <see cref="LoaderKey"/>. Not until it has been played with on a graphics
+	/// card in both games; the config file is read either way.
+	/// </summary>
+	public static readonly bool LoaderOffered = false;
+
 	private static string LoaderSetting => Refii.Core.Engine_RefiiConfig.String(
 		Refii.Core.Engine_RefiiConfig.Read(out _), LoaderKey, "off");
 

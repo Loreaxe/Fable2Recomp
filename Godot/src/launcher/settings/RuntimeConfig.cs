@@ -651,6 +651,12 @@ public static class RuntimeConfig
             return false;
         }
 
+        // Not yet for players; the file still states it.
+        if (definition.Name == Refii.Assets.Engine_GameAssets.LoaderKey && !Refii.Assets.Engine_GameAssets.LoaderOffered)
+        {
+            return false;
+        }
+
         // An engine without the shade fill (before 4.8-refii2) would do nothing with the switch.
         if (definition.Name == Refii.Lighting.Engine_RayTracing.ShadeFillKey &&
             !Refii.Lighting.Engine_RayTracing.EngineHasShadeFill)
