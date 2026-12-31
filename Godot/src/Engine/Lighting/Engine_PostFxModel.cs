@@ -166,6 +166,14 @@ public static class Engine_PostFxModel
         }
     }
 
+    /// <summary>
+    /// One over a blur range, its sign kept. A range stated the wrong way round then takes no blur,
+    /// since the shader raises the product to zero; clamped to a tiny range it took the full blur.
+    /// Fable 3's Sanctuary states its near plane (35.86 m) behind its near focal plane (5.23 m).
+    /// </summary>
+    public static float BlurSlope(float range) =>
+        1.0f / (range < 0.0f ? MathF.Min(range, -1e-4f) : MathF.Max(range, 1e-4f));
+
     private static float Clampf(float v, float lo, float hi) => MathF.Min(MathF.Max(v, lo), hi);
 
     public static void Derive(

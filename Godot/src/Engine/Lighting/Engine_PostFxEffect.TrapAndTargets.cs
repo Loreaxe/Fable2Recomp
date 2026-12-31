@@ -505,10 +505,10 @@ public partial class Engine_PostFxEffect
         TrySunScreenUv(sunDirection, camBasis, camProjection, out Vector2 sunUv);
         Set(p, 5, sunUv.X, sunUv.Y, d.RadialFalloff, d.RadialMagnification);
         Set(p, 6,
-            1.0f / MathF.Max(d.DofNearFocal - d.DofNearPlane, 1e-4f),
+            Engine_PostFxModel.BlurSlope(d.DofNearFocal - d.DofNearPlane),
             d.DofNearFocal,
             d.DofFarFocal,
-            1.0f / MathF.Max(d.DofFarPlane - d.DofFarFocal, 1e-4f));
+            Engine_PostFxModel.BlurSlope(d.DofFarPlane - d.DofFarFocal));
         bool fableStyle = !classic && Engine_PostFxParams.FableStyleTonemap;
         Set(p, 7, d.DofFarBlur, d.DofNearBlur, dofOn ? 1.0f : 0.0f, classic ? 1.0f : Engine_PostFxParams.DarkLift);
         Set(p, 13, Engine_PostFxParams.DarkLiftOnsetNow, classic ? 0.0f : (float)Engine_PostFxParams.ToneCurveMode,

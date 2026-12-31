@@ -103,4 +103,17 @@ public sealed class PostFxRouteTests
         AssertThat(Engine_PostFxRoute.ReadRequest(none.RootElement) is null).IsTrue();
         AssertThrown(() => Engine_PostFxRoute.ReadRequest(bad.RootElement)).IsInstanceOf<ArgumentException>();
     }
+
+    [TestCase]
+    public void ABlurRangeStatedTheWrongWayRoundTakesNoBlur()
+    {
+        // The composite's near term: min(max((focal - depth) * slope, 0), most).
+        static float Near(float plane, float focal, float depth) => System.Math.Min(
+            System.Math.Max((focal - depth) * Engine_PostFxModel.BlurSlope(focal - plane), 0f), 1f);
+
+        AssertThat(Near(35.86f, 5.23f, 2f)).IsEqual(0f);
+        AssertThat(Near(1f, 5f, 3f)).IsEqual(0.5f);
+        AssertThat(Near(1f, 5f, 0.5f)).IsEqual(1f);
+        AssertThat(float.IsFinite(Engine_PostFxModel.BlurSlope(0f))).IsTrue();
+    }
 }
