@@ -81,8 +81,11 @@ struct Game {
 
 /// A co-op host and its joiner, as both games' code has it: the host's change orders the joiner's load in
 /// step 2, reports its arrival in step 6 and waits in step 8 for the joiner, whose own waits in step 4.
+/// Fable 3's joiner takes a change on top of its stack off before the ordered one, Fable 2's does not.
 struct Session {
-  explicit Session(bool rule) : host(rule), joiner(false) {}
+  Session(bool rule, bool joiner_replaces) : replaces(joiner_replaces), host(rule), joiner(false) {}
+
+  bool replaces;
 
   Game host;
   Game joiner;  // its requests are never kept
@@ -96,6 +99,9 @@ struct Session {
       const Mode& now = host.modes.back();
       if (now.type == kLevelChange && now.step == 2u) {
         arrived = ready = false;
+        if (replaces && joiner.modes.back().type == kLevelChange) {
+          joiner.modes.pop_back();
+        }
         joiner.Ask(now.level);
       }
       arrived |= now.type == kLevelChange && now.step == 6u;
@@ -244,24 +250,29 @@ int main() {
     Check(game.asked == 1 + static_cast<int>(kMost) && game.cut_off == 0 && game.Rests(), "all within it go on");
   }
 
-  // A co-op host that asks again at every step of its change, also while the joiner waits for it.
+  // A co-op host that asks again at every step of its change, also while the joiner waits for it, with
+  // the joiner of either game.
   for (uint32_t at = 2u; at <= kLastStep; ++at) {
     for (const bool rule : {false, true}) {
-      Session both(rule);
-      both.host.Ask("a");
-      for (int i = 0; i < 60 && both.host.modes.back().step != at; ++i) {
-        both.Tick();
-      }
-      both.host.Ask("b");
-      for (int i = 0; i < 200; ++i) {
-        both.Tick();
-      }
-      if (rule) {
-        Check(both.host.Rests() && both.joiner.Rests(), "host and joiner do not wait for each other", at);
-        Check(both.host.loaded == "ab" && both.joiner.loaded == "ab", "both load both, in order", at);
-        Check(both.joiner.cut_off == 0, "the joiner's load is not cut off", at);
-      } else if (at == 5u) {
-        Check(both.joiner.cut_off == 1, "let through, the second order cuts the joiner's load off", at);
+      for (const bool replaces : {false, true}) {
+        Session both(rule, replaces);
+        both.host.Ask("a");
+        for (int i = 0; i < 60 && both.host.modes.back().step != at; ++i) {
+          both.Tick();
+        }
+        both.host.Ask("b");
+        for (int i = 0; i < 200; ++i) {
+          both.Tick();
+        }
+        if (rule) {
+          Check(both.host.Rests() && both.joiner.Rests(), "host and joiner do not wait for each other", at);
+          Check(both.host.loaded == "ab" && both.joiner.loaded == "ab", "both load both, in order", at);
+          Check(both.host.cut_off == 0 && both.joiner.cut_off == 0, "neither load is cut off", at);
+        } else {
+          Check(both.host.cut_off == 1, "let through, the host's own load is cut off", at);
+          Check(!replaces || both.joiner.cut_off == 0, "Fable 3's joiner has none cut off", at);
+          Check(replaces || at != 5u || both.joiner.cut_off == 1, "Fable 2's joiner has its load cut off", at);
+        }
       }
     }
   }

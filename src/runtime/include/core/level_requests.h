@@ -19,9 +19,17 @@
 // played: a running change on the host tells the joiner to load, tells it when the host has arrived, and
 // then waits for the joiner to report ready. The joiner waits only for that arrival, and all three belong
 // to the change that runs. Keeping the next request stops none of them, so the two cannot wait for each
-// other through it. Letting it through would be the harmful one: a second load order reaches a joiner
-// that still loads, and its report for the first may be taken for the second. If the joiner never
-// reports, the host's own change does not end either; what waits then goes when the game is left.
+// other through it. If the joiner never reports, the host's own change does not end either; what waits
+// then goes when the game is left.
+//
+// Let through, a second load order would reach a joiner that still loads. What that does is not the same:
+//   - Fable 2's joiner (0x11A) pushes the second change over the running one, which leaves that half done.
+//   - Fable 3's joiner (0xF1, TU3 sub_82375C78) is made for it: a level change on top of its stack is taken
+//     off (0x82376528..0x82376540) before the new one is asked for, and the byte that 0xF5 sets is cleared
+//     on its machine (0x823765D8). Its own load is not the reason to keep the host's request.
+// For both the host's half remains: its running change is cut into like any other, and a report the joiner
+// has already sent for the first load may be taken for the second. Whether the host tells the two apart
+// was not read. So keeping is the careful choice in Fable 3, not a proven need.
 //
 //                          Fable 2 TU1   disc         Fable 3 TU3   disc
 //   request a change       0x82350B20   0x8234AAC8    0x8235D3C8   0x82354F60
