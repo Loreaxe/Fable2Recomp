@@ -42,6 +42,11 @@ the hook recipe, and `bundle-proof.json` binds the ZIP to its `native-manifest.j
 export checks the signed APK's copy against those hashes. No game file, generated source or
 module is in it.
 
+The hooks' include directories come from the build's compile commands. Their headers are the SDK
+package's, this checkout's, and four of Tracy's from the
+SDK's source with its licence: Fable 2's hooks name Tracy's macros with the profiler off, and the
+Android SDK package has no Tracy.
+
 Its executables are `librefii_clang.so`, `librefii_lld.so` and `librefii_codegen.so` (Clang, ELF
 lld and the ReXGlue generator as ARM64/Bionic/API 31 PIEs from NDK r29's LLVM, source pin
 `5e96669f06077099aa41290cdb4c5e6fa0f59349`), and `librefii_phone_bridge.so`.
