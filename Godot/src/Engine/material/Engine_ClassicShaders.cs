@@ -343,12 +343,27 @@ public static class Engine_ClassicShaders
     /// last row and column of a heightfield blended with the first: a region's far edge rose
     /// into walls of the opposite edge's heights.
     /// </summary>
+    /// <remarks>
+    /// THE HEIGHTS AND THEIR NORMALS ARE READ WHOLE (<see cref="GroundSamples"/>). A patch has a vertex on
+    /// every sample, and g_TexCoordScale spans the samples' extent, (count - 1) cells, so a vertex's place
+    /// names its own sample, while a blended read slides up to half a texel off it, more the further from
+    /// the level's middle. In Fable 3's gypsy camp that stood the ground a few centimetres to a quarter
+    /// metre above the feet of its plants. The filter the title sets there is not read; that its plants
+    /// stand on the samples to the millimetre is measured.
+    /// </remarks>
     private static readonly (string Prefix, string[] Samplers)[] ClampedVertexSamplers =
     {
         ("VSHADER_LANDSCAPEMATERIAL", new[] { "vs_s16", "vs_s17", "vs_s18" }),
         ("VSHADER_OCEAN_WATER", new[] { "vs_s16" }),
         ("VSHADER_TREEBILLBOARD", TreeAtmosphereSamplers),
     };
+
+    private static readonly System.Text.RegularExpressions.Regex GroundFetch = new(
+        @"xr_tfetch2D\((vs_s1[67]), ([^,()]+), vec2\([^()]*\)\)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The landscape stage reading the height and the normal of its vertex's own sample.</summary>
+    internal static string GroundSamples(string vertex) => GroundFetch.Replace(vertex,
+        "texelFetch($1, ivec2(round(clamp($2, 0.0, 1.0) * vec2(textureSize($1, 0) - 1))), 0)");
 
     /// <summary>The repeated stage's instance bake read through Engine_ClassicMaterial.RepeatedBakeDefines.</summary>
     internal static string RepeatedBake(string vertex) =>
@@ -444,6 +459,10 @@ public static class Engine_ClassicShaders
             vertex = RepeatedBake(vertex);
         }
 
+        if (vertexEntry.StartsWith("VSHADER_LANDSCAPEMATERIAL", StringComparison.Ordinal))
+        {
+            vertex = GroundSamples(vertex);
+        }
         foreach ((string prefix, string[] samplers) in ClampedVertexSamplers)
         {
             if (!vertexEntry.StartsWith(prefix, StringComparison.Ordinal))

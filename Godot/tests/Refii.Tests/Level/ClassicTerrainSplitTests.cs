@@ -42,4 +42,32 @@ public class ClassicTerrainSplitTests
             AssertThat(area).IsEqual(1f);
         }
     }
+
+    /// <summary>
+    /// A vertex on a sample reads that sample, first to last: the title's scale spans the samples' extent, a
+    /// cell short of the texture's width.
+    /// </summary>
+    [TestCase]
+    public void AVertexReadsItsOwnHeight()
+    {
+        foreach ((int samples, float spacing, float origin) in new[] { (513, 0.5f, -208f), (577, 0.5f, 0f), (769, 0.5f, -176f), (129, 4f, -512f) })
+        {
+            float scale = 1f / ((samples - 1) * spacing);
+            for (int i = 0; i < samples; i++)
+            {
+                float uv = ((origin + (i * spacing)) - origin) * scale;
+                AssertThat((int)System.MathF.Round(System.Math.Clamp(uv, 0f, 1f) * (samples - 1))).IsEqual(i);
+            }
+        }
+    }
+
+    [TestCase]
+    public void TheHeightsAndNormalsAreReadWhole()
+    {
+        AssertThat(Refii.Models.Engine_ClassicShaders.GroundSamples(
+            "r0.x = xr_tfetch2D(vs_s16, r2.xy, vec2(0.0014648438, 0.0014648438)).x;\n" +
+            "r1.w = xr_tfetch2D(vs_s18, r1.yx, vec2(0.0014648438, 0.0014648438)).w;\n")).IsEqual(
+            "r0.x = texelFetch(vs_s16, ivec2(round(clamp(r2.xy, 0.0, 1.0) * vec2(textureSize(vs_s16, 0) - 1))), 0).x;\n" +
+            "r1.w = xr_tfetch2D(vs_s18, r1.yx, vec2(0.0014648438, 0.0014648438)).w;\n");
+    }
 }
