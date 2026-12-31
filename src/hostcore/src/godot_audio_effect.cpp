@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "audio_conversion.h"
 #include "core/rex_log.h"
 
+#include "core/audio_reserve.h"
 #include "core/audio_state.h"
 
 namespace {
@@ -54,6 +56,8 @@ struct Output {
     size_t staged = 0;           ///< Samples converted and not yet released.
     double phase = 0.0;          ///< Where the next output sample reads, in guest samples, within staged.
     uint32_t step_calls = 0;     ///< Which pair this process call is, within the step.
+    refii::vfs::AudioBurstMeter bursts;
+    uint32_t reserve = 0;        ///< Frames asked for beyond the guest's own, by `bursts`.
     bool heard_guest = false;    ///< A pop has succeeded, so an empty ring is an underrun.
     alignas(16) float raw[refii::vfs::kGuestAudioFloatsPerFrame];
 };
@@ -78,8 +82,9 @@ size_t Needed(const Output& o, size_t count) {
     return static_cast<size_t>(last) + 2;
 }
 
-/// Makes `count` converted samples available at the front of the staging buffer.
-void Fill(Output& o, size_t count) {
+/// Makes `count` converted samples available at the front of the staging buffer. False when the
+/// guest, once heard, had too few and silence fills the rest.
+bool Fill(Output& o, size_t count) {
     const uint32_t channels = ChannelsForPairs(o.pairs.load(std::memory_order_relaxed));
     if (channels != o.stride) {
         o.stride = channels;
@@ -101,7 +106,7 @@ void Fill(Output& o, size_t count) {
             if (o.heard_guest) {
                 o.underrun_steps.fetch_add(1, std::memory_order_relaxed);
             }
-            return;
+            return !o.heard_guest;
         }
 
         o.heard_guest = true;
@@ -118,6 +123,25 @@ void Fill(Output& o, size_t count) {
         o.staged += refii::vfs::kGuestAudioSamplesPerFrame;
         o.frames_pulled.fetch_add(1, std::memory_order_relaxed);
     }
+    return true;
+}
+
+/// Raises the reserve when the device keeps asking for more at once than the guest has waiting.
+void Measure(Output& o, size_t count, bool filled) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    const uint32_t reserve = o.bursts.Step(
+        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count()),
+        static_cast<uint32_t>(static_cast<double>(count) * Ratio(o)), !filled);
+    if (reserve == o.reserve) {
+        return;
+    }
+    o.reserve = reserve;
+    refii::vfs::RaiseHostAudioReserve(reserve);
+    REXLOG_INFO("refii audio: the device takes more at once than the guest had waiting; {} more "
+                "frames are kept, {:.0f} ms",
+                reserve,
+                reserve * refii::vfs::kGuestAudioSamplesPerFrame * 1000.0 /
+                    refii::vfs::kGuestAudioSampleRate);
 }
 
 /// Drops the `count` samples every pair has now copied.
@@ -148,7 +172,7 @@ void Process(const float* src, float* dst, int32_t frame_count) {
     const size_t needed = Needed(o, count);
 
     if (pair == 0) {
-        Fill(o, needed);
+        Measure(o, count, Fill(o, needed));
     }
 
     // Stage 2 (per-voice playback) owns the sound: the mix is still pulled, so the clock

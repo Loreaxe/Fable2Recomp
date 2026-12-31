@@ -4,6 +4,7 @@
 // either of its writers.
 
 #include "core/audio_state.h"
+#include "core/audio_reserve.h"
 
 #include <algorithm>
 #include <atomic>
@@ -42,6 +43,8 @@ struct HostAudioRing {
 
     HostAudioCreditFn credit_fn = nullptr;
     void* credit_context = nullptr;
+    AudioCredits credits;
+    uint32_t reserve = 0;
 
     uint64_t pushed = 0;
     uint64_t popped = 0;
@@ -136,6 +139,7 @@ bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
 
     ring.credit_fn = fn;
     ring.credit_context = context;
+    ring.credits.Reset(ring.reserve);
 
     if (fn == nullptr) {
         // Nothing can credit queued frames any more, so holding them would strand the
@@ -185,7 +189,36 @@ bool PushHostAudioFrame(const float* planar_be, uint32_t timeout_ms) {
     ring.write_at = (ring.write_at + 1) % kFrameRingCapacity;
     ring.count++;
     ring.pushed++;
+
+    // Zero unless the output needs a reserve: then a credit still owed goes out here.
+    const uint32_t credit = ring.credits.Submitted(1);
+    const HostAudioCreditFn credit_fn = ring.credit_fn;
+    void* const credit_context = ring.credit_context;
+    guard.unlock();
+    if (credit_fn != nullptr && credit != 0) {
+        credit_fn(credit_context, credit);
+    }
     return true;
+}
+
+void RaiseHostAudioReserve(uint32_t frames) {
+    auto& ring = Ring();
+    uint32_t credit = 0;
+    HostAudioCreditFn credit_fn = nullptr;
+    void* credit_context = nullptr;
+    {
+        std::lock_guard guard(ring.mutex);
+        if (frames <= ring.reserve) {
+            return;
+        }
+        credit = ring.credits.AddReserve(frames - ring.reserve);
+        ring.reserve = frames;
+        credit_fn = ring.credit_fn;
+        credit_context = ring.credit_context;
+    }
+    if (credit_fn != nullptr && credit != 0) {
+        credit_fn(credit_context, credit);
+    }
 }
 
 uint32_t PopHostAudioFrames(float* out, uint32_t max_frames) {
@@ -197,6 +230,7 @@ uint32_t PopHostAudioFrames(float* out, uint32_t max_frames) {
     HostAudioCreditFn credit_fn = nullptr;
     void* credit_context = nullptr;
     uint32_t taken = 0;
+    uint32_t credit = 0;
 
     {
         std::lock_guard guard(ring.mutex);
@@ -212,6 +246,7 @@ uint32_t PopHostAudioFrames(float* out, uint32_t max_frames) {
         if (taken != 0) {
             ring.count -= taken;
             ring.popped += taken;
+            credit = ring.credits.Consumed(taken);
             credit_fn = ring.credit_fn;
             credit_context = ring.credit_context;
             ring.space_available.notify_all();
@@ -221,8 +256,8 @@ uint32_t PopHostAudioFrames(float* out, uint32_t max_frames) {
     // Credit outside the lock: the driver's release path is the guest's audio worker
     // wake-up, and holding an audio ring lock across it invites a stall on the very
     // thread this ring exists to pace.
-    if (credit_fn != nullptr && taken != 0) {
-        credit_fn(credit_context, taken);
+    if (credit_fn != nullptr && credit != 0) {
+        credit_fn(credit_context, credit);
     }
 
     return taken;

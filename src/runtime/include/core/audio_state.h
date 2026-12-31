@@ -78,6 +78,10 @@ bool PushHostAudioFrame(const float* planar_be, uint32_t timeout_ms);
 /// took. Returns the number of frames written.
 uint32_t PopHostAudioFrames(float* out, uint32_t max_frames);
 
+/// Keeps up to `frames` more frames waiting than the guest's own credits allow, for an output
+/// that takes more at once (core/audio_reserve.h). It only grows, and costs that much delay.
+void RaiseHostAudioReserve(uint32_t frames);
+
 /// Whether anything is pulling. The output stage attaches once Godot's bus is up and
 /// detaches when it goes; detaching empties the ring, since nothing will take what is in
 /// it.

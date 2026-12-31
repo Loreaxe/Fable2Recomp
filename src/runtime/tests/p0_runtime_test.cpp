@@ -24,6 +24,7 @@
 #include <rex/string/text.h>
 
 #include "anim_batch_cache.h"
+#include "core/audio_reserve.h"
 #include "core/audio_state.h"
 #include "core/coop_transport.h"
 #include "core/door_pose_guard.h"
@@ -989,6 +990,97 @@ void TestAudioVoiceGateWhenStage2Off() {
   refii::vfs::SetVoiceCaptureOwnsOutput(false);
   Require(refii_bridge_voice_capture_needed() == 0,
           "voice capture returns to gated off state cleanly");
+}
+
+// The kernel's side of the ring, one frame per credit and never more than `limit` credits held.
+struct FakeGuest {
+  uint32_t limit = 8;
+  uint32_t held = 8;
+  uint64_t lost = 0;
+  static void Credit(void* context, uint32_t frames) {
+    auto& guest = *static_cast<FakeGuest*>(context);
+    guest.held += frames;
+    if (guest.held > guest.limit) {
+      guest.lost += guest.held - guest.limit;
+      guest.held = guest.limit;
+    }
+  }
+  void Run() {
+    static const std::vector<float> silence(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+    while (held != 0) {
+      --held;
+      Require(refii::vfs::PushHostAudioFrame(silence.data(), 1000), "the ring takes the frame");
+    }
+  }
+};
+
+// Frames missing over `periods` periods of a device that takes `steps` mix steps at once, over
+// the last ten periods.
+uint32_t MissingFrames(FakeGuest& guest, uint32_t steps, uint32_t periods, uint32_t late_every,
+                       uint32_t* out_reserve) {
+  std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame);
+  refii::vfs::AudioBurstMeter meter;
+  uint64_t now = 1'000'000;
+  uint32_t missing = 0;
+  uint32_t reserve = 0;
+  for (uint32_t period = 0; period < periods; ++period) {
+    if (late_every == 0 || period % late_every != 0) {
+      guest.Run();
+    }
+    for (uint32_t step = 0; step < steps; ++step) {
+      bool short_of_frames = false;
+      for (uint32_t i = 0; i < 2; ++i) {
+        if (refii::vfs::PopHostAudioFrames(frame.data(), 1) == 0) {
+          short_of_frames = true;
+          missing += period + 10 >= periods ? 1u : 0u;
+        }
+      }
+      reserve = meter.Step(now + step * 50, 512, short_of_frames);
+      refii::vfs::RaiseHostAudioReserve(reserve);
+    }
+    now += steps * 10'667ull;
+  }
+  *out_reserve = reserve;
+  return missing;
+}
+
+void TestTheReserveOfSound() {
+  using refii::vfs::AudioCredits;
+  // Without a reserve each frame taken is one credit, at once.
+  AudioCredits plain;
+  plain.Reset(0);
+  for (int i = 0; i < 100; ++i) {
+    Require(plain.Submitted(1) == 0, "a submit gives nothing without a reserve");
+    Require(plain.Consumed(1) == 1, "a frame taken is one credit");
+  }
+
+  refii::vfs::SetHostAudioConsumerAttached(true);
+  uint32_t reserve = 0;
+  {
+    // An ordinary device, and a guest that is late every third period: no added delay.
+    FakeGuest guest;
+    Require(refii::vfs::SetHostAudioCreditSink(&FakeGuest::Credit, &guest), "sink");
+    MissingFrames(guest, 1, 60, 0, &reserve);
+    Require(reserve == 0, "a small device needs no reserve");
+    FakeGuest late;
+    refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+    refii::vfs::SetHostAudioCreditSink(&FakeGuest::Credit, &late);
+    MissingFrames(late, 1, 60, 3, &reserve);
+    Require(reserve == 0 && late.lost == 0, "a late guest is no reason for a reserve");
+    refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  }
+  {
+    // 4096 samples at once: 16 frames where 8 were ever waiting.
+    FakeGuest guest;
+    refii::vfs::SetHostAudioCreditSink(&FakeGuest::Credit, &guest);
+    Require(MissingFrames(guest, 8, 40, 0, &reserve) == 0, "a large device is covered");
+    Require(reserve == 10, "sixteen frames and two spare, less the guest's eight");
+    Require(guest.lost == 0, "no credit past the kernel's limit");
+    guest.Run();
+    Require(refii::vfs::HostAudioQueuedFrames() == 18, "the guest stops at the reserve");
+    refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  }
+  refii::vfs::SetHostAudioConsumerAttached(false);
 }
 
 void TestP6BatchLockTouchGenGuestMoveAndDecalOwner() {
@@ -2326,6 +2418,7 @@ int main() {
   TestSeqlockedCameraAndMouseLook();
   TestZeroAllocModValuesPlayerStateAndModBus();
   TestAudioVoiceGateWhenStage2Off();
+  TestTheReserveOfSound();
   TestP6BatchLockTouchGenGuestMoveAndDecalOwner();
   TestFxCreateToAttachAndSuppression();
   TestMorphTouchDirtyAndClearEpoch();
