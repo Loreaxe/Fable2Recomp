@@ -83,6 +83,8 @@ function(_refii_nm_batch mode line_pattern var_prefix)
                 if(_plen EQUAL 2)
                     list(GET _pair 0 _hit_obj)
                     list(GET _pair 1 _hit_sym)
+                    # Windows reaches a dllimport name through its import pointer; it is the same name.
+                    string(REGEX REPLACE "^__imp_" "" _hit_sym "${_hit_sym}")
                     string(SHA256 _okey "${_hit_obj}")
                     list(APPEND _local_${_okey} "${_hit_sym}")
                     list(APPEND _touched_keys "${_okey}")
