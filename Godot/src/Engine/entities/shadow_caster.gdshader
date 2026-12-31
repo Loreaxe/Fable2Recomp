@@ -33,6 +33,12 @@ void vertex() {
 		float fade_out = pow(clamp((xr_tree_fade_out.x - d) * xr_tree_fade_out.y, 0.0, 1.0), xr_tree_fade_out.z);
 		v_fade *= fade_in * fade_out;
 	}
+#ifdef RAY_FADE_AVAILABLE
+	// Path traced, the engine shades the shadow by the fade. Stated here, it is known before the fragment stage.
+	if (RAY_FADE_SMOOTH && v_fade < 0.999) {
+		RAY_FADE = v_fade;
+	}
+#endif
 }
 
 void fragment() {

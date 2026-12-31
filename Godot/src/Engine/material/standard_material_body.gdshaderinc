@@ -412,6 +412,13 @@ void vertex() {
         float fade_out = pow(clamp((xr_tree_fade_out.x - d) * xr_tree_fade_out.y, 0.0, 1.0), xr_tree_fade_out.z);
         tree_fade *= fade_in * fade_out;
     }
+#if defined(RAY_FADE_AVAILABLE) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE) && !defined(FABLE_TREE_FADE_NONE)
+    // Path traced, the fade goes to the engine from here already (fragment() says why): it is one value per copy,
+    // and stated before the fragment stage it lets a ray pass a copy that has faded without its texture reads.
+    if (RAY_FADE_SMOOTH && tree_fade < 0.999) {
+        RAY_FADE = tree_fade;
+    }
+#endif
 #endif
 #ifndef FABLE_TREE_FADE_NONE
     v_tree_fade = tree_fade;
