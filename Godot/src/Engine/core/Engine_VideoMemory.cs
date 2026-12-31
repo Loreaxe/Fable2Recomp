@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using Godot;
@@ -12,10 +14,10 @@ namespace Refii.Core;
 /// </summary>
 /// <remarks>
 /// THE SIZE OF THE CARD, not what is free: free memory changes with every other program, and a
-/// default must not. Anything not known for certain (no Vulkan, several cards and none by Godot's
+/// default must not. (What is free is asked only before much is loaded at once: <see cref="RoomBytes"/>.) Anything not known for certain (no Vulkan, several cards and none by Godot's
 /// name, a phone, macOS, a test) is 0, and at 0 nothing changes and nothing is said.
 /// </remarks>
-public static class Engine_VideoMemory
+public static partial class Engine_VideoMemory
 {
 	/// <summary>Stands in for the card's size in MiB, to try a small card's defaults on a large one.</summary>
 	public const string OverrideVariable = "REFII_CARD_MEMORY_MB";
@@ -30,8 +32,13 @@ public static class Engine_VideoMemory
 		Cpu = 4,
 	}
 
-	/// <summary>One graphics device as Vulkan describes it; <paramref name="LocalBytes"/> is its largest own heap.</summary>
-	public readonly record struct Device(string Name, DeviceKind Kind, long LocalBytes);
+	/// <summary>One graphics device as Vulkan describes it.</summary>
+	/// <param name="Name">The name, as Godot gives it too.</param>
+	/// <param name="Kind">Whether it has memory of its own.</param>
+	/// <param name="LocalBytes">Its largest own heap.</param>
+	/// <param name="Vendor">The maker's PCI number.</param>
+	/// <param name="Chip">The chip's PCI number.</param>
+	public readonly record struct Device(string Name, DeviceKind Kind, long LocalBytes, uint Vendor = 0, uint Chip = 0);
 
 	private static readonly Lazy<int> Card = new(Read);
 
@@ -66,15 +73,59 @@ public static class Engine_VideoMemory
 	}
 
 	/// <summary>
-	/// What a device can use, in MiB. A chip that shares the system's memory reports anything from a
-	/// small reserved piece to nearly all of it, so it counts as half of the system's. Pure.
+	/// What a device can use, in MiB. For a chip that shares the system's memory, the larger of the piece
+	/// reserved for it and half of all the memory there is. The system does not count the reserved piece as its
+	/// own, so it is added again: a handheld with 16 GB is the same one with 1 GB reserved and with 4 GB. Pure.
 	/// </summary>
-	public static int UsableMegabytes(Device device, long systemBytes) => device.Kind switch
+	/// <param name="device">The device.</param>
+	/// <param name="systemBytes">The memory the system sees; 0 is not known.</param>
+	/// <param name="reservedBytes">The reserved piece where the system tells it (<see cref="ReservedBytes"/>), else 0.</param>
+	public static int UsableMegabytes(Device device, long systemBytes, long reservedBytes = 0) => device.Kind switch
 	{
 		DeviceKind.Discrete or DeviceKind.Virtual => ToMegabytes(device.LocalBytes),
-		DeviceKind.Integrated => ToMegabytes(systemBytes / 2),
+		DeviceKind.Integrated when systemBytes > 0 => ToMegabytes(Shared(device.LocalBytes, systemBytes, reservedBytes)),
 		_ => 0,
 	};
+
+	private static long Shared(long heap, long system, long reserved)
+	{
+		if (reserved <= 0)
+		{
+			// The heap is the reserved piece where it is small, or larger than all the system has. In between
+			// it is mostly the system's memory by another name (drivers of AMD and Intel do that), and says nothing.
+			reserved = heap <= system / 2 || heap > system ? heap : 0;
+		}
+		return Math.Max(reserved, (system + reserved) / 2);
+	}
+
+	/// <summary>The piece of memory reserved for an AMD chip, from Linux's own files; 0 elsewhere.</summary>
+	private static long ReservedBytes(Device device)
+	{
+		if (device.Kind != DeviceKind.Integrated || !OperatingSystem.IsLinux() || device.Chip == 0)
+		{
+			return 0;
+		}
+		foreach (string card in Directory.EnumerateDirectories("/sys/class/drm", "card*"))
+		{
+			string folder = Path.Combine(card, "device");
+			string size = Path.Combine(folder, "mem_info_vram_total");
+			if (File.Exists(size) && PciNumber(folder, "vendor") == device.Vendor && PciNumber(folder, "device") == device.Chip &&
+				long.TryParse(File.ReadAllText(size).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long bytes))
+			{
+				return bytes;
+			}
+		}
+		return 0;
+	}
+
+	private static uint PciNumber(string folder, string name)
+	{
+		string text = File.ReadAllText(Path.Combine(folder, name)).Trim();
+		return text.StartsWith("0x", StringComparison.Ordinal) &&
+			uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint number)
+			? number
+			: 0;
+	}
 
 	private static int ToMegabytes(long bytes) => (int)Math.Clamp(bytes >> 20, 0L, int.MaxValue);
 
@@ -96,7 +147,7 @@ public static class Engine_VideoMemory
 			// No name: nothing is drawn (headless), and no card is looked at.
 			string adapter = RenderingServer.GetVideoAdapterName() ?? string.Empty;
 			return adapter.Length != 0 && Pick(Devices(), adapter) is { } device
-				? UsableMegabytes(device, Engine_MemoryTier.ReadTotalMemoryBytes())
+				? UsableMegabytes(device, Engine_MemoryTier.ReadTotalMemoryBytes(), ReservedBytes(device))
 				: 0;
 		}
 		catch (Exception error)
@@ -180,7 +231,7 @@ public static class Engine_VideoMemory
 	}
 
 	/// <summary>
-	/// Reads the two structures Vulkan fills. The type is at 16 and the name at 20; the heap count is
+	/// Reads the two structures Vulkan fills. The maker is at 8, the chip at 12, the type at 16 and the name at 20; the heap count is
 	/// behind the count and 32 pairs of memory types, and the heaps (size, flags, padding) follow it. Pure.
 	/// </summary>
 	internal static Device Parse(ReadOnlySpan<byte> properties, ReadOnlySpan<byte> memory)
@@ -200,6 +251,7 @@ public static class Engine_VideoMemory
 		}
 
 		return new Device(Encoding.UTF8.GetString(end < 0 ? name : name[..end]),
-			(DeviceKind)MemoryMarshal.Read<int>(properties[16..]), largest);
+			(DeviceKind)MemoryMarshal.Read<int>(properties[16..]), largest,
+			MemoryMarshal.Read<uint>(properties[8..]), MemoryMarshal.Read<uint>(properties[12..]));
 	}
 }

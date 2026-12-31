@@ -211,7 +211,7 @@ public sealed class TextureBudgetTests
 		TextureBudgetLevel With(double gigabytes) => Engine_TextureBudget.Resolve(
 			"auto", Engine_VideoMemory.UsableMegabytes(chip, (long)(gigabytes * Gigabyte)), false);
 
-		// A handheld with 16 GB, of which the system reports a little less, stays as it was.
+		// 512 MB are reserved: 16 GB, 12 GB and 8 GB of memory in all.
 		AssertThat(With(14.5)).IsEqual(TextureBudgetLevel.Full);
 		AssertThat(With(11.5)).IsEqual(TextureBudgetLevel.Medium);
 		AssertThat(With(7.6)).IsEqual(TextureBudgetLevel.Small);
@@ -219,6 +219,59 @@ public sealed class TextureBudgetTests
 		AssertThat(Engine_VideoMemory.UsableMegabytes(Discrete("Card", 4), 64 * Gigabyte)).IsEqual(4096);
 		AssertThat(Engine_VideoMemory.UsableMegabytes(
 			new("Other", Engine_VideoMemory.DeviceKind.Other, 4 * Gigabyte), 64 * Gigabyte)).IsEqual(0);
+	}
+
+	/// <summary>A Steam Deck has 16 GB, and its firmware reserves 1 GB or 4 GB of them: the same device either way.</summary>
+	[TestCase]
+	public void AHandheldIsJudgedByAllItsMemoryHoweverMuchIsReserved()
+	{
+		const long Megabyte = 1L << 20;
+		int Usable(long heap, long system, long reserved = 0) => Engine_VideoMemory.UsableMegabytes(
+			new("Deck", Engine_VideoMemory.DeviceKind.Integrated, heap * Megabyte), system * Megabyte, reserved * Megabyte);
+		TextureBudgetLevel Level(int megabytes) => Engine_TextureBudget.Resolve("auto", megabytes, false);
+
+		// The driver names the reserved piece alone.
+		AssertThat(Usable(1024, 14848)).IsEqual(7936);
+		AssertThat(Usable(4096, 11776)).IsEqual(7936);
+		// Its heap has shared memory in it, and Linux tells the reserved piece.
+		AssertThat(Usable(5632, 14848, 1024)).IsEqual(7936);
+		AssertThat(Usable(6656, 11776, 4096)).IsEqual(7936);
+		AssertThat(Level(7936)).IsEqual(TextureBudgetLevel.Full);
+
+		// Half of 16 GB reserved, and more than the system keeps.
+		AssertThat(Usable(8192, 7680)).IsEqual(8192);
+		// 8 GB in all, the driver calls most of it the chip's own: not a card with 6 GB.
+		AssertThat(Level(Usable(5800, 7780))).IsEqual(TextureBudgetLevel.Small);
+		AssertThat(Level(Usable(2870, 7680, 512))).IsEqual(TextureBudgetLevel.Small);
+	}
+
+	[TestCase]
+	public void WhatIsFreeIsReadByItsLayout()
+	{
+		var memory = new byte[520];
+		var budget = new byte[272];
+		void Heap(int index, long size, uint flags, long allowed, long used)
+		{
+			BinaryPrimitives.WriteInt64LittleEndian(memory.AsSpan(264 + (index * 16)), size << 20);
+			BinaryPrimitives.WriteUInt32LittleEndian(memory.AsSpan(272 + (index * 16)), flags);
+			BinaryPrimitives.WriteInt64LittleEndian(budget.AsSpan(16 + (index * 8)), allowed << 20);
+			BinaryPrimitives.WriteInt64LittleEndian(budget.AsSpan(144 + (index * 8)), used << 20);
+		}
+
+		BinaryPrimitives.WriteInt32LittleEndian(memory.AsSpan(260), 3);
+		Heap(0, 256, 1, 200, 10);
+		Heap(1, 32768, 0, 30000, 500);
+		Heap(2, 8192, 1, 7000, 5000);
+		(int, int)? card = Engine_VideoMemory.ParseBudget(budget, memory, Engine_VideoMemory.DeviceKind.Discrete);
+		AssertThat(card!.Value).IsEqual((7000, 5000));
+		// A chip without its own memory may use every heap.
+		AssertThat(Engine_VideoMemory.ParseBudget(budget, memory, Engine_VideoMemory.DeviceKind.Integrated)!.Value).IsEqual((37200, 5510));
+		AssertThat(Engine_VideoMemory.ParseBudget(new byte[272], memory, Engine_VideoMemory.DeviceKind.Discrete) is null).IsTrue();
+
+		AssertThat(Engine_VideoMemory.FreeMegabytes(card, 0)!.Value).IsEqual(2000);
+		AssertThat(Engine_VideoMemory.FreeMegabytes(card, 6144)!.Value).IsEqual(6144 - 500 - 5000);
+		AssertThat(Engine_VideoMemory.FreeMegabytes(card, 4096)!.Value).IsEqual(0); // tried out, and full
+		AssertThat(Engine_VideoMemory.FreeMegabytes(null, 4096) is null).IsTrue();
 	}
 
 	[TestCase]
