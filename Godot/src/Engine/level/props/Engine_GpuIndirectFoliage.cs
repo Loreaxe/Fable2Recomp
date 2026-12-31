@@ -109,6 +109,7 @@ public static class Engine_GpuIndirectFoliage
         }
 
         // Out of the dispatch list first, so the render thread never culls into buffers that are going away.
+        entry.Parked = false;
         DetachBatch(entry);
         node.Multimesh = plain;
         node.VisibilityRangeEnd = entry.PlainRangeEnd;
@@ -157,6 +158,9 @@ public static class Engine_GpuIndirectFoliage
         public required int SurfaceCount;
         public required float MaxDrawDist;
         public volatile bool Detached;
+
+        /// <summary>Its region is set aside (<see cref="ParkActiveBatches"/>): leaving the tree must not retire its buffers.</summary>
+        public bool Parked;
         public int LastDrawnInstances;
 
         // Kept for ray tracing switched on in play (KeepsPlainForm): the node and what it had before the upgrade.
@@ -506,10 +510,7 @@ public static class Engine_GpuIndirectFoliage
                 Engine_HiZPyramidEffect.OnHiZPyramidReady += DispatchOnRenderThread;
             }
 
-            Batches.Add(entry);
-            _snapshot = Batches.ToArray();
-            ActiveBatchCount = Batches.Count;
-            TotalIndirectInstances += count;
+            Register(entry);
         }
 
         if (!buffersResolved)
@@ -552,11 +553,36 @@ public static class Engine_GpuIndirectFoliage
         }
     }
 
-    private static void DetachBatch(BatchEntry entry)
+    /// <summary>Puts a batch on the dispatch list.</summary>
+    internal static void Register(BatchEntry entry)
+    {
+        lock (Sync)
+        {
+            Batches.Add(entry);
+            _snapshot = Batches.ToArray();
+            ActiveBatchCount = Batches.Count;
+            TotalIndirectInstances += entry.InstanceCount;
+        }
+    }
+
+    /// <summary>
+    /// Takes a batch off the dispatch list for good and retires its source buffer: its node leaves the tree.
+    /// </summary>
+    /// <remarks>
+    /// NOT FOR A PARKED REGION. Setting a region aside takes its nodes out of the tree too, and they
+    /// come back with it. With the source gone the restored batch was never culled again and went on
+    /// drawing the few plants that were in view when the hero left: a level entered a second time had
+    /// lost its grass. A parked batch is retired by <see cref="DiscardParkedBatches"/>.
+    /// </remarks>
+    internal static void DetachBatch(BatchEntry entry)
     {
         lock (Sync)
         {
             entry.Detached = true;
+            if (entry.Parked)
+            {
+                return;
+            }
             entry.PendingSourceBytes = null;
             if (Batches.Remove(entry))
             {
@@ -634,6 +660,7 @@ public static class Engine_GpuIndirectFoliage
             {
                 BatchEntry b = Batches[i];
                 b.Detached = true;
+                b.Parked = true;
                 items.Add(b);
             }
 
@@ -670,6 +697,7 @@ public static class Engine_GpuIndirectFoliage
             {
                 BatchEntry b = parked.Items[i];
                 b.Detached = false;
+                b.Parked = false;
                 Batches.Add(b);
             }
 
@@ -697,6 +725,7 @@ public static class Engine_GpuIndirectFoliage
         {
             BatchEntry b = parked.Items[i];
             b.Detached = true;
+            b.Parked = false;
             b.PendingSourceBytes = null;
             if (b.SourceBuffer.IsValid)
             {
