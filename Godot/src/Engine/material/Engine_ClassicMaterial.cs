@@ -514,7 +514,10 @@ public static class Engine_ClassicMaterial
         string defines = family switch
         {
             "TREEMATERIAL" => TreeDefines,
-            "REPEATEDMATERIAL" => fable3 ? Engine_ClassicPlantsFable3.Defines : RepeatedBakeDefines,
+            "REPEATEDMATERIAL" => fable3 ? Engine_ClassicPlantsFable3.Defines
+                : albedoHasAlpha && Engine_ClassicPlantCutout.CutoutOnly(textureFlags)
+                    ? RepeatedBakeDefines + "\n" + Engine_ClassicPlantCutout.CoverageDefine
+                    : RepeatedBakeDefines,
             _ => string.Empty,
         };
         var ownerReads = Engine_ClassicOwnersFable3.Reads.None;
@@ -689,9 +692,11 @@ public static class Engine_ClassicMaterial
         }
         else if (albedoHasAlpha)
         {
-            // Trees and scatter: their own alpha-to-coverage rule is not modelled; the midpoint.
+            // Scatter by its title's own rule; a tree's at full strength is not read: the midpoint.
             result.SetShaderParameter("xr_spec_constants", 2u);
-            result.SetShaderParameter("xr_alpha_threshold", 0.5f);
+            result.SetShaderParameter("xr_alpha_threshold", family == "REPEATEDMATERIAL"
+                ? Engine_ClassicPlantCutout.Threshold(fable3, textureFlags)
+                : 0.5f);
         }
         if (family == "REPEATEDMATERIAL")
         {
