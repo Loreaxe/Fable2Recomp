@@ -288,9 +288,9 @@ def main() -> int:
         if args.configure_only:
             return 0
         # Fable 3's bridge and VFS (librefiii_hostbridge.so, librefiii_vfs.so, cmake/refii_android.cmake),
-        # which the APK ships, and its hooks, built here only so a hook that does not compile for
-        # ARM64 fails now rather than on the phone.
-        targets = ["refii_hostbridge", "refiii_hostbridge", "refiii_vfs", "refiii_hooks", "refii_lua",
+        # which the APK ships, and both titles' hooks, built here only so a hook that does not compile
+        # for ARM64 fails now rather than on the phone.
+        targets = ["refii_hostbridge", "refiii_hostbridge", "refiii_vfs", "refii_hooks", "refiii_hooks", "refii_lua",
                    "refii_binkdecode", "refii_xmadecode"]
         if generated:
             targets.append("refii_android_game_module")
