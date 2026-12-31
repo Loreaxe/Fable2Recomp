@@ -119,8 +119,8 @@ public sealed class Engine_Title
 	public bool HashedModelNodes { get; }
 
 	/// <summary>
-	/// Whether this title has a supported translated Classic shader pipeline. Titles without one
-	/// (Fable 3) automatically fall back to Modern (Fable) when Classic is selected.
+	/// Whether this title has a supported translated Classic shader pipeline. A title without one
+	/// automatically falls back to Modern (Fable) when Classic is selected.
 	/// </summary>
 	public bool SupportsClassicShaders { get; private init; } = true;
 
@@ -269,7 +269,6 @@ public sealed class Engine_Title
 		"Fable3", "Fable3TU3", hasHardMods: true, ".f3mod", 0xE0474CFFu, hashedModelNodes: true,
 		"refii_hostbridge", "refii_vfs")
 	{
-		SupportsClassicShaders = false,
 		UiText = Refii.Ui.Engine_UiTextContract.Fable3,
 		OwnWords = Refii.Text.Engine_OwnWords.Fable3,
 		SaveSlots = 10,

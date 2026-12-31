@@ -100,7 +100,7 @@ flowchart LR
 - 💡 **Ray Tracing (optional, off by default)**: Path traced lighting on Vulkan with a graphics card that supports ray tracing, with AMD FSR 3.1 and a denoiser based on Open Image Denoise. Still being worked on.
 - 🔍 **AMD FSR 1.0, 2.2 and 3.1**: Upscaling with or without ray tracing. The first switch to FSR 2.2 or 3.1 after starting the game can pause the picture for several seconds while it prepares.
 - 📺 **Classic look (experimental, Linux only)**: Both games draw their own picture through ReXGlue, as on the console: 1280x720 and 30 pictures a second. A graphics card with 8 GB is recommended. Mods that change the scene do not show in it.
-- 🕰️ **Classic Godot look (experimental, Fable II only)**: The game's own 2008 lighting and shaders, translated on your machine to run in Godot.
+- 🕰️ **Classic Godot look (experimental, Fable II and Fable III)**: Each game's own original lighting and shaders, translated on your machine to run in Godot.
 - 🎮 **Launcher on a Controller**: The launcher can be used with a gamepad, meant for the Steam Deck as well (not yet confirmed on a Deck).
 - 🗡️ **Two Legendary Games in One Engine**:
   - **Fable II**: Complete game simulation, photo mode, Murgo's mirror, pub games, local 2-player co-op, and RexNet online multiplayer.

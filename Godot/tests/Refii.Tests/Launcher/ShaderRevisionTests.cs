@@ -47,7 +47,7 @@ public class ShaderRevisionTests
             AssertThat(ShaderBuild.IsOutdated(shaders)).IsTrue();
             AssertThat(Rebuild()).IsTrue();
             AssertThat(Rebuild("modern")).IsFalse();
-            AssertThat(ShaderBuild.RebuildBeforePlay(Engine_Title.Fable3, "classic", shaders)).IsFalse();
+            AssertThat(ShaderBuild.RebuildBeforePlay(Engine_Title.Fable3, "classic", shaders)).IsTrue();
 
             File.WriteAllText(stamp, "1\n");
             AssertThat(Rebuild()).IsTrue();

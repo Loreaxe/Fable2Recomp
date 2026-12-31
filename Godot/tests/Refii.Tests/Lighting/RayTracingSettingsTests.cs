@@ -369,11 +369,11 @@ public class RayTracingSettingsTests
         AssertThat(Engine_RendererMode.RayTracingAllowedFor(Config(("lighting_model", "classic")), Engine_Title.Fable2)).IsFalse();
         AssertThat(Engine_RendererMode.RayTracingAllowedFor(Config(("lighting_model", "\"fable\"")), Engine_Title.Fable2)).IsFalse();
 
-        // A title without Classic shaders draws Modern whatever is asked, so it may be traced and starts on Vulkan.
+        // Both games draw Classic Godot when it is asked for, so neither is traced or moved to Vulkan.
         Dictionary<string, string> classicAsked = Config(("ray_tracing", "path"), ("lighting_model", "classic"));
-        AssertThat(Engine_RendererMode.RayTracingAllowedFor(classicAsked, Engine_Title.Fable3)).IsTrue();
+        AssertThat(Engine_RendererMode.RayTracingAllowedFor(classicAsked, Engine_Title.Fable3)).IsFalse();
         AssertThat(GameChildProcess.ResolveRenderingDriver(
-            classicAsked, isWindows: true, rayTracing: Unknown, title: Engine_Title.Fable3)).IsEqual("vulkan");
+            classicAsked, isWindows: true, rayTracing: Unknown, title: Engine_Title.Fable3)).IsEqual("d3d12");
         AssertThat(GameChildProcess.ResolveRenderingDriver(
             classicAsked, isWindows: true, rayTracing: Unknown, title: Engine_Title.Fable2)).IsEqual("d3d12");
     }
