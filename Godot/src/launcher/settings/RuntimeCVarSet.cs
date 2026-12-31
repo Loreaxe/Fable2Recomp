@@ -149,6 +149,13 @@ public static partial class RuntimeCVarsGodot
                 Refii.Core.Engine_Platform.IsMobileOs ? "50" : "100",
                 "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator. "
                 + "controller_vibration turns it off."),
+            new(Refii.Game.GameInput.LeftStickDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "How far the left stick may move before the hero does, as a percentage of its way. Raise it " +
+                "when he walks with nobody touching the stick. 0 passes the stick on as it is."),
+            new(Refii.Game.GameInput.RightStickDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "How far the right stick may move before the camera does, as a percentage of its way. Raise it " +
+                "when the camera drifts on its own. 0 passes the stick on as it is. How fast the " +
+                "stick turns the camera is the game's own Camera Sensitivity, in its options."),
             new("mouse_sensitivity", ControlsCategory, RuntimeCVarType.Double, "1.0",
                 "How far the camera turns for a given mouse movement. 1.0 is the default; 2.0 " +
                 "turns twice as far."),

@@ -735,6 +735,14 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		Add("glyphs", new ChoiceLine(Say("REFII_CONTROLS_GLYPH_PACK"), "glyph_pack", packs));
 
+		(string, string)[] zones =
+		{
+			("0", Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_DEFAULT_VALUE", "0%")),
+			("5", "5%"), ("10", "10%"), ("15", "15%"), ("20", "20%"), ("25", "25%"), ("30", "30%"), ("40", "40%"),
+		};
+		Add("glyphs", new ChoiceLine(Say("REFII_CONTROLS_DEADZONE_LEFT"), Refii.Game.GameInput.LeftStickDeadzoneKey, zones));
+		Add("glyphs", new ChoiceLine(Say("REFII_CONTROLS_DEADZONE_RIGHT"), Refii.Game.GameInput.RightStickDeadzoneKey, zones));
+
 		int players = coop ? 2 : 1;
 		for (int player = 1; player <= players; player++)
 		{

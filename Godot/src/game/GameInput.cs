@@ -638,6 +638,8 @@ public partial class GameInput : Node
 		}
 		ControllerVibration = Refii.Core.Engine_RefiiConfig.Bool(values, "controller_vibration", true);
 		ReadVibrationStrength(values);
+		LeftStickDeadzone = ResolveStickDeadzone(values, LeftStickDeadzoneKey);
+		RightStickDeadzone = ResolveStickDeadzone(values, RightStickDeadzoneKey);
 		ReadKeyBindings(values);
 		// The mods' actions take their rebinds (key_<mod>.<action>, pad_<mod>.<action>) from the same read.
 		Refii.Mods.ModInput.ReadBindings(values);
@@ -822,11 +824,15 @@ public partial class GameInput : Node
 			PhysicalButtons |= buttons;
 			LeftTrigger = System.Math.Max(LeftTrigger, leftTrigger);
 			RightTrigger = System.Math.Max(RightTrigger, rightTrigger);
-			LeftX = Dominant(LeftX, Axis(joypad, JoyAxis.LeftX));
+			(int leftX, int leftY) = WithDeadzone(
+				Axis(joypad, JoyAxis.LeftX), Axis(joypad, JoyAxis.LeftY), LeftStickDeadzone);
+			(int rightX, int rightY) = WithDeadzone(
+				Axis(joypad, JoyAxis.RightX), Axis(joypad, JoyAxis.RightY), RightStickDeadzone);
+			LeftX = Dominant(LeftX, leftX);
 			// Negated: Godot's stick Y is screen-space (down positive), the Xbox's is up-positive.
-			LeftY = Dominant(LeftY, -Axis(joypad, JoyAxis.LeftY));
-			RightX = Dominant(RightX, Axis(joypad, JoyAxis.RightX));
-			RightY = Dominant(RightY, -Axis(joypad, JoyAxis.RightY));
+			LeftY = Dominant(LeftY, -leftY);
+			RightX = Dominant(RightX, rightX);
+			RightY = Dominant(RightY, -rightY);
 		}
 
 		/// <summary>Folds one device's sample in: buttons OR'd, triggers the harder pull, sticks the stronger push.</summary>
@@ -1304,6 +1310,41 @@ public partial class GameInput : Node
 		foreach (Rect2 rect in _hostUiRects)
 			if (rect.HasPoint(canvas)) return true;
 		return false;
+	}
+
+	/// <summary>The rest zone the player gives each stick, in percent of its way; 0 leaves the pad as it is.</summary>
+	public const string LeftStickDeadzoneKey = "stick_deadzone_left", RightStickDeadzoneKey = "stick_deadzone_right";
+
+	/// <summary>The largest rest zone, in percent: past half its way a stick is of no use.</summary>
+	public const int MaxStickDeadzone = 50;
+
+	/// <summary>The rest zones in force, as fractions of the stick's way.</summary>
+	public static float LeftStickDeadzone { get; private set; }
+
+	/// <inheritdoc cref="LeftStickDeadzone"/>
+	public static float RightStickDeadzone { get; private set; }
+
+	/// <summary>One stick's rest zone out of the settings, as a fraction.</summary>
+	public static float ResolveStickDeadzone(
+		System.Collections.Generic.IReadOnlyDictionary<string, string> values, string key) =>
+		Mathf.Clamp(Engine_RefiiConfig.Int(values, key, 0), 0, MaxStickDeadzone) / 100f;
+
+	/// <summary>
+	/// A stick with its rest zone taken out: nothing inside it, and the way that is left spread over
+	/// the whole range, so a push starts from zero and a full one stays full. Round, not per axis, so
+	/// the direction is kept.
+	/// </summary>
+	public static (int X, int Y) WithDeadzone(int x, int y, float deadzone)
+	{
+		if (deadzone <= 0f) return (x, y);
+		const float full = 32767f;
+		float length = Mathf.Sqrt(((float)x * x) + ((float)y * y)) / full;
+		if (length <= deadzone) return (0, 0);
+		// Past 1 is a stick pushed into a corner: it keeps its length.
+		float wanted = length >= 1f ? length : (length - deadzone) / (1f - deadzone);
+		float scale = wanted / length;
+		return (Mathf.Clamp(Mathf.RoundToInt(x * scale), -32767, 32767),
+			Mathf.Clamp(Mathf.RoundToInt(y * scale), -32767, 32767));
 	}
 
 	/// <summary>Runtime config key scaling joypad and handheld vibration strength (1..100%).</summary>

@@ -1476,6 +1476,14 @@ public static class Engine_OwnWords
 			"Paquete de iconos", "Набор значков", "Pakiet ikon", "Sada ikon", "Ikoncsomag", "アイコンパック", "아이콘 팩", "圖示套件")
 		.Add("REFII_CONTROLS_BUILT_IN", "Built-in", "Intégré", "Integriert", "Integrato", "Integrado", "Встроенный",
 			"Wbudowany", "Vestavěná", "Beépített", "内蔵", "기본 제공", "內建")
+		.Add("REFII_CONTROLS_DEADZONE_LEFT", "Left stick dead zone", "Zone morte du stick gauche",
+			"Totzone des linken Sticks", "Zona morta della levetta sinistra", "Zona muerta del stick izquierdo",
+			"Мёртвая зона левого стика", "Martwa strefa lewej gałki", "Mrtvá zóna levé páčky",
+			"Bal kar holttere", "左スティックのデッドゾーン", "왼쪽 스틱 데드존", "左搖桿無感區")
+		.Add("REFII_CONTROLS_DEADZONE_RIGHT", "Right stick dead zone", "Zone morte du stick droit",
+			"Totzone des rechten Sticks", "Zona morta della levetta destra", "Zona muerta del stick derecho",
+			"Мёртвая зона правого стика", "Martwa strefa prawej gałki", "Mrtvá zóna pravé páčky",
+			"Jobb kar holttere", "右スティックのデッドゾーン", "오른쪽 스틱 데드존", "右搖桿無感區")
 		.Add("REFII_CONTROLS_PAD_BUTTONS", "Controller buttons", "Boutons de la manette", "Controllertasten",
 			"Pulsanti del controller", "Botones del mando", "Кнопки контроллера", "Przyciski kontrolera", "Tlačítka ovladače",
 			"Kontrollergombok", "コントローラーのボタン", "컨트롤러 버튼", "控制器按鈕")

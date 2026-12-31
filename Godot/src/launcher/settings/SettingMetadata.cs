@@ -1531,6 +1531,14 @@ public static class SettingMetadata
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Vibration Strength",
                 "Vibration intensity percentage on a controller or handheld device.",
                 new NumericRange(0, 100, 5, "%"), Order: 111),
+            [Refii.Game.GameInput.LeftStickDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Left Stick Dead Zone",
+                "Raise it when the hero walks on his own.",
+                new NumericRange(0, Refii.Game.GameInput.MaxStickDeadzone, 1, "%"), Order: 112),
+            [Refii.Game.GameInput.RightStickDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Right Stick Dead Zone",
+                "Raise it when the camera drifts on its own.",
+                new NumericRange(0, Refii.Game.GameInput.MaxStickDeadzone, 1, "%"), Order: 113),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",
