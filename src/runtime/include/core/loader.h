@@ -1,8 +1,9 @@
 // refii - the loader in which Godot holds the game's files: a title's open by hash is answered with
-// bytes Godot has read, in a memory file and a request of the game's own classes. Off unless
-// REFII_LOADER says otherwise, and off is the old way: the game's own queue reads its own banks.
+// bytes Godot has read, in a memory file and a request of the game's own classes. Off unless the
+// setting `files_from_godot` (refii.toml, refiii.toml) says "models", "textures" or "all", and off is the
+// old way: the game's own queue reads its own banks. For test runs, by environment:
 //
-// REFII_LOADER          "models", "textures" or "all"; "off" and nothing are the old way
+// REFII_LOADER          goes before the setting, with the same words
 // REFII_LOADER_AT_ONCE  how large a file, in KB, may be read on the thread that opens it (512)
 // REFII_LOADER_DELAY    a test: milliseconds every read of Godot's is made to take
 //
@@ -22,7 +23,7 @@
 extern "C" {
 #endif
 
-/// Whether the loader answers anything. Read from the environment once.
+/// Whether the loader answers anything: no until the host has stated the setting, then the same for good.
 int32_t refii_loader_on(void);
 
 /// `size` bytes at `offset` of the resource `hash`, whose file is `whole` bytes long by the game's own

@@ -346,6 +346,13 @@ public static partial class RuntimeCVarsGodot
             + "Takes effect at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
+        new(Refii.Assets.Engine_GameAssets.LoaderKey, DisplayCategory, RuntimeCVarType.String, "off",
+            "Experimental: Godot reads the game's own models and textures and hands them over, instead of "
+            + "the game's own loading queue. Mods, downloads and saves are not touched. off is the "
+            + "original way. Takes effect at the next launch.",
+            "off|Off,models|Models,textures|Textures,all|Models and Textures",
+            ApplyTiming: SettingApplyTiming.NextLaunch),
+
         new(Refii.Core.Engine_MemoryTier.LowRamModeKey, DisplayCategory, RuntimeCVarType.String, "auto",
             "Memory tier override: smaller texture upload caches, fewer shader shortcuts and "
             + "on-demand menus, saving memory on 4-6 GB devices. 'auto' enables it under 7 GB. "

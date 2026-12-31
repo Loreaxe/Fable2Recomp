@@ -178,7 +178,7 @@ set(REFIII_HOOK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/light_map_streaming.cpp
     # The loader check's statements: opens by hash, the queue, waits and finished bytes.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/loader_check_hooks.cpp
-    # The loader: a file by hash answered with Godot's bytes, off unless REFII_LOADER asks for it.
+    # The loader: a file by hash answered with Godot's bytes, off unless `files_from_godot` asks for it.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/loader_hooks.cpp
     # The root file system's Open and Exists: the host mount's override served as a guest memory
     # file (the decision is Fable3/src/vfs's, refiii_vfs). Its C ABI header is listed so the

@@ -761,12 +761,18 @@ public sealed class BnkArchive : IDisposable
 	/// compressed entry whose chunks end short of it leaves zeros, so it need not start cleared. A
 	/// compressed entry inflates only the chunks the range covers.
 	/// </summary>
-	public void ReadEntryRange(BnkEntry entry, Memory<byte> output)
+	public void ReadEntryRange(BnkEntry entry, Memory<byte> output) => ReadEntryRange(entry, 0, output);
+
+	/// <summary>
+	/// As <see cref="ReadEntryRange(BnkEntry, Memory{byte})"/>, from <paramref name="offset"/> on. A
+	/// compressed entry's first chunk under the range is inflated from its own start.
+	/// </summary>
+	public void ReadEntryRange(BnkEntry entry, long offset, Memory<byte> output)
 	{
-		if ((uint)output.Length > entry.Size)
+		if (offset < 0 || offset + output.Length > entry.Size)
 		{
 			throw new ArgumentOutOfRangeException(
-				nameof(output), $"{entry.RelativePath} is {entry.Size} bytes; {output.Length} were asked");
+				nameof(output), $"{entry.RelativePath} is {entry.Size} bytes; {output.Length} from {offset} were asked");
 		}
 
 		if (!_hasData)
@@ -782,13 +788,13 @@ public sealed class BnkArchive : IDisposable
 			Span<byte> raw = output.Span;
 			if (_range is not null)
 			{
-				_range.CopyTo(dataOffset, raw);
+				_range.CopyTo(dataOffset + offset, raw);
 				return;
 			}
 
 			lock (_streamLock)
 			{
-				_stream.Position = dataOffset;
+				_stream.Position = dataOffset + offset;
 				ReadExact(_stream, raw);
 			}
 
@@ -800,7 +806,7 @@ public sealed class BnkArchive : IDisposable
 		if (_range is not null)
 		{
 			// Each chunk inflates straight out of the map: no copy of the stored bytes, no lock.
-			InflateChunks(entry, output, storedLength, new StoredBytes(_range, dataOffset, null));
+			InflateChunks(entry, offset, output, storedLength, new StoredBytes(_range, dataOffset, null));
 			return;
 		}
 
@@ -816,7 +822,7 @@ public sealed class BnkArchive : IDisposable
 				ReadExact(_stream, stored.AsSpan(0, storedLength));
 			}
 
-			InflateChunks(entry, output, storedLength, new StoredBytes(null, 0, stored));
+			InflateChunks(entry, offset, output, storedLength, new StoredBytes(null, 0, stored));
 		}
 		finally
 		{
@@ -833,28 +839,38 @@ public sealed class BnkArchive : IDisposable
 	}
 
 	/// <summary>
-	/// Inflates the first <c>output.Length</c> bytes of a compressed entry into
-	/// <paramref name="output"/>. Chunk i's compressed bytes sit at <c>i * 0x8000</c> of the stored
-	/// region. Output past the last chunk's end is zero-filled.
+	/// Inflates <c>output.Length</c> bytes of a compressed entry, from <paramref name="offset"/> on,
+	/// into <paramref name="output"/>. Chunk i's compressed bytes sit at <c>i * 0x8000</c> of the
+	/// stored region. Output past the last chunk's end is zero-filled.
 	/// </summary>
-	private static void InflateChunks(BnkEntry entry, Memory<byte> output, int storedLength, StoredBytes stored)
+	private static void InflateChunks(
+		BnkEntry entry, long offset, Memory<byte> output, int storedLength, StoredBytes stored)
 	{
 		int chunkCount = entry.ChunkSizes.Count;
-		int length = output.Length;
+		int first = 0;
+		long firstStart = 0;
+		while (first < chunkCount && firstStart + entry.ChunkSizes[first] <= offset)
+		{
+			firstStart += entry.ChunkSizes[first++];
+		}
+
+		// Only the first chunk can start before the range.
+		int skip = first < chunkCount ? (int)(offset - firstStart) : 0;
 
 		// Nested parallel dispatch inside an existing thread-pool worker can saturate
 		// the thread pool and cause work starvation; only parallelize on dedicated threads.
-		if (chunkCount >= ParallelInflateChunks && !Thread.CurrentThread.IsThreadPoolThread)
+		if (chunkCount - first >= ParallelInflateChunks && !Thread.CurrentThread.IsThreadPoolThread)
 		{
-			InflateChunksParallel(entry, output, storedLength, stored);
+			InflateChunksParallel(entry, first, skip, output, storedLength, stored);
 			return;
 		}
 
 		int start = 0;
-		for (int i = 0; i < chunkCount && start < length; ++i)
+		for (int i = first; i < chunkCount && start < output.Length; ++i)
 		{
-			int end = (int)Math.Min((long)start + entry.ChunkSizes[i], length);
-			InflateChunk(entry, i, output[start..end], storedLength, stored);
+			int end = (int)Math.Min((long)start + entry.ChunkSizes[i] - skip, output.Length);
+			InflateChunk(entry, i, skip, output[start..end], storedLength, stored);
+			skip = 0;
 			start = end;
 		}
 
@@ -862,19 +878,20 @@ public sealed class BnkArchive : IDisposable
 	}
 
 	private static void InflateChunksParallel(
-		BnkEntry entry, Memory<byte> output, int storedLength, StoredBytes stored)
+		BnkEntry entry, int first, int skip, Memory<byte> output, int storedLength, StoredBytes stored)
 	{
-		int chunkCount = entry.ChunkSizes.Count;
+		int chunkCount = entry.ChunkSizes.Count - first;
 		var starts = new int[chunkCount + 1];
 		for (int i = 0; i < chunkCount; ++i)
 		{
-			starts[i + 1] = (int)Math.Min((long)starts[i] + entry.ChunkSizes[i], output.Length);
+			long size = entry.ChunkSizes[first + i] - (i == 0 ? skip : 0);
+			starts[i + 1] = (int)Math.Min(starts[i] + size, output.Length);
 		}
 
 		try
 		{
 			System.Threading.Tasks.Parallel.For(0, chunkCount, i => InflateChunk(
-				entry, i, output[starts[i]..starts[i + 1]], storedLength, stored));
+				entry, first + i, i == 0 ? skip : 0, output[starts[i]..starts[i + 1]], storedLength, stored));
 		}
 		catch (AggregateException aggregate) when (aggregate.InnerException is not null)
 		{
@@ -885,7 +902,7 @@ public sealed class BnkArchive : IDisposable
 	}
 
 	private static void InflateChunk(
-		BnkEntry entry, int i, Memory<byte> output, int storedLength, StoredBytes stored)
+		BnkEntry entry, int i, int skip, Memory<byte> output, int storedLength, StoredBytes stored)
 	{
 		if (output.IsEmpty)
 		{
@@ -900,7 +917,7 @@ public sealed class BnkArchive : IDisposable
 		}
 
 		int compressedSize = Math.Min(CompressedChunkSize, storedLength - compressedOffset);
-		if (!InflateInto(stored, compressedOffset, compressedSize, output))
+		if (!InflateInto(stored, compressedOffset, compressedSize, skip, output))
 		{
 			throw new InvalidDataException(
 				$"failed to inflate chunk {i} of {entry.RelativePath}");
@@ -910,12 +927,13 @@ public sealed class BnkArchive : IDisposable
 	private const int ParallelInflateChunks = 64;
 
 	/// <summary>
-	/// One chunk inflated into <paramref name="output"/>; a chunk that inflates short of it leaves
-	/// the rest zero.
+	/// One chunk inflated into <paramref name="output"/>, past its first <paramref name="skip"/> bytes;
+	/// a chunk that inflates short of it leaves the rest zero.
 	/// </summary>
 	private static bool InflateInto(
-		StoredBytes stored, int compressedOffset, int compressedSize, Memory<byte> output)
+		StoredBytes stored, int compressedOffset, int compressedSize, int skip, Memory<byte> output)
 	{
+		Span<byte> passed = stackalloc byte[skip == 0 ? 0 : 4096];
 		for (int wrapper = 0; wrapper < 3; ++wrapper)
 		{
 			try
@@ -930,6 +948,18 @@ public sealed class BnkArchive : IDisposable
 
 				using (decompressor)
 				{
+					int left = skip;
+					while (left > 0)
+					{
+						int got = decompressor.Read(passed[..Math.Min(left, passed.Length)]);
+						if (got <= 0)
+						{
+							break;
+						}
+
+						left -= got;
+					}
+
 					Span<byte> target = output.Span;
 					int read = 0;
 					while (read < target.Length)
@@ -943,7 +973,7 @@ public sealed class BnkArchive : IDisposable
 						read += got;
 					}
 
-					if (read == 0 && !target.IsEmpty)
+					if (read == 0 && left == skip && !target.IsEmpty)
 					{
 						continue;
 					}

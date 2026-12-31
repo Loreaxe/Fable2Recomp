@@ -53,6 +53,19 @@ inline bool HostAssetSize(std::string_view path, uint32_t& out_size) {
   return refii_bridge_host_asset_size(path.data(), path.size(), &out_size) != 0;
 }
 
+/// Godot's range reader (`Engine_GameAssets.ReadRange`): 0 when there is no such asset or it could not be
+/// read. Otherwise `*out_length` is the asset's length, and when that is at least `offset + count` the
+/// `count` bytes from `offset` on are in `out`.
+using HostAssetRangeReaderFn = int32_t (*)(const char* path, uint32_t offset, uint8_t* out, uint32_t count,
+                                           uint32_t* out_length);
+
+/// Installs Godot's range reader, before SetHostAssetReader, which says when it may be asked.
+void SetHostAssetRangeReader(HostAssetRangeReaderFn reader);
+
+/// See HostAssetRangeReaderFn; false too while there is no reader.
+bool ReadHostAssetRange(const std::string& path, uint32_t offset, uint8_t* out, uint32_t count,
+                        uint32_t& out_length);
+
 /// Callback from Godot answering whether a given asset path is an explicit mod overlay or
 /// virtual asset rather than base game data.
 using HostAssetIsOverrideFn = int32_t (*)(const char* path, size_t length);

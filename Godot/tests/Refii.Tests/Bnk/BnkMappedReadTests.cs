@@ -305,7 +305,21 @@ public class BnkMappedReadTests
 							AssertThat(back.AsSpan(count).IndexOfAnyExcept((byte)0xCD)).IsEqual(-1);
 						}
 
+						foreach (int offset in new[] { 0, 1, ChunkSize - 1, ChunkSize, ChunkSize + 1, ChunkSize * 2 + 5, payload.Length - 1 })
+						{
+							foreach (int count in new[] { 0, 1, 92, ChunkSize, ChunkSize * 2, payload.Length - offset })
+							{
+								var part = new byte[Math.Min(count, payload.Length - offset)];
+								archive.ReadEntryRange(big, offset, part);
+								AssertThat(part.AsSpan().SequenceEqual(payload.AsSpan(offset, part.Length))).IsTrue();
+							}
+						}
+
 						AssertThrown(() => archive.ReadEntryRange(big, new byte[payload.Length + 1]))
+							.IsInstanceOf<ArgumentOutOfRangeException>();
+						AssertThrown(() => archive.ReadEntryRange(big, payload.Length, new byte[1]))
+							.IsInstanceOf<ArgumentOutOfRangeException>();
+						AssertThrown(() => archive.ReadEntryRange(big, -1, new byte[1]))
 							.IsInstanceOf<ArgumentOutOfRangeException>();
 					}
 				}
@@ -362,6 +376,7 @@ public class BnkMappedReadTests
 			File.WriteAllBytes(Path.Combine(dir, "m", "loose.mdl"), loose);
 
 			using BnkFileSystem mount = BnkFileSystem.Mount(dir);
+			using BnkFileSystem fresh = BnkFileSystem.Mount(dir);
 
 			byte[] joinedModel = [.. modelHeader, .. modelBody];
 			AssertThat(mount.TryGetFile("m/model.mdl", out BnkFile model)).IsTrue();
@@ -406,7 +421,60 @@ public class BnkMappedReadTests
 					AssertThat(written).IsEqual(expectedCount);
 					AssertThat(into.AsSpan(0, written).SequenceEqual(expected.AsSpan(0, written))).IsTrue();
 				}
+
+				// The length and any range, asked of a file nobody has read whole, across every seam.
+				AssertThat(fresh.TryGetFile(file.VirtualPath, out BnkFile unread)).IsTrue();
+				long stated = unread.JoinedSize;
+				AssertThat(stated == expected.Length || (unread.IsOverride && stated == -1)).IsTrue();
+				foreach (int offset in new[] { 0, 1, 83, 84, 91, 104, 4179, 4180, expected.Length - 1, expected.Length, expected.Length + 9 })
+				{
+					foreach (int count in new[] { 0, 1, 92, 5000, expected.Length })
+					{
+						var into = new byte[count];
+						int expectedCount = Math.Clamp(expected.Length - offset, 0, count);
+						AssertThat(unread.ReadRange(offset, into)).IsEqual(expectedCount);
+						AssertThat(into.AsSpan(0, expectedCount)
+							.SequenceEqual(expected.AsSpan(Math.Min(offset, expected.Length), expectedCount))).IsTrue();
+					}
+				}
+
+				if (!unread.IsOverride)
+				{
+					AssertThat(unread.CachedResolvedSize).IsEqual(-1L);  // nothing was read whole
+				}
 			}
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	/// <summary>
+	/// A mount that closes waits for nobody, and stays readable for the read that has begun: the last to
+	/// end closes it, and nothing begins any more.
+	/// </summary>
+	[TestCase]
+	public void AReadThatRunsKeepsTheMountOpen()
+	{
+		byte[] payload = Pattern(ChunkSize + 9, 21);
+		string dir = NewTempDir();
+		try
+		{
+			File.WriteAllBytes(Path.Combine(dir, "a.bnk"), WriteCompressedBank(new[] { ("a/file.bin", payload) }));
+			BnkFileSystem mount = BnkFileSystem.Mount(dir);
+			AssertThat(mount.TryGetFile("a/file.bin", out BnkFile file)).IsTrue();
+			AssertThat(mount.TryBeginRead() && mount.TryBeginRead()).IsTrue();
+
+			mount.Dispose();
+			AssertThat(mount.TryBeginRead()).IsFalse();
+			AssertThat(file.ReadAllBytes()).IsEqual(payload);
+			mount.EndRead();
+			AssertThat(file.ReadAllBytes()).IsEqual(payload);
+			mount.EndRead();
+			AssertThat(mount.Archives.Count).IsEqual(0);
+			AssertThrown(() => file.ReadAllBytes()).IsInstanceOf<ObjectDisposedException>();
+			mount.Dispose();
 		}
 		finally
 		{

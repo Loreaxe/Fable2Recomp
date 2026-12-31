@@ -1021,7 +1021,7 @@ public sealed class BnkFileSystem : IDisposable
             target => NestedArchive(slot).ReadEntryBytes(target),
             (target, destination, offset) => NestedArchive(slot).ReadEntryInto(target, destination, offset),
             (target, count) => NestedArchive(slot).ReadEntryHead(target, count),
-            (target, destination) => NestedArchive(slot).ReadEntryRange(target, destination));
+            (target, offset, destination) => NestedArchive(slot).ReadEntryRange(target, offset, destination));
 
         try
         {
@@ -1264,7 +1264,65 @@ public sealed class BnkFileSystem : IDisposable
 
     private static string Normalize(string path) => path.Replace('\\', '/').Trim('/');
 
+    private readonly object _closeGate = new();
+    private int _readers;
+    private bool _closing;
+
+    /// <summary>
+    /// Counts the caller as reading, until <see cref="EndRead"/>: the archives stay open that long.
+    /// False once <see cref="Dispose"/> has been called; nothing may be read then.
+    /// </summary>
+    internal bool TryBeginRead()
+    {
+        lock (_closeGate)
+        {
+            if (_closing)
+            {
+                return false;
+            }
+
+            ++_readers;
+            return true;
+        }
+    }
+
+    internal void EndRead()
+    {
+        lock (_closeGate)
+        {
+            if (--_readers != 0 || !_closing)
+            {
+                return;
+            }
+        }
+
+        CloseArchives();
+    }
+
+    /// <summary>
+    /// Closes the archives, and waits for nobody: with a read still running
+    /// (<see cref="TryBeginRead"/>) the last one to end closes them.
+    /// </summary>
     public void Dispose()
+    {
+        lock (_closeGate)
+        {
+            if (_closing)
+            {
+                return;
+            }
+
+            _closing = true;
+            if (_readers != 0)
+            {
+                return;
+            }
+        }
+
+        CloseArchives();
+    }
+
+    private void CloseArchives()
     {
         foreach (BnkArchive archive in _archives)
         {
@@ -1315,8 +1373,8 @@ public sealed class BnkContainer
 /// How a bank file reaches its entry. <see cref="ReadInto"/> and <see cref="ReadHead"/> exist for
 /// entries in a bank; a loose or virtual file has only <see cref="Read"/>.
 /// </summary>
-/// <summary>The entry's first <c>destination.Length</c> bytes into <paramref name="destination"/>; see <see cref="BnkArchive.ReadEntryRange"/>.</summary>
-internal delegate void BnkRangeReader(BnkEntry entry, Memory<byte> destination);
+/// <summary>The entry's <c>destination.Length</c> bytes from <paramref name="offset"/> on; see <see cref="BnkArchive.ReadEntryRange(BnkEntry, long, Memory{byte})"/>.</summary>
+internal delegate void BnkRangeReader(BnkEntry entry, long offset, Memory<byte> destination);
 
 internal sealed class BnkEntryReader(
     Func<BnkEntry, byte[]> read,
@@ -1426,7 +1484,14 @@ public sealed class BnkFile
     // file doubles the object count the GC walks.
     private List<BnkFile>? _alternates;
 
-    internal List<BnkFile> Alternates => _alternates ??= new();
+    internal List<BnkFile> Alternates
+    {
+        get
+        {
+            _parts = null;  // the caller may change the list
+            return _alternates ??= new();
+        }
+    }
 
     /// <summary>Whether this name is served by more than one bank entry; see ReadAllBytes.</summary>
     public bool HasAlternates => _alternates is { Count: > 0 };
@@ -1454,25 +1519,128 @@ public sealed class BnkFile
 
     /// <summary>
     /// The first <c>destination.Length</c> bytes of what <see cref="ReadAllBytes"/> returns, written
-    /// into <paramref name="destination"/>; answers how many, fewer when the file is shorter. A file
-    /// that is one bank entry is read straight into it with no array of its own; a joined model or
-    /// texture, or a file with no range reader, is read as before and copied.
+    /// into <paramref name="destination"/>; answers how many, fewer when the file is shorter.
     /// </summary>
-    public int ReadInto(Memory<byte> destination)
+    public int ReadInto(Memory<byte> destination) => ReadRange(0, destination);
+
+    /// <summary>
+    /// As <see cref="ReadInto"/>, from <paramref name="offset"/> on; 0 past the end. A file in a bank
+    /// is read straight into <paramref name="destination"/>, and only the parts of a joined model or
+    /// texture that the range covers; a file with no range reader is read whole and copied.
+    /// </summary>
+    public int ReadRange(long offset, Memory<byte> destination)
     {
-        if ((IsOverride || !HasAlternates) && _read.ReadRange is { } readRange)
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        if (PartsInOrder() is { } parts)
         {
-            int count = (int)Math.Min((uint)destination.Length, Entry.Size);
-            readRange(Entry, destination[..count]);
-            return count;
+            try
+            {
+                return ReadParts(parts, offset, destination);
+            }
+            catch (Exception) when (parts.Length > 1)
+            {
+                // A part that cannot be read: the whole read decides what the file is then.
+            }
         }
 
-        byte[] bytes = CachedResolvedSize >= 0 && destination.Length < CachedResolvedSize
-            ? ReadHead(destination.Length)
-            : ReadAllBytes();
-        int written = Math.Min(bytes.Length, destination.Length);
-        bytes.AsSpan(0, written).CopyTo(destination.Span);
+        byte[] bytes = ReadAllBytes();
+        int written = (int)Math.Clamp(bytes.LongLength - offset, 0, destination.Length);
+        bytes.AsSpan(bytes.Length - (int)Math.Max(0, bytes.LongLength - offset), written).CopyTo(destination.Span);
         return written;
+    }
+
+    /// <summary>The length of what <see cref="ReadAllBytes"/> returns, or -1 when only that read can tell.</summary>
+    public long JoinedSize
+    {
+        get
+        {
+            if (PartsInOrder() is not { } parts)
+            {
+                return CachedResolvedSize;
+            }
+
+            long size = 0;
+            foreach (BnkFile part in parts)
+            {
+                size += part.Entry.Size;
+            }
+
+            return size;
+        }
+    }
+
+    private static int ReadParts(BnkFile[] parts, long offset, Memory<byte> destination)
+    {
+        int written = 0;
+        foreach (BnkFile part in parts)
+        {
+            long size = part.Entry.Size;
+            if (offset >= size)
+            {
+                offset -= size;
+                continue;
+            }
+
+            int count = (int)Math.Min(size - offset, destination.Length - written);
+            if (count == 0)
+            {
+                break;
+            }
+
+            part._read.ReadRange!(part.Entry, offset, destination.Slice(written, count));
+            written += count;
+            offset = 0;
+        }
+
+        return written;
+    }
+
+    /// <summary>What <see cref="PartsInOrder"/> found, kept: finding it reads the parts' headers.</summary>
+    private BnkFile[]? _parts;
+
+    /// <summary>
+    /// The bank entries that follow one another in what <see cref="ReadAllBytes"/> returns: this one
+    /// alone, or a model's or texture's header and payload. Null when a part has no range reader, or
+    /// when that read has to look at whole parts to decide.
+    /// </summary>
+    private BnkFile[]? PartsInOrder()
+    {
+        if (System.Threading.Volatile.Read(ref _parts) is { } known)
+        {
+            return known;
+        }
+
+        BnkFile[]? parts = FindParts();
+        if (parts is null || Array.Exists(parts, static part => part._read.ReadRange is null))
+        {
+            return null;
+        }
+
+        System.Threading.Volatile.Write(ref _parts, parts);
+        return parts;
+    }
+
+    private BnkFile[]? FindParts()
+    {
+        if (IsOverride || !HasAlternates)
+        {
+            return [this];
+        }
+
+        if (VirtualPath.EndsWith(".tex", StringComparison.OrdinalIgnoreCase))
+        {
+            return !TryPlanTexture(out BnkFile? header, out _, out BnkFile? whole, out BnkFile? mip0, out BnkFile? rest)
+                ? null
+                : whole is not null ? [header!, whole] : [header!, mip0!, rest!];
+        }
+
+        if (!VirtualPath.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+        {
+            return [this];
+        }
+
+        return !TryPlanModel(out BnkFile front, out BnkFile? payload) ? null
+            : payload is null ? [front] : [front, payload];
     }
 
     /// <summary>
@@ -1489,7 +1657,7 @@ public sealed class BnkFile
         }
 
         if (VirtualPath.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) &&
-            TryPlanTexture(out byte[] texHeader, out BnkFile? whole, out BnkFile? mip0, out _))
+            TryPlanTexture(out _, out byte[] texHeader, out BnkFile? whole, out BnkFile? mip0, out _))
         {
             if (texHeader.Length >= count)
             {
@@ -1625,7 +1793,7 @@ public sealed class BnkFile
     private bool TryReadTexture(out byte[] bytes)
     {
         bytes = Array.Empty<byte>();
-        if (!TryPlanTexture(out byte[] header, out BnkFile? whole, out BnkFile? mip0, out BnkFile? rest))
+        if (!TryPlanTexture(out _, out byte[] header, out BnkFile? whole, out BnkFile? mip0, out BnkFile? rest))
         {
             return false;
         }
@@ -1642,11 +1810,13 @@ public sealed class BnkFile
     }
 
     /// <summary>
-    /// Which entries make up this texture: its header's bytes, and either the one entry holding the
-    /// whole payload or the two holding mip 0 and the rest. False when they do not all exist.
+    /// Which entries make up this texture: its header and that one's bytes, and either the one entry
+    /// holding the whole payload or the two holding mip 0 and the rest. False when they do not all exist.
     /// </summary>
-    private bool TryPlanTexture(out byte[] headerBytes, out BnkFile? whole, out BnkFile? mip0, out BnkFile? rest)
+    private bool TryPlanTexture(
+        out BnkFile? headerFile, out byte[] headerBytes, out BnkFile? whole, out BnkFile? mip0, out BnkFile? rest)
     {
+        headerFile = null;
         headerBytes = Array.Empty<byte>();
         whole = null;
         mip0 = null;
@@ -1655,7 +1825,6 @@ public sealed class BnkFile
         var parts = new List<BnkFile>(Shadowed.Count + 1) { this };
         parts.AddRange(Shadowed);
 
-        BnkFile? headerFile = null;
         byte[]? header = null;
         foreach (BnkFile part in parts)
         {
@@ -1729,12 +1898,37 @@ public sealed class BnkFile
         bytes = Array.Empty<byte>();
         try
         {
+            if (!TryPlanModel(out BnkFile front, out BnkFile? payload))
+            {
+                return false;
+            }
+
+            bytes = Join(null, front, payload);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Which entry is this model's header and which its payload; no payload when all are of one kind, as
+    /// this entry alone is the file then. False when an entry cannot tell its kind without a whole read.
+    /// </summary>
+    private bool TryPlanModel(out BnkFile front, out BnkFile? payload)
+    {
+        front = this;
+        payload = null;
+        try
+        {
             if (_read.ReadHead is null)
             {
                 return false;
             }
 
             bool ownIsHeader = HasMeshFileMagic(_read.ReadHead(Entry, MeshMagicLength));
+            bool all = true;
             foreach (BnkFile alternate in Shadowed)
             {
                 if (alternate._read.ReadHead is null)
@@ -1749,21 +1943,24 @@ public sealed class BnkFile
                 }
                 catch (Exception)
                 {
+                    all = false;
                     continue;
                 }
 
                 if (HasMeshFileMagic(head) != ownIsHeader)
                 {
-                    bytes = ownIsHeader ? Join(null, this, alternate) : Join(null, alternate, this);
+                    front = ownIsHeader ? this : alternate;
+                    payload = ownIsHeader ? alternate : this;
                     return true;
                 }
             }
+
+            return all;
         }
         catch (Exception)
         {
+            return false;
         }
-
-        return false;
     }
 
     /// <summary>

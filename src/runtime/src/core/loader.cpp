@@ -1,5 +1,6 @@
 #include "core/loader.h"
 
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -37,21 +38,14 @@ uint32_t NumberSetting(const char* name, uint32_t otherwise, uint32_t most) {
   return value;
 }
 
-LoaderKinds ReadKinds() {
-  const std::string_view stated = Setting("REFII_LOADER");
-  const LoaderKinds kinds{.models = stated == "models" || stated == "all",
-                          .textures = stated == "textures" || stated == "all"};
-  if (kinds.Any()) {
-    REXLOG_INFO("[loader] Godot gives the game its {}", stated == "all" ? "models and textures" : stated);
-  } else if (!stated.empty() && stated != "off") {
-    REXLOG_WARN("[loader] REFII_LOADER is '{}'; it knows off, models, textures and all", stated);
-  }
-  return kinds;
-}
+constexpr uint32_t kStated = 1u, kModels = 2u, kTextures = 4u;
 
-const LoaderKinds& Kinds() {
-  static const LoaderKinds kinds = ReadKinds();
-  return kinds;
+/// 0 until SetLoaderKinds, and the same from then on.
+std::atomic<uint32_t> g_kinds{0u};
+
+LoaderKinds Kinds() {
+  const uint32_t kinds = g_kinds.load(std::memory_order_relaxed);
+  return LoaderKinds{.models = (kinds & kModels) != 0u, .textures = (kinds & kTextures) != 0u};
 }
 
 // Never destroyed: guest threads may still call in while the process ends. Godot's going ends its
@@ -67,11 +61,12 @@ Loader& TheLoader() {
                      .is_override = [](const std::string& path) { return HostAssetIsOverride(path); },
                      .is_download = [](const std::string& path) { return HostAssetIsDownload(path); },
                      .read =
-                         [delay](const std::string& path, std::vector<uint8_t>& out) {
+                         [delay](const std::string& path, uint32_t offset, uint8_t* out, uint32_t count,
+                                 uint32_t& whole) {
                            if (delay != 0u) {
                              std::this_thread::sleep_for(std::chrono::milliseconds(delay));
                            }
-                           return ReadHostAsset(path, out);
+                           return ReadHostAssetRange(path, offset, out, count, whole);
                          }},
         [](bool warning, const std::string& line) {
           if (warning) {
@@ -86,12 +81,27 @@ Loader& TheLoader() {
 }
 
 struct Taken {
-  Loader::Bytes file;
-  uint32_t offset;
+  Loader::Range range;
   uint32_t size;
 };
 
 }  // namespace
+
+void SetLoaderKinds(std::string_view stated) {
+  const std::string_view forced = Setting("REFII_LOADER");
+  const std::string_view word = forced.empty() ? stated : forced;
+  const uint32_t kinds = kStated | (word == "models" || word == "all" ? kModels : 0u) |
+                         (word == "textures" || word == "all" ? kTextures : 0u);
+  uint32_t none = 0u;
+  if (!g_kinds.compare_exchange_strong(none, kinds)) {
+    return;
+  }
+  if (kinds != kStated) {
+    REXLOG_INFO("[loader] Godot gives the game its {}", word == "all" ? "models and textures" : word);
+  } else if (!word.empty() && word != "off") {
+    REXLOG_WARN("[loader] '{}' is not known; it knows off, models, textures and all", word);
+  }
+}
 
 void ResumeLoader() {
   if (Kinds().Any()) {
@@ -111,16 +121,16 @@ extern "C" int32_t refii_loader_on(void) { return refii::vfs::Kinds().Any() ? 1 
 
 extern "C" void* refii_loader_take(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole,
                                    uint32_t held_limit) {
-  refii::vfs::Loader::Bytes file = refii::vfs::TheLoader().Take(hash, offset, size, whole, held_limit);
-  return file != nullptr ? new refii::vfs::Taken{std::move(file), offset, size} : nullptr;
+  refii::vfs::Loader::Range range = refii::vfs::TheLoader().Take(hash, offset, size, whole, held_limit);
+  return range.bytes != nullptr ? new refii::vfs::Taken{std::move(range), size} : nullptr;
 }
 
 extern "C" int32_t refii_loader_fill(void* taken, uint8_t* out) {
-  const std::unique_ptr<refii::vfs::Taken> range(static_cast<refii::vfs::Taken*>(taken));
-  if (range == nullptr || out == nullptr) {
+  const std::unique_ptr<refii::vfs::Taken> given(static_cast<refii::vfs::Taken*>(taken));
+  if (given == nullptr || out == nullptr) {
     return 0;
   }
-  std::memcpy(out, range->file->data() + range->offset, range->size);
+  std::memcpy(out, given->range.bytes->data() + given->range.at, given->size);
   return 1;
 }
 

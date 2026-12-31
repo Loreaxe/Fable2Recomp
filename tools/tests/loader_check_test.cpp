@@ -223,6 +223,28 @@ int main() {
         CHECK(check.Numbers().same == 2);
     }
 
+    // A read that does not end does not hold Stop; the check works on afterwards.
+    {
+        Mount mount;
+        LoaderCheck::Limits limits;
+        limits.stop_wait = std::chrono::milliseconds(30);
+        LoaderCheck check(true, mount.Source(), mount.Log(), limits);
+        check.Resume();
+        mount.hold = true;
+        Read(check, 1, kFile, 0, 100, Part(mount, 0, 100));
+        while (!mount.held) {
+            std::this_thread::yield();
+        }
+        const auto since = std::chrono::steady_clock::now();
+        check.Stop();
+        CHECK(std::chrono::steady_clock::now() - since < std::chrono::seconds(5));
+        mount.hold = false;
+        check.Resume();
+        Read(check, 2, kFile, 0, 100, Part(mount, 0, 100));
+        check.Drain();
+        CHECK(check.Numbers().same == 2);
+    }
+
     // Before Godot answers nothing is asked; "count" never takes bytes; waits by kind.
     {
         Mount mount;

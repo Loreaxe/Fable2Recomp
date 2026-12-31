@@ -40,37 +40,45 @@ class LoaderCheck::Cost {
 LoaderCheck::LoaderCheck(bool compare, LoaderCheckSource source, Log log, Limits limits)
     : compare_(compare), source_(std::move(source)), log_(std::move(log)), limits_(limits) {}
 
-LoaderCheck::~LoaderCheck() { Stop(); }
+LoaderCheck::~LoaderCheck() {
+  Stop();
+  if (thread_.joinable()) {
+    thread_.join();
+  }
+}
 
 void LoaderCheck::Resume() {
   const std::scoped_lock lock(mutex_);
   answering_ = true;
+  stopping_ = false;
 }
 
 void LoaderCheck::Stop() {
-  std::thread thread;
+  bool ran = false;
   {
-    const std::scoped_lock lock(mutex_);
+    std::unique_lock lock(mutex_);
+    ran = answering_ && working_;
     answering_ = false;
     stopping_ = true;
     numbers_.dropped += copies_.size();
     copies_.clear();
     copies_bytes_ = 0;
-    thread = std::move(thread_);
+    wake_.notify_all();
+    idle_.wait_for(lock, limits_.stop_wait, [this] { return !working_; });
   }
-  wake_.notify_all();
-  if (thread.joinable()) {
-    thread.join();
+  if (ran) {
     Report(true);
   }
-  const std::scoped_lock lock(mutex_);
-  stopping_ = false;
 }
 
 void LoaderCheck::StartThreadLocked() {
   changed_ = true;
-  if (answering_ && !stopping_ && !thread_.joinable()) {
+  if (answering_ && !stopping_ && !working_) {
+    if (thread_.joinable()) {
+      thread_.join();  // it has let go of the lock for the last time
+    }
     thread_ = std::thread([this] { Work(); });
+    working_ = true;
   }
 }
 
@@ -197,6 +205,8 @@ void LoaderCheck::Work() {
       std::unique_lock lock(mutex_);
       wake_.wait_until(lock, next_report, [this] { return stopping_ || !copies_.empty(); });
       if (stopping_) {
+        working_ = false;
+        idle_.notify_all();
         return;
       }
       if (!copies_.empty()) {

@@ -15,6 +15,9 @@ namespace {
 /// Atomic: installed from Godot's thread, called from the guest's.
 std::atomic<HostAssetReaderFn> g_reader{nullptr};
 
+/// Godot's range reader; same threading as g_reader.
+std::atomic<HostAssetRangeReaderFn> g_range_reader{nullptr};
+
 /// Godot's asset override query; same threading as g_reader.
 std::atomic<HostAssetIsOverrideFn> g_is_override{nullptr};
 
@@ -97,6 +100,18 @@ void SetHostAssetReader(HostAssetReaderFn reader) {
                   missed);
     }
   }
+}
+
+void SetHostAssetRangeReader(HostAssetRangeReaderFn reader) {
+  g_range_reader.store(reader, std::memory_order_release);
+}
+
+bool ReadHostAssetRange(const std::string& path, uint32_t offset, uint8_t* out, uint32_t count,
+                        uint32_t& out_length) {
+  out_length = 0;
+  const HostAssetRangeReaderFn reader = g_range_reader.load(std::memory_order_acquire);
+  return reader != nullptr && HostAssetReaderReady() && !path.empty() &&
+         reader(path.c_str(), offset, out, count, &out_length) != 0;
 }
 
 void SetHostAssetNameResolver(HostAssetNameForHashFn resolver) {

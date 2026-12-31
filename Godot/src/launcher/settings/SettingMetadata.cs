@@ -1656,6 +1656,9 @@ public static class SettingMetadata
             ["gc_heaps"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, ".NET GC Worker Heaps",
                 null, new NumericRange(0, 16, 1, "", "Single-Threaded"), Order: 220),
+            [Refii.Assets.Engine_GameAssets.LoaderKey] = new(
+                SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Game Files Read by Godot",
+                "Experimental. Godot reads models and textures for the game. Off is the original way.", Order: 230),
             ["far_rig_pose_hz"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Distant Character Pose Rate",
                 null, new NumericRange(0, 30, 0.5, " Hz", "Default"), Order: 260),

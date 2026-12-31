@@ -152,6 +152,18 @@ public sealed class SettingsPanelTabsAndPlatformFilterTests
 		AssertThat(devAdvNames).Contains("game_data_root");
 	}
 
+	/// <summary>The switch for Godot reading the game's files: off, for both games, among the advanced settings.</summary>
+	[TestCase]
+	public void TheLoaderSwitchIsAdvancedAndOffForBothGames()
+	{
+		RuntimeCVarDefinition loader = RuntimeCVarSet.All.Single(d => d.Name == Refii.Assets.Engine_GameAssets.LoaderKey);
+		AssertThat(loader.DefaultValue).IsEqual("off");
+		AssertThat(loader.NeedsRestart).IsTrue();
+		AssertThat(loader.AppliesTo(Refii.Core.Engine_Title.Fable2) && loader.AppliesTo(Refii.Core.Engine_Title.Fable3)).IsTrue();
+		AssertThat(RuntimeSettingsModel.IsAdvanced(loader)).IsTrue();
+		AssertThat(SettingMetadata.Classify(loader).Tier).IsEqual(SettingTier.Advanced);
+	}
+
 	[TestCase]
 	public void WindowModeComposite_AndCrossTabSearch_AndKeybindingSlotHelper_WorkEndToEnd()
 	{

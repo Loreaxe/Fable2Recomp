@@ -38,10 +38,8 @@ inline constexpr uint32_t kToTheEnd = 0xFFFFFFFFu;
 inline constexpr uint32_t kReleaseSlot = 2u;
 inline constexpr uint32_t kMemoryFileBuffer = 12u;
 
-inline bool IsOn() {
-  static const bool on = refii_loader_on() != 0;
-  return on;
-}
+/// Not kept: the game may ask before the host has stated the setting.
+inline bool IsOn() { return refii_loader_on() != 0; }
 
 /// Stands for one open by hash. The OpenInternal it makes is known by the same `out`.
 class OpenByHash {

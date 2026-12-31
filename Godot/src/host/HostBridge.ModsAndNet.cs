@@ -301,6 +301,16 @@ public static partial class HostBridge
 	/// </summary>
 	private static Func<string, Memory<byte>, int>? _assetReadInto;
 
+	/// <summary>See <c>HostAssetRangeReaderFn</c> in `core/host_asset_reader.h`.</summary>
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	private delegate int AssetRangeReaderDelegate(IntPtr path, uint offset, IntPtr buffer, uint count, IntPtr outLength);
+
+	/// <summary>Held for the process's lifetime, for the reason on <see cref="_assetReader"/>.</summary>
+	private static AssetRangeReaderDelegate? _assetRangeReader;
+
+	/// <summary>Where a range comes from, with the file's length: `Engine_GameAssets.ReadRange`.</summary>
+	private static Func<string, long, Memory<byte>, long>? _assetReadRange;
+
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 	private delegate int AssetIsOverrideDelegate(IntPtr path, UIntPtr length);
 
@@ -313,29 +323,54 @@ public static partial class HostBridge
 	/// <summary>
 	/// Points the guest's loaders at Godot's. Call after the mount succeeds, with the SAME reader
 	/// every Godot loader uses. Pass null on the way out, so a guest read arriving after teardown
-	/// gets "no reader" instead of a torn-down runtime.
+	/// gets "no reader" instead of a torn-down runtime. That call returns once the loader's reads
+	/// have ended, or after a few seconds.
 	/// </summary>
 	public static void SetAssetReader(
 		Func<string, byte[]?>? source,
 		Func<string, long>? size = null,
-		Func<string, Memory<byte>, int>? readInto = null)
+		Func<string, Memory<byte>, int>? readInto = null,
+		Func<string, long, Memory<byte>, long>? readRange = null)
 	{
-		_assetSource = source;
-		_assetSize = size;
-		_assetReadInto = source is null ? null : readInto;
-
-		if (TryGetAbiVersion() is null)
+		if (source is not null)
 		{
-			return;
+			_assetSource = source;
+			_assetSize = size;
+			_assetReadInto = readInto;
+			_assetReadRange = readRange;
 		}
 
+		if (TryGetAbiVersion() is not null)
+		{
+			SetNativeAssetReader(source is not null);
+		}
+
+		if (source is null)
+		{
+			// Last, so that a read under way is not refused. The delegates stay: a guest thread may be
+			// about to call one, and gets "no asset".
+			_assetSource = null;
+			_assetSize = null;
+			_assetReadInto = null;
+			_assetReadRange = null;
+		}
+	}
+
+	private static void SetNativeAssetReader(bool answers)
+	{
 		try
 		{
-			if (source is null)
+			if (!answers)
 			{
-				// The delegate stays: a guest thread may be about to call it, and gets "no asset".
 				RefiiHostSetAssetReader(IntPtr.Zero);
 				return;
+			}
+
+			// The range reader first: the loader starts with the other one.
+			if (_assetReadRange is not null)
+			{
+				_assetRangeReader ??= ReadAssetRangeForGuest;
+				RefiiHostSetAssetRangeReader(Marshal.GetFunctionPointerForDelegate(_assetRangeReader));
 			}
 
 			_assetReader ??= ReadAssetForGuest;
@@ -343,6 +378,53 @@ public static partial class HostBridge
 		}
 		catch (EntryPointNotFoundException)
 		{
+		}
+	}
+
+	/// <summary>
+	/// Which kinds of the game's files Godot hands it (core/loader.h). Before <see cref="SetAssetReader"/>;
+	/// the first answer holds until the program ends. Tolerates a library without the export.
+	/// </summary>
+	public static void SetLoader(string kinds)
+	{
+		if (TryGetAbiVersion() is null)
+		{
+			return;
+		}
+
+		try
+		{
+			RefiiHostSetLoader(kinds);
+		}
+		catch (EntryPointNotFoundException)
+		{
+		}
+	}
+
+	/// <summary>One range for the loader, on the asking thread. Never throws.</summary>
+	private static int ReadAssetRangeForGuest(IntPtr path, uint offset, IntPtr buffer, uint count, IntPtr outLength)
+	{
+		try
+		{
+			if (_assetReadRange is not { } readRange || buffer == IntPtr.Zero || outLength == IntPtr.Zero ||
+				count is 0u or > int.MaxValue || Marshal.PtrToStringUTF8(path) is not { Length: > 0 } name)
+			{
+				return 0;
+			}
+
+			long length = readRange(name, offset, new Refii.Core.Engine_NativeMemory(buffer, (int)count).Memory);
+			if (length is < 0 or > uint.MaxValue)
+			{
+				return 0;
+			}
+
+			Marshal.WriteInt32(outLength, unchecked((int)(uint)length));
+			return 1;
+		}
+		catch (Exception e)
+		{
+			GD.PushWarning($"[host-assets] a range for the loader could not be read: {e.Message}");
+			return 0;
 		}
 	}
 
@@ -1167,6 +1249,12 @@ public static partial class HostBridge
 
 	[DllImport(Library)]
 	private static extern void RefiiHostSetAssetReader(IntPtr reader);
+
+	[DllImport(Library)]
+	private static extern void RefiiHostSetAssetRangeReader(IntPtr reader);
+
+	[DllImport(Library)]
+	private static extern void RefiiHostSetLoader([MarshalAs(UnmanagedType.LPUTF8Str)] string kinds);
 
 	[DllImport(Library)]
 	private static extern void RefiiHostSetModTextLookup(IntPtr lookup);

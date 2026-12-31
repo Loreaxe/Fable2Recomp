@@ -61,6 +61,7 @@
 
 #include "core/told_statements.h"
 #include "core/host_asset_reader.h"
+#include "core/loader_host.h"
 #include "core/precise_sleep.h"
 #include "core/payload_bridge.h"
 #include "core/rex_payload_bridge.h"
@@ -1152,6 +1153,18 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPlayerStoreGeneration(void) {
 /// so a late guest read gets "no reader" rather than a torn-down runtime.
 REFII_HOST_ABI_EXPORT void RefiiHostSetAssetReader(refii::vfs::HostAssetReaderFn reader) {
     refii::vfs::SetHostAssetReader(reader);
+}
+
+/// Installs Godot's range reader for the loader (core/loader.h), before RefiiHostSetAssetReader; called on
+/// the guest's threads and the loader's own. Additive and optional, so the ABI number is unchanged.
+REFII_HOST_ABI_EXPORT void RefiiHostSetAssetRangeReader(refii::vfs::HostAssetRangeReaderFn reader) {
+    refii::vfs::SetHostAssetRangeReader(reader);
+}
+
+/// Which of the game's files Godot hands it: "off", "models", "textures" or "all" (core/loader.h). Before
+/// RefiiHostSetAssetReader; the first call holds. Additive and optional, so the ABI number is unchanged.
+REFII_HOST_ABI_EXPORT void RefiiHostSetLoader(const char* kinds) {
+    refii::vfs::SetLoaderKinds(kinds != nullptr ? kinds : "");
 }
 
 /// Installs Godot's text lookup for mods (Engine_ModText): Lua's Refii.text and a native mod's

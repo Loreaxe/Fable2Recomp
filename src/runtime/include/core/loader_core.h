@@ -3,9 +3,10 @@
 //
 // A file is kept whole, as Godot's mount gives it, in the PC's memory up to a limit; the least recently
 // used goes first. An open is answered at once when the file is there, or small enough to be read by
-// the thread that asks. Otherwise the game reads that range itself, as it always did, and when more of
-// the file is still to come a thread of the loader's fetches it, so that the next open finds it.
-// Nobody ever waits here for another thread's read.
+// the thread that asks; of a larger file that thread reads the range alone, when that is small enough.
+// Otherwise the game reads the range itself, as it always did. When more of a larger file is still to
+// come a thread of the loader's fetches it, so that the next open finds it. Nobody ever waits here for
+// another thread's read.
 
 #pragma once
 
@@ -30,7 +31,9 @@ struct LoaderSource {
   std::function<std::string(uint32_t hash)> name;            // empty: not in the mount
   std::function<bool(const std::string& path)> is_override;  // a mod's, a composed or a loose file
   std::function<bool(const std::string& path)> is_download;  // of a download, or in the place of one's
-  std::function<bool(const std::string& path, std::vector<uint8_t>& out)> read;  // the whole file
+  /// The file's length in `whole`, and `count` bytes from `offset` on when it is long enough for them.
+  std::function<bool(const std::string& path, uint32_t offset, uint8_t* out, uint32_t count, uint32_t& whole)>
+      read;
 };
 
 struct LoaderKinds {
@@ -44,8 +47,10 @@ struct LoaderNumbers {
   uint64_t given = 0;
   uint64_t given_bytes = 0;
   uint64_t given_kept = 0;     // of those, from a file that was there already
-  uint64_t files_read = 0;     // by Godot, on either kind of thread
+  uint64_t files_read = 0;     // whole, by Godot, on either kind of thread
   uint64_t files_bytes = 0;
+  uint64_t ranges_read = 0;    // ranges of larger files
+  uint64_t ranges_bytes = 0;
 
   // Left to the game, by reason.
   uint64_t late = 0;           // not there yet and too large to read at once
@@ -69,17 +74,21 @@ struct LoaderNumbers {
 class Loader {
  public:
   using Bytes = std::shared_ptr<const std::vector<uint8_t>>;
+  /// What was asked for starts at `at` in `bytes`: a whole file, or that range alone. Null: the game's.
+  struct Range {
+    Bytes bytes;
+    uint32_t at = 0;
+  };
   using Log = std::function<void(bool warning, const std::string& line)>;
 
   struct Limits {
     uint64_t kept_bytes = 64u * 1024u * 1024u;    // files kept in the PC's memory
     uint32_t file_bytes = 32u * 1024u * 1024u;    // a larger file is always the game's
-    uint32_t at_once_bytes = 512u * 1024u;        // read by the thread that opens it
+    uint32_t at_once_bytes = 512u * 1024u;        // a file or range the thread that opens it may read
     uint64_t waiting_bytes = 32u * 1024u * 1024u; // files asked for ahead and not read yet
     uint32_t reported = 20u;                      // files of another length, written out one by one
     std::chrono::milliseconds report_every{10000};
-    // For the game's own threads, which its shutdown may stop anywhere; the loader's is waited out.
-    std::chrono::milliseconds stop_wait{2000};
+    std::chrono::milliseconds stop_wait{2000};    // the longest Stop waits for the reads that run
   };
 
   Loader(LoaderKinds kinds, LoaderSource source, Log log, Limits limits);
@@ -89,12 +98,12 @@ class Loader {
 
   /// Godot answers from here on, with a mount that may be another one: nothing is kept from before.
   void Resume();
-  /// Waits for the reads that run, those on the game's threads not for ever, and drops the rest. No new
-  /// one is started afterwards.
+  /// Starts no read any more, drops what waits, and gives the reads that run Limits::stop_wait to end. One
+  /// that takes longer is left alone: what it brings is not kept, and the source must bear it until then.
   void Stop();
 
-  /// The file that holds the range, or null when the game is to read it itself.
-  Bytes Take(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole, uint64_t held_limit);
+  /// Null bytes when the game is to read the range itself.
+  Range Take(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole, uint64_t held_limit);
   void Given(uint32_t file, uint32_t size);
   void Released(uint32_t file);
 
@@ -114,12 +123,14 @@ class Loader {
     std::string path;
   };
 
-  Bytes Find(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole, uint64_t held_limit);
-  Bytes Read(uint32_t hash, const std::string& path, uint32_t whole, bool ahead);
+  Range Find(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole, uint64_t held_limit);
+  Bytes Read(uint32_t hash, const std::string& path, uint32_t offset, uint32_t size, uint32_t whole,
+             uint32_t mount, bool ahead);
   Bytes KeptLocked(uint32_t hash);
   void KeepLocked(uint32_t hash, const Bytes& bytes, bool used);
   void ClearLocked();
   void DoneLocked();
+  void StartThreadLocked();
   void Work();
   void Report(bool last);
 
@@ -133,7 +144,8 @@ class Loader {
   std::condition_variable idle_;
   std::thread thread_;
   bool answering_ = false;
-  bool stopping_ = false;
+  bool stopping_ = false;  // from Stop to Resume
+  bool working_ = false;   // the thread has not come to its end
   uint32_t reading_ = 0;  // threads that are asking Godot
   uint32_t mount_ = 0;    // counts the mounts
   uint32_t reported_ = 0;

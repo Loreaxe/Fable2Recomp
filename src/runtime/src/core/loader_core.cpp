@@ -31,7 +31,16 @@ bool LoaderKinds::Holds(const std::string& path) const {
 Loader::Loader(LoaderKinds kinds, LoaderSource source, Log log, Limits limits)
     : kinds_(kinds), source_(std::move(source)), log_(std::move(log)), limits_(limits) {}
 
-Loader::~Loader() { Stop(); }
+Loader::~Loader() {
+  Stop();
+  {
+    std::unique_lock lock(mutex_);
+    idle_.wait(lock, [this] { return reading_ == 0u && !working_; });
+  }
+  if (thread_.joinable()) {
+    thread_.join();
+  }
+}
 
 void Loader::ClearLocked() {
   for (const auto& [hash, kept] : kept_) {
@@ -40,6 +49,7 @@ void Loader::ClearLocked() {
   kept_.clear();
   order_.clear();
   unlike_.clear();
+  being_read_.clear();
   numbers_.kept = 0;
 }
 
@@ -48,36 +58,41 @@ void Loader::Resume() {
   Stop();
   const std::scoped_lock lock(mutex_);
   answering_ = true;
+  stopping_ = false;  // a thread that did not come back in time goes on for the new mount
 }
 
 void Loader::Stop() {
-  std::thread thread;
   bool answered = false;
-  {
-    const std::scoped_lock lock(mutex_);
-    answered = std::exchange(answering_, false);
-    stopping_ = true;
-    for (const Ahead& ahead : ahead_) {
-      being_read_.erase(ahead.hash);
-    }
-    ahead_.clear();
-    ahead_bytes_ = 0;
-    thread = std::move(thread_);
-  }
-  wake_.notify_all();
-  if (thread.joinable()) {
-    thread.join();
-  }
+  bool ended = false;
   {
     std::unique_lock lock(mutex_);
-    idle_.wait_for(lock, limits_.stop_wait, [this] { return reading_ == 0u; });
-    ++mount_;  // what a thread that did not come back in time brings later is not kept
+    answered = std::exchange(answering_, false);
+    stopping_ = true;
+    ahead_.clear();
+    ahead_bytes_ = 0;
+    wake_.notify_all();
+    ended = idle_.wait_for(lock, limits_.stop_wait, [this] { return reading_ == 0u && !working_; });
+    ++mount_;  // what a read that did not end in time brings later is not kept
     ClearLocked();
-    stopping_ = false;
+  }
+  if (!ended && answered) {
+    log_(true, std::format("[loader] a read has not ended after {} ms and is left alone",
+                           limits_.stop_wait.count()));
   }
   if (answered) {
     Report(true);
   }
+}
+
+void Loader::StartThreadLocked() {
+  if (working_) {
+    return;
+  }
+  if (thread_.joinable()) {
+    thread_.join();  // it has let go of the lock for the last time
+  }
+  thread_ = std::thread([this] { Work(); });
+  working_ = true;
 }
 
 void Loader::DoneLocked() {
@@ -112,26 +127,26 @@ void Loader::KeepLocked(uint32_t hash, const Bytes& bytes, bool used) {
   numbers_.kept_most = std::max(numbers_.kept_most, numbers_.kept);
 }
 
-// The caller has counted itself in reading_ and put the hash in being_read_.
-Loader::Bytes Loader::Read(uint32_t hash, const std::string& path, uint32_t whole, bool ahead) {
-  auto file = std::make_shared<std::vector<uint8_t>>();
-  uint32_t mount = 0;
-  {
-    const std::scoped_lock lock(mutex_);
-    mount = mount_;
-  }
-  const bool came = source_.read(path, *file);
-  const bool alike = came && file->size() == whole;
+// The caller has counted itself in reading_, and for a whole file put the hash in being_read_.
+Loader::Bytes Loader::Read(uint32_t hash, const std::string& path, uint32_t offset, uint32_t size,
+                           uint32_t whole, uint32_t mount, bool ahead) {
+  const bool range = size != whole;
+  auto bytes = std::make_shared<std::vector<uint8_t>>(size);
+  uint32_t length = 0;
+  const bool came = source_.read(path, offset, bytes->data(), size, length);
+  const bool alike = came && length == whole;
   bool tell = false;
   Bytes result;
   {
     const std::scoped_lock lock(mutex_);
-    being_read_.erase(hash);
-    ++numbers_.files_read;
-    numbers_.files_bytes += file->size();
+    if (!range && mount == mount_) {
+      being_read_.erase(hash);
+    }
+    ++(range ? numbers_.ranges_read : numbers_.files_read);
+    (range ? numbers_.ranges_bytes : numbers_.files_bytes) += alike ? size : 0u;
     if (alike) {
-      result = file;
-      if (answering_ && mount == mount_) {
+      result = bytes;
+      if (!range && answering_ && mount == mount_) {
         KeepLocked(hash, result, !ahead);
       }
     } else if (mount == mount_) {
@@ -144,7 +159,7 @@ Loader::Bytes Loader::Read(uint32_t hash, const std::string& path, uint32_t whol
   if (tell) {
     log_(true, came ? std::format("[loader] {} (0x{:08X}) has {} bytes in the game and {} in Godot's mount: "
                                   "left to the game",
-                                  path, hash, whole, file->size())
+                                  path, hash, whole, length)
                     : std::format("[loader] {} (0x{:08X}): Godot's mount refused it, left to the game", path,
                                   hash));
   }
@@ -154,29 +169,31 @@ Loader::Bytes Loader::Read(uint32_t hash, const std::string& path, uint32_t whol
   return result;
 }
 
-Loader::Bytes Loader::Find(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole,
+Loader::Range Loader::Find(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole,
                            uint64_t held_limit) {
+  uint32_t mount = 0;
   {
     const std::scoped_lock lock(mutex_);
     if (!answering_) {
-      return nullptr;
+      return {};
     }
     if (size == 0u || uint64_t{offset} + size > whole || whole > limits_.file_bytes) {
       ++numbers_.bad_range;
-      return nullptr;
+      return {};
     }
     if (unlike_.contains(hash)) {
       ++numbers_.unlike;
-      return nullptr;
+      return {};
     }
     ++reading_;
+    mount = mount_;
   }
 
-  const auto leave = [this](uint64_t& why) -> Bytes {
+  const auto leave = [this](uint64_t& why) -> Range {
     const std::scoped_lock lock(mutex_);
     ++why;
     DoneLocked();
-    return nullptr;
+    return {};
   };
 
   // Asked at every open, before what is kept: a mod may take a file's place at any time.
@@ -197,6 +214,7 @@ Loader::Bytes Loader::Find(uint32_t hash, uint32_t offset, uint32_t size, uint32
   Bytes kept;
   uint64_t* why = nullptr;
   bool fetch = false;
+  bool all = false;
   {
     const std::scoped_lock lock(mutex_);
     kept = KeptLocked(hash);
@@ -208,49 +226,48 @@ Loader::Bytes Loader::Find(uint32_t hash, uint32_t offset, uint32_t size, uint32
       why = &numbers_.full;
     } else if (kept != nullptr) {
       ++numbers_.given_kept;
-    } else if (being_read_.contains(hash)) {
-      why = &numbers_.late;
-    } else if (whole <= limits_.at_once_bytes) {
+    } else if (whole <= limits_.at_once_bytes && !being_read_.contains(hash)) {
       being_read_.insert(hash);
+      all = true;
     } else {
-      why = &numbers_.late;
-      // Only when more of the file is to come: the range asked for now is read by the game.
-      if (uint64_t{offset} + size < whole && !stopping_ && ahead_bytes_ + whole <= limits_.waiting_bytes) {
+      why = size > limits_.at_once_bytes ? &numbers_.late : nullptr;
+      // Only when more of the file is to come.
+      if (uint64_t{offset} + size < whole && !stopping_ && mount == mount_ && !being_read_.contains(hash) &&
+          ahead_bytes_ + whole <= limits_.waiting_bytes) {
         being_read_.insert(hash);
         ahead_.push_back(Ahead{hash, whole, path});
         ahead_bytes_ += whole;
         fetch = true;
-        if (!thread_.joinable()) {
-          thread_ = std::thread([this] { Work(); });
-        }
+        StartThreadLocked();
       }
     }
   }
+  if (fetch) {
+    wake_.notify_one();
+  }
   if (why != nullptr) {
-    if (fetch) {
-      wake_.notify_one();
-    }
     return leave(*why);
   }
   if (kept != nullptr) {
     const std::scoped_lock lock(mutex_);
     DoneLocked();
-    return kept;
+    return {std::move(kept), offset};
   }
-  return Read(hash, path, whole, false);
+  return all ? Range{Read(hash, path, 0u, whole, whole, mount, false), offset}
+             : Range{Read(hash, path, offset, size, whole, mount, false), 0u};
 }
 
-Loader::Bytes Loader::Take(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole,
+Loader::Range Loader::Take(uint32_t hash, uint32_t offset, uint32_t size, uint32_t whole,
                            uint64_t held_limit) {
   const auto since = Clock::now();
-  Bytes bytes = Find(hash, offset, size, whole, held_limit);
+  Range range = Find(hash, offset, size, whole, held_limit);
   const auto now = Clock::now();
   const auto took =
       static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - since).count());
   bool report = false;
   {
     const std::scoped_lock lock(mutex_);
-    if (bytes != nullptr) {
+    if (range.bytes != nullptr) {
       ++numbers_.given;
       numbers_.given_bytes += size;
     }
@@ -264,7 +281,7 @@ Loader::Bytes Loader::Take(uint32_t hash, uint32_t offset, uint32_t size, uint32
   if (report) {
     Report(false);
   }
-  return bytes;
+  return range;
 }
 
 void Loader::Given(uint32_t file, uint32_t size) {
@@ -298,18 +315,22 @@ void Loader::Drain() {
 void Loader::Work() {
   for (;;) {
     Ahead next;
+    uint32_t mount = 0;
     {
       std::unique_lock lock(mutex_);
       wake_.wait(lock, [this] { return stopping_ || !ahead_.empty(); });
       if (stopping_) {
+        working_ = false;
+        idle_.notify_all();
         return;
       }
+      mount = mount_;
       next = std::move(ahead_.front());
       ahead_.pop_front();
       ahead_bytes_ -= next.whole;
       ++reading_;
     }
-    Read(next.hash, next.path, next.whole, true);
+    Read(next.hash, next.path, 0u, next.whole, next.whole, mount, true);
   }
 }
 
@@ -317,11 +338,12 @@ void Loader::Report(bool last) {
   const LoaderNumbers n = Numbers();
   log_(false,
        std::format("[loader] {}: gave {} reads ({:.1f} MB, {} from files kept), Godot read {} files ({:.1f} "
-                   "MB, {} for nothing); left to the game: {} late, {} over its limit, {} of another kind, {} "
-                   "not mounted, {} overridden, {} of a download, {} unlike, {} ranges; the game holds {:.1f} "
+                   "MB, {} for nothing) and {} ranges ({:.1f} MB); left to the game: {} late, {} over its limit, {} "
+                   "of another kind, {} not mounted, {} overridden, {} of a download, {} unlike, {} ranges; the game holds {:.1f} "
                    "MB (most {:.1f}), kept here {:.1f} MB (most {:.1f}); opens took {:.1f} ms, longest {:.2f} ms",
                    last ? "at the end" : "so far", n.given, Mb(n.given_bytes), n.given_kept, n.files_read,
-                   Mb(n.files_bytes), n.unused_files, n.late, n.full, n.other_kind, n.not_mounted,
+                   Mb(n.files_bytes), n.unused_files, n.ranges_read, Mb(n.ranges_bytes), n.late, n.full,
+                   n.other_kind, n.not_mounted,
                    n.overridden, n.download, n.unlike, n.bad_range, Mb(n.held), Mb(n.held_most), Mb(n.kept),
                    Mb(n.kept_most), Ms(n.open_ns), Ms(n.open_longest_ns)));
 }

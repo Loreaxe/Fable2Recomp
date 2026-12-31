@@ -85,7 +85,8 @@ public partial class Engine_GameAssets : Node
 			Instance = null;
 		}
 
-		// Before the archives go: this returns once the loader's own reads have ended (core/loader_host.h).
+		// Before the archives go: no read starts after this. One that still runs is waited for a moment
+		// (core/loader_host.h), and past that keeps its archives open itself (BnkFileSystem.Dispose).
 		Refii.Host.HostBridge.SetAssetReader(null);
 
 		BnkFileSystem? previous;
@@ -660,7 +661,8 @@ public partial class Engine_GameAssets : Node
 		Refii.Gdb.Engine_BnkTextBankLoader.Invalidate();
 
 		// The guest reads through this same mount.
-		Refii.Host.HostBridge.SetAssetReader(ReadAllBytes, FileSize, ReadInto);
+		Refii.Host.HostBridge.SetLoader(LoaderSetting);
+		Refii.Host.HostBridge.SetAssetReader(ReadAllBytes, FileSize, ReadInto, ReadRange);
 		Refii.Host.HostBridge.SetAssetOverrideQuery(FileIsOverride, FileIsModOwned);
 		Refii.Host.HostBridge.SetAssetDownloadQuery(FileTouchesDownload);
 
@@ -1129,6 +1131,15 @@ public partial class Engine_GameAssets : Node
 
 	private void ReportFailure(string reason) => EmitSignal(SignalName.MountFailed, reason);
 
+	/// <summary>
+	/// `files_from_godot`: which of the game's own files Godot hands it ("off", "models", "textures" or
+	/// "all"; src/runtime/include/core/loader.h). Read when the game starts.
+	/// </summary>
+	public const string LoaderKey = "files_from_godot";
+
+	private static string LoaderSetting => Refii.Core.Engine_RefiiConfig.String(
+		Refii.Core.Engine_RefiiConfig.Read(out _), LoaderKey, "off");
+
 	public bool TryGetFile(string virtualPath, out BnkFile file)
 	{
 		file = default!;
@@ -1139,48 +1150,83 @@ public partial class Engine_GameAssets : Node
 	[ThreadStatic]
 	private static (BnkFile? File, byte[]? Bytes) _lastRead;
 
-	public byte[]? ReadAllBytes(string virtualPath)
+	/// <summary>
+	/// What <paramref name="read"/> answers for the file, or <paramref name="absent"/> when there is none.
+	/// Its archives stay open until then, whatever is unmounted meanwhile: the guest's threads read here.
+	/// </summary>
+	private TResult ReadMounted<TState, TResult>(
+		string virtualPath, TState state, TResult absent, Func<BnkFile, TState, TResult> read)
 	{
-		if (!TryGetFile(virtualPath, out BnkFile file))
+		BnkFileSystem? mount;
+		lock (MountLock)
 		{
-			return null;
+			mount = _filesystem;
+			if (mount is null || !mount.TryBeginRead())
+			{
+				return absent;
+			}
 		}
 
-		if (ReferenceEquals(_lastRead.File, file) && _lastRead.Bytes is { } cached)
+		try
 		{
-			_lastRead = default;
-			return cached;
+			return mount.TryGetFile(Strip(virtualPath), out BnkFile file) ? read(file, state) : absent;
 		}
-
-		return file.ReadAllBytes();
+		finally
+		{
+			mount.EndRead();
+		}
 	}
+
+	public byte[]? ReadAllBytes(string virtualPath) =>
+		ReadMounted(virtualPath, 0, (byte[]?)null, static (file, _) =>
+		{
+			if (ReferenceEquals(_lastRead.File, file) && _lastRead.Bytes is { } cached)
+			{
+				_lastRead = default;
+				return cached;
+			}
+
+			return file.ReadAllBytes();
+		});
 
 	/// <summary>
 	/// <see cref="ReadAllBytes"/> into memory the caller owns: the first <c>destination.Length</c>
 	/// bytes, and how many were written, or -1 when there is no such file. See
 	/// <see cref="BnkFile.ReadInto"/>.
 	/// </summary>
-	public int ReadInto(string virtualPath, Memory<byte> destination)
-	{
-		if (!TryGetFile(virtualPath, out BnkFile file))
+	public int ReadInto(string virtualPath, Memory<byte> destination) =>
+		ReadMounted(virtualPath, destination, -1, static (file, destination) =>
 		{
-			return -1;
-		}
+			if (ReferenceEquals(_lastRead.File, file) && _lastRead.Bytes is { } cached)
+			{
+				_lastRead = default;
+				int copied = Math.Min(cached.Length, destination.Length);
+				cached.AsSpan(0, copied).CopyTo(destination.Span);
+				return copied;
+			}
 
-		if (ReferenceEquals(_lastRead.File, file) && _lastRead.Bytes is { } cached)
+			return file.ReadInto(destination);
+		});
+
+	/// <summary>
+	/// The file's length, or -1 when there is no such file; and its bytes from <paramref name="offset"/> on
+	/// in <paramref name="destination"/>, when it is long enough to fill that. See <see cref="BnkFile.ReadRange"/>.
+	/// </summary>
+	public long ReadRange(string virtualPath, long offset, Memory<byte> destination) =>
+		ReadMounted(virtualPath, (offset, destination), -1L, static (file, range) =>
 		{
-			_lastRead = default;
-			int copied = Math.Min(cached.Length, destination.Length);
-			cached.AsSpan(0, copied).CopyTo(destination.Span);
-			return copied;
-		}
+			long size = SizeOf(file);
+			if (range.offset + range.destination.Length > size)
+			{
+				return size;
+			}
 
-		return file.ReadInto(destination);
-	}
+			return file.ReadRange(range.offset, range.destination) == range.destination.Length ? size : -1L;
+		});
 
 	/// <summary>See <see cref="BnkFile.ReadHead"/>.</summary>
 	public byte[]? ReadHead(string virtualPath, int count) =>
-		TryGetFile(virtualPath, out BnkFile file) ? file.ReadHead(count) : null;
+		ReadMounted(virtualPath, count, (byte[]?)null, static (file, count) => file.ReadHead(count));
 
 	public bool FileExists(string virtualPath) => TryGetFile(virtualPath, out _);
 
@@ -1221,23 +1267,21 @@ public partial class Engine_GameAssets : Node
 	public bool FileTouchesDownload(string virtualPath) =>
 		TryGetFile(virtualPath, out BnkFile file) && file.TouchesDownload;
 
-	/// <summary>The asset's length without reading it, or -1 if absent. Files with alternates
-	/// (`.mdl`, `.tex`) must be read: <see cref="BnkFile.ReadAllBytes"/> concatenates them.</summary>
-	public long FileSize(string virtualPath)
-	{
-		if (!TryGetFile(virtualPath, out BnkFile file))
-		{
-			return -1;
-		}
+	/// <summary>The asset's length, or -1 if absent. Only a file with alternates (`.mdl`, `.tex`) whose
+	/// parts do not state it (<see cref="BnkFile.JoinedSize"/>) must be read.</summary>
+	public long FileSize(string virtualPath) =>
+		ReadMounted(virtualPath, 0, -1L, static (file, _) => SizeOf(file));
 
+	private static long SizeOf(BnkFile file)
+	{
 		if (!file.HasAlternates || file.IsOverride)
 		{
 			return file.Size;
 		}
 
-		if (file.CachedResolvedSize >= 0)
+		if (file.JoinedSize is >= 0 and var known)
 		{
-			return file.CachedResolvedSize;
+			return known;
 		}
 
 		byte[] bytes = file.ReadAllBytes();

@@ -62,6 +62,7 @@ class LoaderCheck {
     uint32_t range_end = 256u * 1024u * 1024u;        // no range that ends past this is compared
     uint32_t reported = 20u;                          // differences written out one by one
     std::chrono::milliseconds report_every{10000};
+    std::chrono::milliseconds stop_wait{2000};        // the longest Stop waits for the read that runs
   };
   using Log = std::function<void(bool warning, const std::string& line)>;
 
@@ -74,7 +75,8 @@ class LoaderCheck {
 
   /// Godot answers from here on.
   void Resume();
-  /// Ends the thread, after the read it is in, and drops what waits. Nothing asks Godot afterwards.
+  /// Drops what waits and ends the thread. A read that takes longer than Limits::stop_wait is left alone:
+  /// the thread ends after what it compares.
   void Stop();
 
   void Opened(uint32_t request, uint32_t hash, uint32_t offset, uint32_t size, uint32_t caller,
@@ -127,6 +129,7 @@ class LoaderCheck {
   bool answering_ = false;
   bool stopping_ = false;
   bool busy_ = false;
+  bool working_ = false;  // the thread has not come to its end
   bool changed_ = false;
   std::unordered_map<uint32_t, Open> opens_;
   std::map<uint32_t, uint64_t> callers_;
