@@ -290,6 +290,9 @@ public class ClassicWindowTests
 	[TestCase(9.0, 0.05)]
 	[TestCase(4.0, 0.25)]
 	[TestCase(5.0, 1.0)]
+	[TestCase(6.3, 0.7)]
+	[TestCase(5.4, 0.9)]
+	[TestCase(5.7, 0.95)]
 	public void TheLineAboutShadersDoesNotBlink(double apart, double frame)
 	{
 		Engine_ClassicWindow rules = WithPicture();
@@ -370,6 +373,28 @@ public class ClassicWindowTests
 		AssertThat(rules.Line(312u, 190u, 0.0, false, false, 0.05) == (122u, 312u)).IsTrue();
 		rules.Step(front, 0.05);
 		AssertThat(rules.Line(312u, 190u, 0.0, false, true, 0.05) is null).IsTrue();
+	}
+
+	/// <summary>
+	/// A pause while the game stands for stored pipelines, in a level and before the title: the time since its last
+	/// frame stands still, so the count would stay over the paused game. It comes back with the game.
+	/// </summary>
+	[TestCase(true)]
+	[TestCase(false)]
+	public void TheLineWithACountGoesWhileTheGameIsHeld(bool hasWorld)
+	{
+		Engine_ClassicWindow rules = WithPicture();
+		Engine_ClassicWindow.Frame waiting = Playing with { HasWorld = hasWorld, Compiling = true };
+		rules.Step(waiting, 0.05);
+		AssertThat(rules.Line(312u, 192u, 1.2, false, false, 0.05) == (120u, 312u)).IsTrue();
+		for (int i = 0; i < 3; i++)
+		{
+			rules.Step(waiting with { GuestHeld = true }, 0.05);
+			AssertThat(rules.Line(312u, 192u, 1.2, false, false, 0.05) is null).IsTrue();
+		}
+		rules.Step(waiting, 0.05);
+		AssertThat(rules.Line(312u, 192u, 0.0, false, false, 0.05) is null).IsTrue();
+		AssertThat(rules.Line(312u, 192u, 1.2, false, false, 0.05) == (120u, 312u)).IsTrue();
 	}
 
 	[TestCase]

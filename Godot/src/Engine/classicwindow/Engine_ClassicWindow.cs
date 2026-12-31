@@ -84,9 +84,10 @@ public sealed class Engine_ClassicWindow
 
 	/// <summary>
 	/// How long the line about shaders stays after the wait it was for. Longer than <see cref="KeptSeconds"/>, so
-	/// where single pictures come through between two waits the line stands still instead of going and coming.
+	/// where single pictures come through between two waits the line stands still instead of going and coming. By
+	/// the longest step a frame counts, as the next wait is only seen at the first frame past its time.
 	/// </summary>
-	public const double LineSeconds = KeptSeconds + 0.5;
+	public const double LineSeconds = KeptSeconds + LongestWaitStep;
 
 	/// <summary>
 	/// The line "Preparing shaders 120 / 312": how many are ready and of how many, or null for no line. 0 of 0 is
@@ -385,18 +386,24 @@ public sealed class Engine_ClassicWindow
 	/// <summary>
 	/// <see cref="Preparing"/> after a <see cref="Step"/>, once a frame: the line then stays for
 	/// <see cref="LineSeconds"/> after its wait. It goes at once where it would stand over something else: a film,
-	/// photo mode, a pause, Godot's scene or the front end.
+	/// photo mode, a pause, Godot's scene or the front end. While the game is held it says nothing at all, with a
+	/// count or without: the time since its last frame stands still then, at a wait that is not the player's.
 	/// </summary>
 	/// <param name="frontEndUp">The game's front end is up, which Godot draws.</param>
 	public (uint Ready, uint All)? Line(
 		uint stored, uint pending, double sinceFrame, bool filmUp, bool frontEndUp, double delta)
 	{
+		if (_frame.GuestHeld)
+		{
+			_lineLeft = 0.0;
+			return null;
+		}
 		if (Preparing(stored, pending, sinceFrame, filmUp, WaitsForShaders) is { } line)
 		{
 			_lineLeft = LineSeconds;
 			return line;
 		}
-		bool stays = !filmUp && _frame.LayerShown && !_frame.GuestHeld &&
+		bool stays = !filmUp && _frame.LayerShown &&
 			(_frame.HasWorld ? Shown || HoldsCover : !frontEndUp);
 		_lineLeft = stays ? _lineLeft - Math.Clamp(delta, 0.0, LongestWaitStep) : 0.0;
 		return _lineLeft > 0.0 ? Preparing(stored, pending, sinceFrame, filmUp, kept: true) : null;
