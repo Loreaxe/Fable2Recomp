@@ -120,6 +120,10 @@ public sealed class Round6AoAndPerfTests
         AssertThat(waterBaked).Contains("for (int i = 0; i < max_count; i++)");
         AssertThat(CountOccurrences(waterBaked, "water_eval_one_baked_light(")).IsEqual(1);
 
+        // A lamp lights the foam, not the water's body (an orange lamp turned Westcliff's river green).
+        AssertThat(waterBaked).Contains("base_albedo * diff_accum * water_foam_share(roughness)");
+        AssertThat(ExtractFunction(water, "void light(")).Contains("LIGHT_IS_DIRECTIONAL ? 1.0 : water_foam_share(ROUGHNESS)");
+
         string waterEval = ExtractFunction(water, "void water_eval_one_baked_light(");
         AssertThat(waterEval).Contains("water_sample_static_shadow_fast(");
         AssertThat(waterEval).NotContains("water_sample_static_shadow(");

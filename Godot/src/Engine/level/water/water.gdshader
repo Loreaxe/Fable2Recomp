@@ -754,6 +754,13 @@ void water_eval_one_baked_light(
 	}
 }
 
+// How much of the surface is foam, read from its roughness: open water stays under 0.15, foam goes to 0.76.
+float water_foam_share(float roughness) {
+	return smoothstep(0.15, 0.60, roughness);
+}
+
+// A lamp puts its highlight on the water and lights the foam. It does not light the water's body: the game's
+// own water takes the sun or moon only, and a lamp without blue on water without red leaves nothing but green.
 void water_add_baked_direct_lights(
 	vec3 world_pos,
 	vec3 world_normal,
@@ -792,7 +799,7 @@ void water_add_baked_direct_lights(
 			diff_accum, spec_accum);
 	}
 
-	lit_emissive += max((base_albedo * diff_accum) + (spec_accum * mix(0.25, 1.0, refl_open_w)), vec3(0.0));
+	lit_emissive += max((base_albedo * diff_accum * water_foam_share(roughness)) + (spec_accum * mix(0.25, 1.0, refl_open_w)), vec3(0.0));
 }
 
 #ifndef FABLE_WATER_LOW
@@ -1712,7 +1719,8 @@ void light() {
 			// Subsurface wrap diffuse illuminates ALBEDO water volume, aerated foam, & shallow sun caustics
 			// while dropping cleanly into shadow behind pillars, cliffs, bridges, and trees.
 			float wrap_diff = clamp((ndl + 0.35) / 1.35, 0.0, 1.0);
-			DIFFUSE_LIGHT += radiance * wrap_diff;
+			// Lamps light the foam only (see water_add_baked_direct_lights).
+			DIFFUSE_LIGHT += radiance * (wrap_diff * (LIGHT_IS_DIRECTIONAL ? 1.0 : water_foam_share(ROUGHNESS)));
 
 #ifndef FABLE_WATER_LOW
 			// Subsurface wave-crest scattering (SSS) gives backlit swells a translucent liquid interior.
@@ -1746,7 +1754,7 @@ void light() {
 					float mirrored = clamp(dot(reflect(-VIEW, facet), LIGHT), 0.0, 1.0);
 					float glitter = pow(max(mirrored, 1e-6), max(w_glit.x, 1.0)) * max(w_reflp.w, 0.0);
 					// Foam is matt.
-					glitter *= 1.0 - smoothstep(0.15, 0.60, ROUGHNESS);
+					glitter *= 1.0 - water_foam_share(ROUGHNESS);
 
 					float dir_vis = refl_open_l;
 #ifndef FABLE_WATER_LOW
