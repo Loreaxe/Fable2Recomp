@@ -81,6 +81,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Configure runs our own checks with Python 3.11 or later (cmake/refii_rexglue.cmake).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Cache fetched tools
