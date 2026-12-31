@@ -1,7 +1,7 @@
 # Godot 4.7.1 patches for the Android templates
 
-The Android export uses Godot templates built with these patches. The desktop runs the official
-editor and binaries and is not affected.
+The Android export with the official Godot 4.7.1 uses templates built with these patches. The
+desktop runs our own engine and doesn't use this folder.
 
 Most of them exist for Godot's separate render thread (`rendering/driver/threads/thread_model = 2`),
 which lets the main thread run the next frame while the last one draws: about 20% more frames on
