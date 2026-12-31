@@ -260,7 +260,8 @@ public static class Engine_EhfPages
             image.Dispose();
             return null;
         }
-        ShaderMaterial? material = Engine_ClassicVista.PageMaterial(Refii.Textures.Engine_TextureUpload.CreateTexture(image));
+        ShaderMaterial? material = Engine_ClassicVista.PageMaterial(Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Landscape,
+            Refii.Textures.Engine_TextureUpload.CreateTexture(image)));
         Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
         material?.SetMeta(Engine_ClassicVista.GridMeta, new Vector3(heights.OriginX, heights.OriginZ, heights.Spacing));
         return material;
@@ -274,7 +275,7 @@ public static class Engine_EhfPages
         ImageTexture? pageAlbedo = null;
         if (!image.IsEmpty())
         {
-            pageAlbedo = Refii.Textures.Engine_TextureUpload.CreateTexture(image);
+            pageAlbedo = Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Landscape, Refii.Textures.Engine_TextureUpload.CreateTexture(image));
             Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
         }
         else

@@ -2416,6 +2416,7 @@ public static class Engine_LevelStaticLighting
 
 		var tex = new ImageTexture3D();
 		tex.Create(fmt, w, h, d, false, slices);
+		Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Atlases, tex, bytes.LongLength);
 		return tex;
 	}
 

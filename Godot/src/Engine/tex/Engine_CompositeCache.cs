@@ -235,6 +235,7 @@ public static class Engine_CompositeCache
         }
 
         ImageTexture texture = Engine_TextureUpload.CreateTexture(image);
+        Engine_TextureCensus.Note(TextureOwner.Composites, texture);
         Engine_TexLibrary.RegisterCpuImage(texture, image);
         return texture;
     }
@@ -250,11 +251,12 @@ public static class Engine_CompositeCache
         {
             if (prepared.IsEmpty() || Folder is not { } folder)
             {
-                return Engine_TextureUpload.CreateTexture(image, world: true);
+                return Engine_TextureCensus.Note(TextureOwner.Composites, Engine_TextureUpload.CreateTexture(image, world: true));
             }
 
             EnqueueStore(folder, name, prepared);
             ImageTexture texture = Engine_TextureUpload.CreateTexture(prepared);
+            Engine_TextureCensus.Note(TextureOwner.Composites, texture);
             uploadedPrepared = true;
             return texture;
         }
@@ -286,11 +288,12 @@ public static class Engine_CompositeCache
         {
             if (prepared.IsEmpty() || Folder is not { } folder)
             {
-                return Engine_TextureUpload.CreateTextureOnMainThread(image, world: true);
+                return Engine_TextureCensus.Note(TextureOwner.Composites, Engine_TextureUpload.CreateTextureOnMainThread(image, world: true));
             }
 
             EnqueueStore(folder, name, prepared);
             ImageTexture texture = Engine_TextureUpload.CreateTextureOnMainThread(prepared);
+            Engine_TextureCensus.Note(TextureOwner.Composites, texture);
             uploadedPrepared = true;
             return texture;
         }

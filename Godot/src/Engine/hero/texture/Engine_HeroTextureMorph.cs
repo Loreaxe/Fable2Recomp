@@ -1074,6 +1074,7 @@ public static class Engine_HeroTextureMorph
                 ? Refii.Textures.Engine_TextureUpload.CreateTextureOnMainThread(CpuImage, world: false)
                 : StoredUploadOnMainThread(CpuImage, _stored)
                     ?? Refii.Textures.Engine_TextureUpload.CreateTextureOnMainThread(CpuImage, world: true);
+            Engine_TextureCensus.Note(TextureOwner.Composites, texture);
             Engine_TexLibrary.RegisterCpuImage(texture, CpuImage);
             Ready = Publish(_cacheKey, _epoch, texture);
             CpuImage = null;
@@ -1955,6 +1956,7 @@ public static class Engine_HeroTextureMorph
         image.GenerateMipmaps(normalMap);
         Engine_TexImage.CompressBlocks(image, normalMap);
         ImageTexture texture = StoredUpload(image, stored) ?? Refii.Textures.Engine_TextureUpload.CreateTexture(image, world: true);
+        Engine_TextureCensus.Note(TextureOwner.Composites, texture);
         Engine_TexLibrary.RegisterCpuImage(texture, image);
         return texture;
     }

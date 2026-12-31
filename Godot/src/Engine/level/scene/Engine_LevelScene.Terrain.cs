@@ -145,7 +145,7 @@ public static partial class Engine_LevelScene
         }
 
         return Engine_LevelBakedLighting.ComposeFable3Bake(bake.IntensityBlob, bake.Blob, samplesX - 1, samplesY - 1)
-            is { } composed ? Refii.Textures.Engine_TextureUpload.CreateTexture(composed) : null;
+            is { } composed ? Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, Refii.Textures.Engine_TextureUpload.CreateTexture(composed)) : null;
     }
 
     internal static bool TryRecordMissingLightmapKey(HashSet<ulong> seen, ulong key) => seen.Add(key);

@@ -406,7 +406,7 @@ public static class Engine_ClassicTerrain
         var bytes = new byte[heights.Width * heights.Height * 4];
         Buffer.BlockCopy(heights.Values, 0, bytes, 0, Math.Min(bytes.Length, heights.Values.Length * 4));
         var image = Image.CreateFromData(heights.Width, heights.Height, false, Image.Format.Rf, bytes);
-        return Refii.Textures.Engine_TextureUpload.CreateTexture(image);
+        return Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, Refii.Textures.Engine_TextureUpload.CreateTexture(image));
     }
 
     /// <summary>The guest's normal map as the shader decodes it: x and y of the unit normal in (0..1), z rebuilt.</summary>
@@ -429,7 +429,8 @@ public static class Engine_ClassicTerrain
                 bytes[at + 3] = 255;
             }
         }
-        return Refii.Textures.Engine_TextureUpload.CreateTexture(Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes));
+        return Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain,
+            Refii.Textures.Engine_TextureUpload.CreateTexture(Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes)));
     }
 
     /// <summary>A layer's paint map as a texture whose every channel is the weight byte.</summary>
@@ -476,6 +477,7 @@ public static class Engine_ClassicTerrain
             white.Fill(Colors.White);
             texture = Refii.Textures.Engine_TextureUpload.CreateTexture(white);
         }
+        Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, texture);
         cache[index] = texture;
         return texture;
     }

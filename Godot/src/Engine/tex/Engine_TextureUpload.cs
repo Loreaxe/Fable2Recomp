@@ -13,8 +13,18 @@ public static class Engine_TextureUpload
     /// <summary>The captured upload policy; when disabled every format passes through unchanged.</summary>
     public static Engine_TextureFormatPolicy Policy => Engine_TexturePrepare.Policy;
 
-    private sealed record UploadLayout(int Width, int Height, Image.Format Format, bool Mipmaps);
+    private sealed record UploadLayout(int Width, int Height, Image.Format Format, bool Mipmaps, long Bytes);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageTexture, UploadLayout> Layouts = new();
+
+    /// <summary>The 2D textures made here that still live, and the bytes each holds.</summary>
+    internal static System.Collections.Generic.IEnumerable<(ImageTexture Texture, long Bytes)> Uploaded()
+    {
+        foreach ((ImageTexture texture, UploadLayout layout) in Layouts)
+        {
+            if (GodotObject.IsInstanceValid(texture)) yield return (texture, layout.Bytes);
+        }
+    }
+
     private static bool? _isD3D12Driver;
     private static bool? _isSeparateRenderThread;
 
@@ -151,7 +161,7 @@ public static class Engine_TextureUpload
                 currentWidth, currentHeight, texture.GetFormat(), texture.HasMipmaps(),
                 newWidth, newHeight, newFormat, newMipmaps))
         {
-            Layouts.AddOrUpdate(texture, new UploadLayout(newWidth, newHeight, newFormat, newMipmaps));
+            Layouts.AddOrUpdate(texture, new UploadLayout(newWidth, newHeight, newFormat, newMipmaps, image.GetDataSize()));
             return true;
         }
 
@@ -179,6 +189,8 @@ public static class Engine_TextureUpload
 
         ImageTexture created = ImageTexture.CreateFromImage(image!);
         PinUploadedImage(image);
+        Layouts.AddOrUpdate(created, new UploadLayout(
+            image!.GetWidth(), image.GetHeight(), image.GetFormat(), image.HasMipmaps(), image.GetDataSize()));
         return created;
     }
 
@@ -244,7 +256,7 @@ public static class Engine_TextureUpload
             }
 
             Layouts.AddOrUpdate(created, new UploadLayout(
-                prepared.GetWidth(), prepared.GetHeight(), prepared.GetFormat(), prepared.HasMipmaps()));
+                prepared.GetWidth(), prepared.GetHeight(), prepared.GetFormat(), prepared.HasMipmaps(), prepared.GetDataSize()));
             return created;
         }
         finally
@@ -320,7 +332,7 @@ public static class Engine_TextureUpload
             texture.SetImage(prepared);
             PinUploadedImage(prepared);
             Layouts.AddOrUpdate(texture, new UploadLayout(
-                prepared.GetWidth(), prepared.GetHeight(), prepared.GetFormat(), prepared.HasMipmaps()));
+                prepared.GetWidth(), prepared.GetHeight(), prepared.GetFormat(), prepared.HasMipmaps(), prepared.GetDataSize()));
         }
 
         _ = Refii.Core.Engine_RdHealth.CheckTextureValid(

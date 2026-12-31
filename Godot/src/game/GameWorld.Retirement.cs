@@ -117,6 +117,7 @@ public partial class GameWorld
 		SetWorldBuildHeld(true);
 		GD.Print($"[region-retirement] started: managed {_retirementManagedBefore} B, textures {_retirementTextureBefore} B, " +
 			$"buffers {_retirementBufferBefore} B; {_standing}");
+		Refii.Textures.Engine_TextureCensus.Report();
 	}
 
 	/// <summary>

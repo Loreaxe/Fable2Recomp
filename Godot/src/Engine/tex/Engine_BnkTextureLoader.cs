@@ -138,6 +138,7 @@ public partial class Engine_BnkTextureLoader : ResourceFormatLoader
 		try
 		{
 			ImageTexture texture = Refii.Textures.Engine_TextureUpload.CreateTexture(image);
+			Engine_TextureCensus.Note(TextureOwner.Ui, texture);
 			uploaded = true;
 			if (Engine_RdHealth.IsDeviceLost ||
 			    !GodotObject.IsInstanceValid(texture) ||

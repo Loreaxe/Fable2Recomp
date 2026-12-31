@@ -1747,7 +1747,7 @@ public static class Engine_LevelBakedLighting
 				return;
 			}
 
-			container.ObjectAtlas = Refii.Textures.Engine_TextureUpload.CreateTexture(atlas);
+			container.ObjectAtlas = Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Atlases, Refii.Textures.Engine_TextureUpload.CreateTexture(atlas));
 			Refii.Textures.Engine_TextureUpload.RetireTransientImage(atlas);
 			_boundObjectAtlas = container.ObjectAtlas;
 			RenderingServer.GlobalShaderParameterSet(
@@ -2223,6 +2223,7 @@ public static class Engine_LevelBakedLighting
 		ImageTexture? created = container.SharedKeyTable
 			? (ComposeObjectBake(container, key, blob) is { } composed ? Refii.Textures.Engine_TextureUpload.CreateTexture(composed) : null)
 			: DecodeTexture(blob);
+		Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Atlases, created);
 		lock (container.ObjectTextures)
 		{
 			if (!container.ObjectTextures.TryGetValue(key, out ImageTexture? texture))

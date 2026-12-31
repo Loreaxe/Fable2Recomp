@@ -1249,6 +1249,7 @@ public static class Engine_LevelAmbientOcclusion
 		if (preparedImage is not null)
 		{
 			ImageTexture terrainTex = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(preparedImage);
+			Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, terrainTex);
 			container.RuntimeTerrainTexture = terrainTex;
 			float spanH = MathF.Max(0.01f, container.TerrainMaxHeight - container.TerrainMinHeight);
 			RenderingServer.GlobalShaderParameterSet(ParamTerrainContactAo, terrainTex);

@@ -1253,6 +1253,7 @@ public static partial class Engine_LevelShadowMaps
 			}
 
 			err = textureArray.CreateFromImages(sliceImages);
+			Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Atlases, textureArray, System.Linq.Enumerable.Sum(sliceImages, image => image.GetDataSize()));
 		}
 		finally
 		{

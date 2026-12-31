@@ -652,6 +652,8 @@ public static partial class Engine_TerrainSplatMaterial
             return null;
         }
 
+        Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, array, System.Linq.Enumerable.Sum(images, image => image.GetDataSize()));
+
         for (int i = 0; i < images.Count; i++)
         {
             if (images[i] is { } img && temporary.TryTransfer(img))
@@ -916,6 +918,7 @@ public static partial class Engine_TerrainSplatMaterial
         GD.Print($"[terrain] layer mask: {layers / (double)area:0.00} layers a texel on average, at most {widest} of {planes}");
         Image maskImage = Image.CreateFromData(width, height, false, Image.Format.Rgba8, bytes);
         ImageTexture maskTexture = Refii.Textures.Engine_TextureUpload.CreateTexture(maskImage);
+        Refii.Textures.Engine_TextureCensus.Note(Refii.Textures.TextureOwner.Terrain, maskTexture);
         Refii.Textures.Engine_TextureUpload.RetireTransientImage(maskImage);
         return maskTexture;
     }
