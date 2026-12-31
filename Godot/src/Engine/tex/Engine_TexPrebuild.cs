@@ -215,7 +215,8 @@ public static class Engine_TexPrebuild
 			$"upscale={Engine_TexSettings.UpscaleEnabled};orm={Engine_TexSettings.OrmEnabled};" +
 			$"ao={Engine_TexSettings.OrmAoStrength:F2};metal={Engine_TexSettings.OrmMetallicStrength:F2};" +
 			$"height={Engine_TexSettings.OrmHeight};converter={Engine_TexCache.ConverterVersion};" +
-			$"policy={Engine_TexSemantic.PolicyVersion};dlc={dlcPart}";
+			$"policy={Engine_TexSemantic.PolicyVersion};dlc={dlcPart}" +
+			Engine_TextureBudget.FingerprintPart(Engine_TextureBudget.Current);
 	}
 
 	/// <summary>Beside the cache it describes for <paramref name="title"/>, so clearing the cache clears the claim.</summary>

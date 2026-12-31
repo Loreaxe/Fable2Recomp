@@ -167,6 +167,8 @@ public static class Engine_TexEnhance
 	public static void RegisterDefault()
 	{
 		_registered = true;
+		Engine_TextureBudget.Invalidate();
+		Engine_TextureBudget.Report();
 		Engine_TexSettings.Report();
 		_runtimeOverride = null;
 

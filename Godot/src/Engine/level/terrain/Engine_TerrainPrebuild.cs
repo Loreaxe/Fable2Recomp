@@ -131,7 +131,7 @@ public static class Engine_TerrainPrebuild
 			{
 				TexSemantic semantic = item.Value ? TexSemantic.Normal : TexSemantic.Albedo;
 				read = Engine_TexLibrary.PrebuildTexture(
-					item.Key, semantic, path => Read(path) ?? Read("data/" + path));
+					item.Key, semantic, path => Read(path) ?? Read("data/" + path), ground: true);
 				enhanced = read;
 			}
 			catch (Exception)

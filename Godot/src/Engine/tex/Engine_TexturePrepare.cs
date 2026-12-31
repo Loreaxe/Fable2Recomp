@@ -262,19 +262,19 @@ public static class Engine_TexturePrepare
         bool dropTopMip = policy.DropsTopMip(source, image.GetWidth(), image.GetHeight(), image.HasMipmaps(), world);
         if (target == Image.Format.Astc4X4)
         {
-            using Image? smaller = dropTopMip ? WithoutTopMip(image) : null;
+            using Image? smaller = dropTopMip ? WithoutTopMips(image, 1) : null;
             Image? astc = Transcode(smaller ?? image, source == Image.Format.Dxt5);
             if (astc is not null) { Interlocked.Increment(ref _prepared); return astc; }
             target = Image.Format.Rgba8;
         }
         if (target == Image.Format.Etc2Rg11)
         {
-            using Image? smaller = dropTopMip ? WithoutTopMip(image) : null;
+            using Image? smaller = dropTopMip ? WithoutTopMips(image, 1) : null;
             Image? eac = TranscodeEac(smaller ?? image);
             if (eac is not null) { Interlocked.Increment(ref _prepared); return eac; }
             target = Image.Format.Rg8;
         }
-        Image copy = (dropTopMip ? WithoutTopMip(image) : null) ?? (Image)image.Duplicate();
+        Image copy = (dropTopMip ? WithoutTopMips(image, 1) : null) ?? (Image)image.Duplicate();
         try
         {
             if (copy.IsCompressed())
@@ -290,13 +290,14 @@ public static class Engine_TexturePrepare
         catch { copy.Dispose(); throw; }
     }
 
-    /// <summary>A new image from the second mip level down, or null if the chain does not fit that size.</summary>
-    private static Image? WithoutTopMip(Image image)
+    /// <summary>A new image without its <paramref name="levels"/> largest mip levels, or null if the chain does not fit that size.</summary>
+    internal static Image? WithoutTopMips(Image image, int levels)
     {
-        using var levels = new Engine_ImageBytes(image);
-        int offset = (int)image.GetMipmapOffset(1);
+        if (levels > image.GetMipmapCount()) return null;
+        using var bytes = new Engine_ImageBytes(image);
+        int offset = (int)image.GetMipmapOffset(levels);
         var result = new Image();
-        result.SetData(image.GetWidth() / 2, image.GetHeight() / 2, true, image.GetFormat(), levels.Span[offset..]);
+        result.SetData(image.GetWidth() >> levels, image.GetHeight() >> levels, true, image.GetFormat(), bytes.Span[offset..]);
         if (!result.IsEmpty()) return result;
         result.Dispose();
         return null;

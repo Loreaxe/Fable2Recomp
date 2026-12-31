@@ -263,7 +263,39 @@ public static class Engine_TexSemantic
 		MinEdge = int.MaxValue,
 	};
 
-	public static TexPolicy For(TexSemantic semantic) => semantic switch
+	private static readonly TexPolicy MediumColourPolicy = new()
+	{
+		Filter = TexFilterClass.Perceptual,
+		MaxEdge = Engine_TextureBudget.MediumEnhancedEdge,
+		MinEdge = 128,
+	};
+
+	private static readonly TexPolicy MediumNormalPolicy = new()
+	{
+		Filter = TexFilterClass.NormalAware,
+		MaxEdge = Engine_TextureBudget.MediumEnhancedEdge,
+		MinEdge = 128,
+	};
+
+	/// <summary>The policy of this session, on a card with little memory a smaller one for the world.</summary>
+	public static TexPolicy For(TexSemantic semantic) => For(semantic, Engine_TextureBudget.Current);
+
+	/// <summary>
+	/// The policy at a level of <see cref="Engine_TextureBudget"/>. UI art and what is not a world
+	/// material's are the same at each. No new <see cref="PolicyVersion"/>: only the scale differs,
+	/// and that is in the key.
+	/// </summary>
+	public static TexPolicy For(TexSemantic semantic, TextureBudgetLevel level) => (level, semantic) switch
+	{
+		(TextureBudgetLevel.Medium, TexSemantic.Albedo or TexSemantic.SelfIllumination) => MediumColourPolicy,
+		(TextureBudgetLevel.Medium, TexSemantic.Normal) => MediumNormalPolicy,
+		(TextureBudgetLevel.Medium, TexSemantic.Specular) => NoPolicy,
+		(TextureBudgetLevel.Small,
+			TexSemantic.Albedo or TexSemantic.SelfIllumination or TexSemantic.Normal or TexSemantic.Specular) => NoPolicy,
+		_ => ForFull(semantic),
+	};
+
+	private static TexPolicy ForFull(TexSemantic semantic) => semantic switch
 	{
 		TexSemantic.Albedo => ColourPolicy,
 		TexSemantic.SelfIllumination => ColourPolicy,

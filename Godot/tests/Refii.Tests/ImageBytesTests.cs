@@ -202,7 +202,7 @@ public sealed class ImageBytesTests
         int offset = (int)image.GetMipmapOffset(1);
         AssertThat(offset).IsEqual(16 * 4);
 
-        using Image? result = Upload("WithoutTopMip", image);
+        using Image? result = Engine_TexturePrepare.WithoutTopMips(image, 1);
         AssertThat(result is null).IsFalse();
         AssertThat(result!.GetWidth()).IsEqual(4);
         AssertThat(result.GetHeight()).IsEqual(4);

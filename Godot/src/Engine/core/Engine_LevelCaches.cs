@@ -47,6 +47,8 @@ public static class Engine_LevelCaches
 			int defaultBudgetMb = Engine_MemoryTier.EffectiveTier == MemoryTier.Medium
 				? 256
 				: ResolveDefaultRegionCacheBudgetMb(Refii.Textures.Engine_TextureUpload.IsD3D12Driver);
+			defaultBudgetMb = Refii.Textures.Engine_TextureBudget.KeptBetweenLevelsMegabytes(
+				Refii.Textures.Engine_TextureBudget.Current, defaultBudgetMb);
 			int budgetMb = defaultBudgetMb;
 			try
 			{

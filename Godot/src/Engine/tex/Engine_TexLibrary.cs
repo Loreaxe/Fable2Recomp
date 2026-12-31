@@ -490,7 +490,8 @@ public static class Engine_TexLibrary
 				return new PreparedTexture(null, decodedAlpha);
 			}
 
-			return new PreparedTexture(image, decodedAlpha, memKey, path, semantic, read, enhanced, temporary);
+			image = temporary.Own(Engine_TextureBudget.Fit(image, semantic));
+			return new PreparedTexture(image!, decodedAlpha, memKey, path, semantic, read, enhanced, temporary);
 		}
 		catch
 		{
@@ -893,6 +894,7 @@ public static class Engine_TexLibrary
 				continue;
 			}
 
+			image = Fitted(image, entry.Semantic);
 			Engine_TextureUpload.SetImage(texture, image, world: true, allowD3D12Replace: false);
 			long refreshedBytes = Math.Max(256L, image.GetDataSize());
 			Engine_TextureUpload.RetireTransientImage(image);
@@ -1279,9 +1281,10 @@ public static class Engine_TexLibrary
 	/// It also deliberately does NOT touch the live map. A prebuilt entry that pinned itself would
 	/// leave the whole game's textures resident before the player had loaded a level.
 	/// </remarks>
+	/// <param name="ground">See <see cref="EnhanceDecoded"/>.</param>
 	/// <returns>True when something was decoded or enhanced; false when the source is unreadable.</returns>
 	public static bool PrebuildTexture(
-		string virtualPath, TexSemantic semantic, Func<string, byte[]?> read)
+		string virtualPath, TexSemantic semantic, Func<string, byte[]?> read, bool ground = false)
 	{
 		if (string.IsNullOrWhiteSpace(virtualPath))
 		{
@@ -1312,7 +1315,7 @@ public static class Engine_TexLibrary
 		string baseCacheKey = sanitizeTex ? baseKey + AuthoredTextureFixSuffix : baseKey;
 		// Already built, as nearly every texture is on a boot after the first: no need for the pixels.
 		if (Engine_TexCache.TryPeek(baseCacheKey, out int width, out int height) &&
-			EnhancementIsCached(source, width, height, semantic, path))
+			EnhancementIsCached(source, width, height, semantic, path, ground))
 		{
 			return true;
 		}
@@ -1326,7 +1329,7 @@ public static class Engine_TexLibrary
 
 		// EnhanceDecoded is a no-op when the setting is off or the policy declines, and it stores
 		// its own result, so dispose whatever temporary Image it returns immediately.
-		using Image? enhanced = EnhanceDecoded(source, original, semantic, hasAlpha, path);
+		using Image? enhanced = EnhanceDecoded(source, original, semantic, hasAlpha, path, ground: ground);
 		return true;
 	}
 
@@ -3071,6 +3074,10 @@ public static class Engine_TexLibrary
 				produced = job.Kind == JobKind.Enhance
 					? Enhance(job.Entry)
 					: Decode(job.Entry.Path, job.Entry.Semantic, job.Entry.Read, out _);
+				if (produced is not null)
+				{
+					produced = Fitted(produced, job.Entry.Semantic);
+				}
 			}
 			catch (Exception e)
 			{
@@ -3282,9 +3289,13 @@ public static class Engine_TexLibrary
 	/// is a decode cost and a quality loss for a caller that is only going to call
 	/// <c>Decompress</c> on it — which is exactly what the SWF rasterizer's sampler does.
 	/// </param>
+	/// <param name="ground">
+	/// For a layer of the ground, enhanced at every <see cref="Engine_TextureBudget"/>: its array is one
+	/// size whatever goes in, so a plainer source would look worse and save nothing.
+	/// </param>
 	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
 	private static bool EnhancementIsCached(
-		byte[] source, int width, int height, TexSemantic semantic, string? path = null)
+		byte[] source, int width, int height, TexSemantic semantic, string? path = null, bool ground = false)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3292,7 +3303,7 @@ public static class Engine_TexLibrary
 			return true;
 		}
 
-		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
+		int scale = Engine_TexSemantic.TargetScale(width, height, PolicyFor(semantic, ground));
 		bool sanitizeTex = !string.IsNullOrEmpty(path) &&
 			Refii.Core.Engine_TitleGame.Active.Rig.NeedsAuthoredTextureSanitization(path);
 		string backendId = sanitizeTex ? backend.Id + AuthoredTextureFixSuffix : backend.Id;
@@ -3308,7 +3319,8 @@ public static class Engine_TexLibrary
 		string label,
 		bool compress = true,
 		bool cacheOnly = false,
-		string? baseKey = null)
+		string? baseKey = null,
+		bool ground = false)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3316,7 +3328,7 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		TexPolicy policy = Engine_TexSemantic.For(semantic);
+		TexPolicy policy = PolicyFor(semantic, ground);
 		int scale = Engine_TexSemantic.TargetScale(
 			original.GetWidth(), original.GetHeight(), policy);
 		if (scale <= 1)
@@ -3434,6 +3446,21 @@ public static class Engine_TexLibrary
 	/// </summary>
 	private static string Normalise(string virtualPath) =>
 		virtualPath.Replace('\\', '/').TrimStart('/');
+
+	private static TexPolicy PolicyFor(TexSemantic semantic, bool ground) =>
+		ground ? Engine_TexSemantic.For(semantic, TextureBudgetLevel.Full) : Engine_TexSemantic.For(semantic);
+
+	/// <summary><see cref="Engine_TextureBudget.Fit"/> for an image nobody else holds: the larger one goes.</summary>
+	private static Image Fitted(Image image, TexSemantic semantic)
+	{
+		Image fitted = Engine_TextureBudget.Fit(image, semantic);
+		if (!ReferenceEquals(fitted, image))
+		{
+			image.Dispose();
+		}
+
+		return fitted;
+	}
 
 	private static string MemKey(string path, TexSemantic semantic) =>
 		$"{path} {(int)semantic}";

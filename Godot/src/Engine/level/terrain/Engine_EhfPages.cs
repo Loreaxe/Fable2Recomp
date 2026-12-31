@@ -84,6 +84,15 @@ public static class Engine_EhfPages
                 return false;
             }
 
+            // The same picture at half the size, by the same coordinates: enough for a card with little memory.
+            int smaller = Refii.Textures.Engine_TextureBudget.FarPage(
+                Refii.Textures.Engine_TextureBudget.Current, patch.Pages.Count);
+            if (smaller != 0 &&
+                Engine_EhfAtlas.TryDecodeAt(ehf, (int)patch.Pages[smaller].Offset, out EhfAtlasImage half, out _))
+            {
+                page = half;
+            }
+
             int cx0 = (int)MathF.Round((patch.AabbMin[0] - heights.OriginX) / chunkSize);
             int cy0 = (int)MathF.Round((patch.AabbMin[1] - heights.OriginZ) / chunkSize);
             int cxs = Math.Max(1, (int)MathF.Round((patch.AabbMax[0] - patch.AabbMin[0]) / chunkSize));

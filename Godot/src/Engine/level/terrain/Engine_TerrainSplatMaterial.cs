@@ -455,7 +455,7 @@ public static partial class Engine_TerrainSplatMaterial
                 Image? enhanced = temporary.Own(Engine_TexLibrary.EnhanceDecoded(
                     bytes, image,
                     normalMap ? TexSemantic.Normal : TexSemantic.Albedo,
-                    hasAlpha, normalized));
+                    hasAlpha, normalized, ground: true));
                 result = ToRgba(enhanced ?? image, normalized);
             }
         }
