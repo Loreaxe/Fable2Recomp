@@ -2252,11 +2252,11 @@ public static class Engine_LevelStaticLighting
 		}
 
 		Engine_BakedLightTable.BindBakedContainer(container);
-		RenderingServer.GlobalShaderParameterSet(ParamIndirection, container.RuntimeIndirectionTex);
-		RenderingServer.GlobalShaderParameterSet(ParamIndoor, container.RuntimeIndoorTex);
-		RenderingServer.GlobalShaderParameterSet(ParamNight, container.RuntimeNightTex);
-		RenderingServer.GlobalShaderParameterSet(ParamSky, container.RuntimeSkyTex);
-		RenderingServer.GlobalShaderParameterSet(ParamDir, container.RuntimeDirTex);
+		RenderingServer.GlobalShaderParameterSet(ParamIndirection, container.RuntimeIndirectionTex!);
+		RenderingServer.GlobalShaderParameterSet(ParamIndoor, container.RuntimeIndoorTex!);
+		RenderingServer.GlobalShaderParameterSet(ParamNight, container.RuntimeNightTex!);
+		RenderingServer.GlobalShaderParameterSet(ParamSky, container.RuntimeSkyTex!);
+		RenderingServer.GlobalShaderParameterSet(ParamDir, container.RuntimeDirTex!);
 		RenderingServer.GlobalShaderParameterSet(ParamLightGrid0, container.RuntimeLightGrid0Tex!);
 		RenderingServer.GlobalShaderParameterSet(ParamLightGrid1, container.RuntimeLightGrid1Tex!);
 		_boundLightGridMin = new Vector4(
