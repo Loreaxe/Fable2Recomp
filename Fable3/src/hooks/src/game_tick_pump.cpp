@@ -48,6 +48,7 @@
 #include "core/payload_bridge.h"
 #include "entity_step_publisher.h"
 #include "keyboard_ui.h"
+#include "level_requests.h"
 #include "mod_lua.h"
 #include "../../vfs/include/fable3_guest_build.h"
 
@@ -359,6 +360,7 @@ REX_EXTERN(rex_App_TickInput) {
   // A fault on this thread needs a stack to run its handler on; guest threads get none.
   refii_bridge_ensure_alternate_signal_stack();
 
+  refii::fable3::PumpLevelRequests(ctx, base);
   DrainPostedActions(ctx, base);
   refii::fable3::PumpSaveMenuRow(ctx, base);
   refii::fable3::PumpTopBox(ctx, base);

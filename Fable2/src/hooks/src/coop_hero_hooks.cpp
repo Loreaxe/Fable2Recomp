@@ -640,9 +640,9 @@ bool RefiiCoopActivateCameraAsJoiner() { return g_activate_as_joiner; }
 // local player's manager (`bl lhEntity_UpdateTransform` 0x823D64DC / 0x8245DABC, then `li r11,6`). So
 // a snap that would run camera Lua on the joiner while its queued CmdLevelChange (vtable 0x820AECE8,
 // state word +0x2C, set 1 by the constructor 0x823D56BC / 0x8245CC9C) is still in states 1..3 is not
-// run. Every command on the published flow's stack (hooks/game_flow_stated.h) is asked, as Debug.IsLevelLoading
-// walks the whole queue (0x82350128..0x8235014C / 0x8234A0D0..): World_RequestLevelChange queues a command in
-// front of it. The state word has no getter: the constructor and Update's own stores write it.
+// run. Every command on the published flow's stack (hooks/game_flow_stated.h) is asked, not only the top one as
+// Debug.IsLevelLoading does (0x82350128..0x8235014C / 0x8234A0D0..): another mode can lie over the level change.
+// The state word has no getter: the constructor and Update's own stores write it.
 extern "C" int RefiiCoopSnapWaitsForLevel(uint8_t* base, uint32_t manager) {
   if (base == nullptr || !Plausible(manager) || !IsJoiner(base)) {
     return 0;

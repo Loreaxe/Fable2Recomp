@@ -115,6 +115,9 @@ set(REFIII_HOOK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_guard.cpp
     # A level load dropped during its engine_data load ends that load too.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/engine_data_load.cpp
+    # A level change asked for while another one runs waits for it.
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/level_requests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/level_requests.h
     # The disc's AI: the deferred bot deletes flushed blocking at load, save and unload, and the
     # pathfinder worker passing over an entry no longer queued, as title update 3 does.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/bot_flush_hooks.cpp

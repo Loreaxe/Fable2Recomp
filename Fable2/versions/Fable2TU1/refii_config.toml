@@ -11838,6 +11838,7 @@
 0x82A51A60 = { name = "rex_lhEngineData_StepLoad" }
 0x82A51BA0 = { name = "rex_lhEngineData_AdvanceLoad" }
 0x82AB9708 = { name = "rex_lhEngineData_DropAll" }
+0x82350B20 = { name = "rex_World_RequestLevelChange" }
 0x82A67188 = { name = "rex_lhTextureStreamJob_PublishMipResidency" }
 0x82B3DE48 = { name = "rex_lhCharString_OperatorNotEqual" }
 0x82B48CB8 = { name = "rex_lhVFS_RequestManager_SubmitRequest" }

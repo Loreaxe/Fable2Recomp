@@ -125,6 +125,8 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     ${REFII_VFS_ROOT}/src/hooks/engine_preload_gate.cpp
     # A level load dropped during its engine_data load ends that load too.
     ${REFII_VFS_ROOT}/src/hooks/engine_data_load.cpp
+    # A level change asked for while another one runs waits for it.
+    ${REFII_VFS_ROOT}/src/hooks/level_requests.cpp
     ${REFII_VFS_ROOT}/src/hooks/options_levels_stated.cpp
     ${REFII_VFS_ROOT}/src/hooks/rumble_stated.cpp
     ${REFII_VFS_ROOT}/src/hooks/screen_fade_stated.cpp

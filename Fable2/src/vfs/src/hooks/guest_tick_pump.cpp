@@ -77,6 +77,7 @@
 #include "hooks/gui_screen_stubs.h"
 #include "hooks/hud_presentation_stated.h"
 #include "hooks/keyboard_ui.h"
+#include "hooks/level_requests.h"
 #include "hooks/page_fills_stated.h"
 #include "hooks/item_rows_stated.h"
 #include "hooks/menu_box_stated.h"
@@ -7982,6 +7983,7 @@ void OnGuestTick(PPCContext& ctx, uint8_t* base) {
   StateMenuOwner(ctx, base);
   refii_bridge_note_coop_split_in_effect(RefiiCoopSplitScreen());
 
+  PumpLevelRequests(ctx, base);
   DrainOnGuestThread(ctx, base, DrainPass::kTick);
   AskForQuickWheelAgain(ctx, base);
 
