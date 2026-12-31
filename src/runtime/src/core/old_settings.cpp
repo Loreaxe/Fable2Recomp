@@ -299,7 +299,13 @@ rex::Result<void> CarryOverOldSettings(rex::SettingsRegistry& settings,
   if (megabytes < 1 || megabytes > 100) {
     megabytes = kOldLogFileMegabytes;
   }
-  // The title layer: a player who writes log.folder_budget itself wins.
+  // 0.10 wrote every line of the log out at once, and its interval was off (0 in every file the
+  // launcher writes). 0.16 waits for a warning or for its interval, so with the 0 carried over the
+  // last lines before a crash never reached the file.
+  if (auto set = settings.SetText(SettingLayer::kTitle, "log.flush_level", "info"); !set) {
+    return set;
+  }
+  // The title layer: a player who writes log.folder_budget or log.flush_level itself wins.
   return settings.SetText(SettingLayer::kTitle, "log.folder_budget",
                           std::to_string(files * megabytes * 1024 * 1024));
 }

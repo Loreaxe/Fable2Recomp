@@ -1966,6 +1966,33 @@ void TestOldSettingsReachTheirNewNames() {
   std::filesystem::remove(file);
 }
 
+/// The last lines before a crash are the ones a bug report needs, so they may not wait in memory:
+/// with the file of an older version, with a new one and without any.
+void TestTheLogIsWrittenAtOnce() {
+  struct Log final : rex::SettingOwner {
+    Log() : rex::SettingOwner("log") {}
+    REX_SETTING(std::string, flush_level, "warn", "test");
+    REX_SETTING(int32_t, flush_interval, 1, "test");
+  };
+  const std::filesystem::path file = std::filesystem::current_path() / "refii_log_flush_test.toml";
+  rex::SettingsRegistry& settings = rex::GetSettingsRegistry();
+  for (const char* text : {static_cast<const char*>(nullptr), "vsync = true\n",
+                           "log_flush_interval = 0\n"}) {
+    std::filesystem::remove(file);
+    if (text != nullptr) {
+      std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+    }
+    Log log;
+    assert(settings.Register(log).has_value());
+    assert(refii::settings::CarryOverOldSettings(settings, file).has_value());
+    if (text != nullptr) {
+      assert(settings.Load(file, rex::SettingLayer::kFile).has_value());
+    }
+    assert(log.flush_level.Get() == "info");
+  }
+  std::filesystem::remove(file);
+}
+
 /// Without kernel.single_profile the saves lie in a folder named after the player's XUID, which RexNet
 /// changes: a player would find no saves after the first online start.
 void TestSavesNeverMoveWithTheXuid() {
@@ -2274,6 +2301,7 @@ int main() {
   TestTheTitlesSaveFolder();
   TestOldSettingsAreRead();
   TestOldSettingsReachTheirNewNames();
+  TestTheLogIsWrittenAtOnce();
   TestSavesNeverMoveWithTheXuid();
   TestPortsFollowTheOnlineSwitch();
   TestTheOnlineSwitchInEveryFile();

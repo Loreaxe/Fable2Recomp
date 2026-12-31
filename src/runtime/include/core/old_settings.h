@@ -30,6 +30,8 @@ std::map<std::string, std::string, std::less<>> ReadFlatSettings(const std::file
 /// - `log_file` is a path: the SDK takes it apart into a folder and a name.
 /// - `log_max_files` and `log_max_file_size_mb` become the space old logs may take.
 /// - `gpu_plugin` becomes the choice of a graphics driver.
+///
+/// With or without a file, each line of the log is written out at once, as 0.10 did.
 [[nodiscard]] rex::Result<void> CarryOverOldSettings(rex::SettingsRegistry& settings,
                                                      const std::filesystem::path& file);
 
