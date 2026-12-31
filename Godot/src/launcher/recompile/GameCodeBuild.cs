@@ -1432,7 +1432,7 @@ public static class GameCodeBuild
 
 		if (File.Exists(Path.Combine(StdCxxDirectory, "order.txt")))
 		{
-			text.Append("link=-nostdlib++\nlink=-lstdc++\n");
+			text.Append("link=-nostdlib++\n");
 		}
 
 		return CompileCache.HashText(text.ToString());
@@ -3844,10 +3844,14 @@ public static class GameCodeBuild
 			arguments.Add(found);
 		}
 
+		// NO -lstdc++: zig takes that name for its own libc++ and links libc++abi and an unwinder of its
+		// own into the module. A guest thread is stopped by an exception the shipped libraries throw;
+		// passing a hook's frame, it then reached that second unwinder, which cannot read the first
+		// one's state, and the process died (Fable 3's title, on every quit). Left undefined, these
+		// symbols come from the libstdc++ and libgcc_s that librexkernel loads: one of each.
 		if (StandardLibraryFlags(zig).Count > 0)
 		{
 			arguments.Add("-nostdlib++");
-			arguments.Add("-lstdc++");
 		}
 
 		(int code, string output) = await RunCaptureAsync(
