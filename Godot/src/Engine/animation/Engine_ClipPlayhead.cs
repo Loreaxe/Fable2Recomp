@@ -21,7 +21,8 @@ namespace Refii.Animations;
 /// put the clip at (`sub_82200F60` SetTime), not drift; so is a stated cut (`sub_822B4970` writes
 /// previous and current the same) and the first sight of a clip. A one-shot clip that runs forward
 /// that far within one tick, its previous time still the last stated one, is not a re-time: the
-/// guest draws the whole way there across the tick, and so does the playhead.
+/// guest draws the whole way there across the tick, and so does the playhead. The same holds for a
+/// one-shot that entered far in and whose second pair leads back to its start.
 /// </remarks>
 public sealed class Engine_ClipPlayhead
 {
@@ -75,6 +76,19 @@ public sealed class Engine_ClipPlayhead
 	/// <summary>The tick a stated leap arrives on its current time; NaN while none is running.</summary>
 	private double _leapEnd = double.NaN;
 
+	/// <summary>The clip time the leap goes to.</summary>
+	private double _leapTo;
+
+	/// <summary>The leap leads back: the clip plays on from there, so the next pair does not end it.</summary>
+	private bool _leapBack;
+
+	/// <summary>
+	/// The clip's only pair so far put a one-shot past <see cref="RestartSeconds"/> on its first tick.
+	/// The hero's half turns start so in about every second turn: 0.52 s of a 0.57 s clip, and back
+	/// near its start on the next tick.
+	/// </summary>
+	private bool _enteredFarIn;
+
 	/// <summary>Re-times taken (first sights and cuts excluded); run total, for the debug channel.</summary>
 	public static long Restarts;
 
@@ -106,6 +120,8 @@ public sealed class Engine_ClipPlayhead
 		}
 
 		_sameReadTick = 0.0;
+		bool enteredFarIn = _enteredFarIn;
+		_enteredFarIn = false;
 		_length = length;
 		_loop = loop && length > 0.0;
 		double rawPrevious = previous;
@@ -153,7 +169,7 @@ public sealed class Engine_ClipPlayhead
 		}
 
 		bool continues = Started && !cut && !_loop && System.Math.Abs(previous - _current) < 1e-4;
-		if (current != _current)
+		if (current != _current && !(continues && _leapBack))
 		{
 			_leapEnd = double.NaN;
 		}
@@ -170,19 +186,24 @@ public sealed class Engine_ClipPlayhead
 			// `Reference(drawTick)` starts in exact sub-tick phase lockstep from frame 1.
 			step = 1.0 / TicksPerSecond;
 			cut = true;
+			_enteredFarIn = !Started && !_loop && current >= RestartSeconds;
 		}
 		else
 		{
 			step = Gap(current - previous) / span;
 			if (!(step >= -RestartSeconds) || step >= RestartSeconds)
 			{
-				if (continues && step > 0.0)
+				// Backward only from such an entry: every other step back is a restart, taken at once.
+				if (continues && (step > 0.0 || enteredFarIn))
 				{
 					_leapEnd = stamp;
+					_leapTo = current;
+					_leapBack = step < 0.0;
 				}
 				else
 				{
 					cut = true;
+					_leapEnd = double.NaN;
 				}
 
 				step = 0.0;
@@ -255,8 +276,8 @@ public sealed class Engine_ClipPlayhead
 	}
 
 	/// <summary>
-	/// Moves a stated leap on by <paramref name="ticks"/>, so that it arrives on the guest's current
-	/// time at the tick that stated it. False when none is running.
+	/// Moves a stated leap on by <paramref name="ticks"/>, so that it arrives on the time it was stated
+	/// for at the tick that stated it. False when none is running.
 	/// </summary>
 	private bool AdvanceLeap(double ticks, double drawTick)
 	{
@@ -268,11 +289,11 @@ public sealed class Engine_ClipPlayhead
 		double remaining = _leapEnd - drawTick + ticks;
 		if (remaining > ticks)
 		{
-			Time += (_current - Time) * ticks / remaining;
+			Time += (_leapTo - Time) * ticks / remaining;
 		}
 		else
 		{
-			Time = _current;
+			Time = Reference(drawTick);
 			_leapEnd = double.NaN;
 		}
 

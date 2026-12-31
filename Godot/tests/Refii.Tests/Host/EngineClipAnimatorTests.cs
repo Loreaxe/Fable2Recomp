@@ -276,6 +276,64 @@ public class EngineClipAnimatorTests
         AssertThat(Math.Abs(playhead.Rate - 1.0) < 1e-4).IsTrue();
     }
 
+    [TestCase(30)]
+    [TestCase(60)]
+    [TestCase(144)]
+    public void TestTurnThatEntersAtItsEndRunsBackOverItsTick(int framesPerSecond)
+    {
+        // The hero's half turn as recorded: the new clip is first seen at 0.5245 s of 0.567 s and is
+        // near its start on the next tick. The guest draws lerp(previous, current, alpha) between them.
+        double[] stated = { 0.0, 0.5245, 0.0711, 0.0961, 0.121 };
+        double ticksPerFrame = 15.0 / framesPerSecond;
+        var playhead = new Engine_ClipPlayhead();
+        double largestStep = 0.0;
+        for (int frame = 0; frame * ticksPerFrame < stated.Length - 1; ++frame)
+        {
+            int index = 1 + (int)(frame * ticksPerFrame);
+            double drawTick = 99.0 + (frame * ticksPerFrame);
+            double before = playhead.Time;
+            playhead.Observe(stated[index - 1], stated[index], tick: 99u + (uint)index, length: 0.567,
+                loop: false, cut: false, drawTick: drawTick);
+            double after = playhead.Advance(1.0 / framesPerSecond, drawTick);
+            if (frame > 0)
+            {
+                largestStep = Math.Max(largestStep, Math.Abs(after - before));
+            }
+        }
+
+        double share = (0.5245 - 0.0711) * ticksPerFrame;
+        AssertThat(largestStep < (share * 1.25) + 0.01)
+            .OverrideFailureMessage($"took {largestStep:0.000}s in one frame, a frame's share is {share:0.000}s").IsTrue();
+        AssertThat(Math.Abs(playhead.Time - 0.121) < 0.03)
+            .OverrideFailureMessage($"ended on {playhead.Time:0.000}s").IsTrue();
+    }
+
+    [TestCase]
+    public void TestRestartOfARunningOneShotIsStillTakenAtOnce()
+    {
+        // Entered at its start and played to 0.5 s, then put back to 0: a restart, not a way to draw.
+        var playhead = new Engine_ClipPlayhead();
+        const double tick = 1.0 / 15.0;
+        uint at = 100u;
+        for (int i = 0; i < 8; ++i, ++at)
+        {
+            playhead.Observe(i * tick, (i + 1) * tick, at, 0.8, false, false, at - 1.0);
+            playhead.Advance(tick, at - 1.0);
+        }
+
+        playhead.Observe(8 * tick, 0.0, at, 0.8, false, false, at - 0.75);
+        AssertThat(Math.Abs(playhead.Time) < 1e-6)
+            .OverrideFailureMessage($"drew {playhead.Time:0.000}s after the restart").IsTrue();
+
+        // An entry far in earns one step back on its second pair, not one later.
+        var late = new Engine_ClipPlayhead();
+        late.Observe(0.0, 0.5, 100u, 0.8, false, false, 99.0);
+        late.Observe(0.5, 0.55, 101u, 0.8, false, false, 100.0);
+        late.Observe(0.55, 0.0, 102u, 0.8, false, false, 101.25);
+        AssertThat(Math.Abs(late.Time) < 1e-6)
+            .OverrideFailureMessage($"drew {late.Time:0.000}s after the late restart").IsTrue();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void TestTurnTheGuestEndsEarlyIsSpreadOverItsTickInsteadOfOneFrame(bool fadesOut)
