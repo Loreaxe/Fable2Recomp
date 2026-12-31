@@ -125,28 +125,39 @@ function(refii_ensure_zig_cached platform arch cache_dir out_unpacked)
         message(STATUS "Downloading ${_file}")
         set(_url "https://ziglang.org/download/${REFII_ZIG_VERSION}/${_file}")
         set(_download "${_archive}.download")
-        file(DOWNLOAD "${_url}" "${_download}"
-             TLS_VERIFY ON
-             TIMEOUT 300
-             INACTIVITY_TIMEOUT 60
-             SHOW_PROGRESS
-             STATUS _status)
-        list(GET _status 0 _code)
-        list(GET _status 1 _reason)
-        if(_code EQUAL 60 AND CMAKE_HOST_WIN32)
-            set(_windows_curl "$ENV{SystemRoot}/System32/curl.exe")
-            if(EXISTS "${_windows_curl}")
-                message(STATUS "Retrying Zig download with the Windows certificate store")
-                execute_process(
-                    COMMAND "${_windows_curl}" --fail --location --silent --show-error
-                            --proto "=https" --proto-redir "=https" --tlsv1.2
-                            --connect-timeout 30 --max-time 300
-                            --output "${_download}" "${_url}"
-                    RESULT_VARIABLE _code
-                    ERROR_VARIABLE _reason
-                    TIMEOUT 310)
+        # Zig's own site can be slow for minutes (the archive is about 90 MiB): only a download that
+        # stands still is given up early, and it is tried again.
+        foreach(_try RANGE 1 3)
+            file(DOWNLOAD "${_url}" "${_download}"
+                 TLS_VERIFY ON
+                 TIMEOUT 1800
+                 INACTIVITY_TIMEOUT 60
+                 SHOW_PROGRESS
+                 STATUS _status)
+            list(GET _status 0 _code)
+            list(GET _status 1 _reason)
+            if(_code EQUAL 60 AND CMAKE_HOST_WIN32)
+                set(_windows_curl "$ENV{SystemRoot}/System32/curl.exe")
+                if(EXISTS "${_windows_curl}")
+                    message(STATUS "Retrying Zig download with the Windows certificate store")
+                    execute_process(
+                        COMMAND "${_windows_curl}" --fail --location --silent --show-error
+                                --proto "=https" --proto-redir "=https" --tlsv1.2
+                                --connect-timeout 30 --max-time 1800
+                                --output "${_download}" "${_url}"
+                        RESULT_VARIABLE _code
+                        ERROR_VARIABLE _reason
+                        TIMEOUT 1810)
+                endif()
             endif()
-        endif()
+            if("${_code}" STREQUAL "0")
+                break()
+            endif()
+            message(STATUS "Download ${_try} of 3 failed: ${_reason}")
+            if(_try LESS 3)
+                execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 15)
+            endif()
+        endforeach()
         if(NOT "${_code}" STREQUAL "0")
             file(REMOVE "${_download}")
             message(FATAL_ERROR "Could not download ${_file}: ${_reason}")
