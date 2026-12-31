@@ -109,6 +109,20 @@ public static partial class HostBridge
 			: 0u;
 	}
 
+	/// <summary>Floats per sphere of <see cref="GetClassicFable3ShadowSpheres"/>.</summary>
+	public const int ClassicFable3ShadowSphereStride = 10;
+
+	/// <summary>
+	/// Fable 3's, which states a contrast per sphere: as <see cref="GetClassicShadowSpheres"/>, then
+	/// the previous and the newest contrast. None from a bridge that does not have it.
+	/// </summary>
+	public static uint GetClassicFable3ShadowSpheres(float[] into)
+	{
+		return IsGuestUp
+			? TryNative(ref _fable3ShadowSpheresMissing, into, static a => RefiiHostGetClassicFable3ShadowSpheres(a, (uint)a.Length), 0u)
+			: 0u;
+	}
+
 	/// <summary>Floats per FX mesh in <see cref="GetFxMeshes"/>.</summary>
 	public const int FxMeshFloats = 24;
 
@@ -1036,6 +1050,9 @@ public static partial class HostBridge
 	[DllImport(Library)]
 	private static extern uint RefiiHostGetClassicShadowSpheres([Out] float[] outFloats, uint capacity);
 
+	[DllImport(Library)]
+	private static extern uint RefiiHostGetClassicFable3ShadowSpheres([Out] float[] outFloats, uint capacity);
+
 	/// <summary>Matches native <c>RefiiLightStateChangeEvent</c> (32 bytes) in <c>payload_bridge.h</c>.</summary>
 	[StructLayout(LayoutKind.Sequential)]
 	public struct LightStateChangeEvent
@@ -1129,6 +1146,7 @@ public static partial class HostBridge
 	private static bool _localLightsMissing;
 
 	private static bool _shadowSpheresMissing;
+	private static bool _fable3ShadowSpheresMissing;
 
 	private static bool _fxMeshesMissing;
 

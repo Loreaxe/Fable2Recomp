@@ -558,4 +558,9 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3Theme(float* /*out*/, ui
     return 0u;
 }
 
+/// Fable 3's shadow spheres with their own contrast; this title states none.
+REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3ShadowSpheres(float* /*out*/, uint32_t /*capacity*/) {
+    return 0u;
+}
+
 }  // namespace refii::fable2::bridge

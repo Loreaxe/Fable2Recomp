@@ -19,7 +19,11 @@ namespace Refii.Models;
 ///     g_Contrast (c46) = 0.25, g_Sphere (c31) = (centre, radius), g_InverseViewProjection, the
 ///     resolved depth (s13, 1 - z), VS 180 / PS 181 over a unit sphere scaled by the radius,
 ///     blended DESTCOLOR / ZERO with no depth write: a multiply of the scene.
-/// HERE: one node per sphere on the main view, its row carrying c31/c46/c47; Godot's own depth is
+/// FABLE 3 (`Render_ShadowSphere_Draw` 0x821F4078): the same draw, reach and fade on the registers of
+/// its own bank (<see cref="Registers"/>), with a contrast each sphere states: up to four of radius 0.3
+/// or 0.2 and contrast 0.3 about a creature's feet (`sub_821F51C0`), one of contrast 1 for an entity
+/// that names its own radius (`sub_82231308`).
+/// HERE: one node per sphere on the main view, its row carrying the sphere, contrast and intensity; Godot's own depth is
 /// the title's 1 - z. The two keyframes are blended by the playhead every drawn entity uses
 /// (Engine_DrawnFrame), where the title blends them by its render clock. Back faces with no depth
 /// test, so the sphere covers its pixels with the eye inside it too; the pixel shader decides
@@ -29,7 +33,7 @@ public partial class Engine_ClassicShadowSpheres : Node
 {
     private const float Reach = 20f;
     private const int MaxSpheres = 128;
-    private const int SphereRegister = 31, ContrastRegister = 46, IntensityRegister = 47;
+    private const float Fable2Contrast = 0.25f;
     private const string VertexEntry = "VSHADER_SPHERE_SSAO";
     private const string PixelEntry = "PSHADER_SPHERE_SSAO";
     private const string RenderMode =
@@ -38,7 +42,7 @@ public partial class Engine_ClassicShadowSpheres : Node
     private static readonly StringName RowName = "xr_light_row";
     private static readonly StringName InverseViewProjectionName = "ps_g_InverseViewProjection";
 
-    private readonly float[] _raw = new float[MaxSpheres * Refii.Host.HostBridge.ClassicShadowSphereStride];
+    private readonly float[] _raw = new float[MaxSpheres * Refii.Host.HostBridge.ClassicFable3ShadowSphereStride];
     private readonly List<(MeshInstance3D Node, int Row)> _pool = new();
     private readonly Vector4[] _inverse = new Vector4[4];
     private readonly Godot.Collections.Array _inverseRows = new() { Vector4.Zero, Vector4.Zero, Vector4.Zero, Vector4.Zero };
@@ -49,6 +53,12 @@ public partial class Engine_ClassicShadowSpheres : Node
 
     /// <summary>The live instance.</summary>
     public static Engine_ClassicShadowSpheres? Instance { get; private set; }
+
+    /// <summary>
+    /// The pixel registers of g_Sphere, g_Contrast and g_Intensity. Fable 3's bank keeps its screen
+    /// size (g_OneOverRenderTargetSize) where Fable 2's keeps the intensity.
+    /// </summary>
+    internal static (int Sphere, int Contrast, int Intensity) Registers(bool fable3) => fable3 ? (48, 77, 78) : (31, 46, 47);
 
     /// <summary>Spheres drawn on the last frame.</summary>
     public static int Drawn { get; private set; }
@@ -97,7 +107,10 @@ public partial class Engine_ClassicShadowSpheres : Node
     /// <summary>Draws this frame's spheres from the main camera. Main thread, after the frame feed.</summary>
     public void Pump(Camera3D camera)
     {
-        uint count = Refii.Host.HostBridge.GetClassicShadowSpheres(_raw);
+        bool fable3 = Engine_ClassicTokensFable3.Active;
+        uint count = fable3
+            ? Refii.Host.HostBridge.GetClassicFable3ShadowSpheres(_raw)
+            : Refii.Host.HostBridge.GetClassicShadowSpheres(_raw);
         if (count == 0 || !EnsureMaterial())
         {
             Hide(0);
@@ -120,7 +133,8 @@ public partial class Engine_ClassicShadowSpheres : Node
         Camera3D? secondCam = Engine_ClassicViews.Count > 1 ? Engine_ClassicViews.Camera(1) : null;
         bool hasSecond = secondCam is not null && GodotObject.IsInstanceValid(secondCam);
         Vector3 secondEye = hasSecond ? Engine_ClassicShadows.ToGuest(secondCam!.GlobalPosition) : eye;
-        const int s = Refii.Host.HostBridge.ClassicShadowSphereStride;
+        int s = fable3 ? Refii.Host.HostBridge.ClassicFable3ShadowSphereStride : Refii.Host.HostBridge.ClassicShadowSphereStride;
+        (int sphereRegister, int contrastRegister, int intensityRegister) = Registers(fable3);
         int used = 0;
         for (int i = 0; i < count; i++)
         {
@@ -144,12 +158,13 @@ public partial class Engine_ClassicShadowSpheres : Node
             }
             ++used;
             _four[0] = centre.X; _four[1] = centre.Y; _four[2] = centre.Z; _four[3] = radius;
-            Engine_ClassicConstants.SetRowBlock(true, row, SphereRegister, _four);
-            _four[0] = _four[1] = _four[2] = _four[3] = 0.25f;
-            Engine_ClassicConstants.SetRowBlock(true, row, ContrastRegister, _four);
+            Engine_ClassicConstants.SetRowBlock(true, row, sphereRegister, _four);
+            _four[0] = _four[1] = _four[2] = _four[3] =
+                fable3 ? Mathf.Lerp(_raw[at + 8], _raw[at + 9], alpha) : Fable2Contrast;
+            Engine_ClassicConstants.SetRowBlock(true, row, contrastRegister, _four);
             float intensity = Math.Clamp(Reach - distance, 0f, 1f);
             _four[0] = _four[1] = _four[2] = _four[3] = intensity;
-            Engine_ClassicConstants.SetRowBlock(true, row, IntensityRegister, _four);
+            Engine_ClassicConstants.SetRowBlock(true, row, intensityRegister, _four);
             node.GlobalTransform = new Transform3D(Basis.Identity.Scaled(new Vector3(radius, radius, radius)),
                 Engine_ClassicShadows.ToGodot(centre));
             node.Visible = true;

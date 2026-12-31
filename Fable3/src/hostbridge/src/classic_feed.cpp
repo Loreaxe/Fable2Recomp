@@ -596,6 +596,40 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3Theme(float* out, uint32
     return kWords;
 }
 
+/// The scene's shadow spheres (`Render_ShadowSphere_Draw` 0x821F4078, blended by sub_821F49D0): ten
+/// floats each, the previous centre and radius, the newest centre and radius, then the previous and the
+/// newest contrast, which this title states per sphere (update 55 +36: 0.3 at a creature's feet, 1 for
+/// an entity's own). Returns the spheres written.
+REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetClassicFable3ShadowSpheres(float* out, uint32_t capacity) {
+    constexpr uint32_t kStride = 10u;
+    const uint8_t* base = GuestBase();
+    if (out == nullptr || capacity < kStride || base == nullptr) {
+        return 0u;
+    }
+    const uint32_t scene = ClassicScene(base);
+    if (scene == 0u) {
+        return 0u;
+    }
+    uint32_t written = 0u;
+    ForEachTyped(base, scene, kShadowSphere, [&](uint32_t begin, uint32_t end) {
+        for (uint32_t at = begin; at + 4u <= end && (written + 1u) * kStride <= capacity; at += 4u) {
+            const uint32_t sphere = Word(base, at);
+            if (!Plausible(sphere)) {
+                continue;
+            }
+            float* o = out + written * kStride;
+            Floats(base, sphere + 176u, o, 3u);
+            Floats(base, sphere + 224u, o + 3, 1u);
+            Floats(base, sphere + 192u, o + 4, 3u);
+            Floats(base, sphere + 228u, o + 7, 1u);
+            Floats(base, sphere + 236u, o + 8, 2u);
+            ++written;
+        }
+        return true;
+    });
+    return written;
+}
+
 }  // extern "C"
 
 namespace refii::fable3::bridge {
