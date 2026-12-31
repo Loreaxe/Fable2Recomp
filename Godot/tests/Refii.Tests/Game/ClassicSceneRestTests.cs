@@ -587,6 +587,51 @@ public class ClassicSceneRestTests
 		AssertThat(Engine_SceneTextureRest.Settled).IsTrue();
 	}
 
+	private sealed class SlowEnhancer : ITexUpscaler
+	{
+		public string Id => "slow" + System.Environment.ProcessId;
+
+		public bool TryUpscale(Image source, TexFilterClass filter, int scale, out Image? result)
+		{
+			Thread.Sleep(50);
+			result = (Image)source.Duplicate();
+			result.Resize(source.GetWidth() * scale, source.GetHeight() * scale, Image.Interpolation.Nearest);
+			return true;
+		}
+	}
+
+	/// <summary>The textures are back before their enhanced versions are made: the shutter can tell.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheShutterKnowsOfEnhancedVersionsOnTheirWay()
+	{
+		Engine_TextureBudget.SetForTests(TextureBudgetLevel.Full);
+		Engine_TexEnhance.Register(new SlowEnhancer());
+		Engine_TexEnhance.SetEnabled(true);
+		try
+		{
+			Engine_SceneTextureRest.Begin(true, d3D12: false);
+			var all = Enumerable.Range(0, 12).Select(i => Get($"art/enhanced{i}.tex")).ToList();
+			Engine_SceneTextureRest.Turn(false);
+			Until(() => Engine_SceneTextureRest.Settled, "it never settled");
+			AssertThat(all.All(texture => texture.GetWidth() > 256)).IsFalse();
+			AssertThat(Engine_TexLibrary.Enhancing).IsTrue();
+			var clock = Stopwatch.StartNew();
+			while (Engine_TexLibrary.Enhancing && clock.Elapsed.TotalSeconds < 20)
+			{
+				Engine_TexLibrary.Pump();
+				Thread.Sleep(1);
+			}
+			AssertThat(all.All(texture => texture.GetWidth() > 256)).IsTrue();
+		}
+		finally
+		{
+			Engine_TexEnhance.SetEnabled(false);
+			Engine_TexEnhance.Register(null);
+			Engine_TextureBudget.SetForTests(null);
+		}
+	}
+
 	// ---------------------------------------------------------------- the frame's share
 
 	/// <summary>A slow frame takes one texture and no more; without a limit all go.</summary>

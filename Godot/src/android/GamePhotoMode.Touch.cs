@@ -61,7 +61,7 @@ public partial class GamePhotoMode
     /// <summary>States where the panel stands for the touch layer (<see cref="PanelRect"/>).</summary>
     private void StatePanel()
     {
-        PanelShown = Active && !_capturing && _controls is { Visible: true } && _nativeControls is not null;
+        PanelShown = Active && !Capturing && _controls is { Visible: true } && _nativeControls is not null;
         Rect2? rect = PanelShown ? PanelRectFor(GetViewport().GetVisibleRect().Size, _nativeControls!.HelpOpen) : null;
         PanelRect = rect;
     }

@@ -18,6 +18,9 @@ public sealed class Engine_PhotoMode
     public float this[int setting] => _values[setting];
     public int Filter => (int)_values[0];
 
+    /// <summary>While it holds, no setting changes: the photo is of what was chosen when it was pressed.</summary>
+    public Engine_PhotoShutter Shutter { get; } = new();
+
     public Engine_PhotoMode() => Reset(60);
 
     public bool TogglePressed(bool keyboard, bool leftStick, bool rightStick)
@@ -30,6 +33,7 @@ public sealed class Engine_PhotoMode
 
     public void Reset(float fov)
     {
+        if (Shutter.Holds) return;
         _values[0] = 0;
         _values[1] = float.IsFinite(fov) ? Math.Clamp(fov, Minimum[1], Maximum[1]) : 60;
         _values[2] = 0;
@@ -41,11 +45,14 @@ public sealed class Engine_PhotoMode
         Selected = 0;
     }
 
-    public void Select(int direction) => Selected = (Selected + Math.Sign(direction) + Settings.Length) % Settings.Length;
+    public void Select(int direction)
+    {
+        if (!Shutter.Holds) Selected = (Selected + Math.Sign(direction) + Settings.Length) % Settings.Length;
+    }
 
     public void Adjust(int setting, int direction)
     {
-        if ((uint)setting >= _values.Length || direction == 0) return;
+        if ((uint)setting >= _values.Length || direction == 0 || Shutter.Holds) return;
         float next = _values[setting] + Steps[setting] * Math.Sign(direction);
         _values[setting] = setting == 0
             ? ((int)next + Filters.Length) % Filters.Length

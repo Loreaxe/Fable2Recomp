@@ -790,6 +790,18 @@ public static class Engine_TexLibrary
 		return applied;
 	}
 
+	/// <summary>Whether enhanced versions are being made, or made and not uploaded yet.</summary>
+	public static bool Enhancing
+	{
+		get
+		{
+			lock (Gate)
+			{
+				return InFlight.Count > 0 || !Completions.IsEmpty;
+			}
+		}
+	}
+
 	/// <summary>How many textures the library holds by path.</summary>
 	internal static int LiveCount
 	{

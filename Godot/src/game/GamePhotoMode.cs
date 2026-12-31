@@ -38,7 +38,7 @@ public partial class GamePhotoMode : Node
     /// </summary>
     public static bool PadComboOpens => !Refii.Mods.ModWheel.TopTaken;
 
-    /// <summary>Whether a photo is being taken: every overlay must be off the screen.</summary>
+    /// <summary>Whether the picture is being taken: every overlay must be off the screen.</summary>
     public static bool Capturing { get; private set; }
 
     private readonly Engine_PhotoMode _settings = new();
@@ -76,7 +76,9 @@ public partial class GamePhotoMode : Node
     private uint _held;
     private double _repeat;
     private bool _closeRequested;
-    private bool _capturing;
+
+    /// <summary>From the shutter's press until the photo is saved (<see cref="Engine_PhotoShutter"/>).</summary>
+    private bool _capturing => _settings.Shutter.Holds;
     private int _generation;
 
     public static string? KeyLabel(string button) => button switch
@@ -157,11 +159,15 @@ public partial class GamePhotoMode : Node
             Close();
             return;
         }
-        if (toggle) _closeRequested = true;
+        if (toggle)
+        {
+            _settings.Shutter.Cancel();
+            _closeRequested = true;
+        }
         uint buttons = live ? ReadActions(pad) : 0;
         uint pressed = buttons & ~_held;
         _held = buttons;
-        if ((pressed & 2) != 0 && _nativeControls?.HelpOpen != true) _closeRequested = true;
+        if ((pressed & 2) != 0 && _nativeControls?.HelpOpen != true) Leave();
         if (_closeRequested)
         {
             if (!key && !left && !right && buttons == 0 && !_capturing) Close();
@@ -179,8 +185,17 @@ public partial class GamePhotoMode : Node
         // A tap on the camera from the touch controls (GamePhotoMode.Touch.cs).
         ShowRequestedPanel();
         StatePanel();
+        if (_capturing)
+        {
+            HoldStill();
+            return;
+        }
         if (HandleHelpActions(pressed)) return;
-        if ((pressed & 1) != 0) _ = Capture();
+        if ((pressed & 1) != 0)
+        {
+            _ = Capture();
+            if (_capturing) return;
+        }
         if ((pressed & 4) != 0) ResetView();
         if ((pressed & 8) != 0) ToggleControls();
         uint navigation = buttons & 0xFF0;
@@ -199,6 +214,20 @@ public partial class GamePhotoMode : Node
             RefreshSettings();
         }
         MoveCamera(pad, seconds, left);
+    }
+
+    /// <summary>The exit button: while the shutter waits it only takes the photo back, else it closes photo mode.</summary>
+    private void Leave()
+    {
+        if (!_settings.Shutter.Cancel()) _closeRequested = true;
+    }
+
+    /// <summary>Between the press and the photo the camera stays, and what the player does meanwhile is not made up for later.</summary>
+    private void HoldStill()
+    {
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        _mouseLook = _touchLook = Vector2.Zero;
+        _repeat = 0.32;
     }
 
     private bool HandleHelpActions(uint pressed)
@@ -343,7 +372,7 @@ public partial class GamePhotoMode : Node
         _session = null;
         _camera = null;
         _mouseLook = Vector2.Zero;
-        _capturing = false;
+        _settings.Shutter.End();
         Capturing = false;
         Active = false;
         StatePanel();
@@ -365,15 +394,16 @@ public partial class GamePhotoMode : Node
                  input is InputEventJoypadMotion axis && Math.Abs(axis.AxisValue) > 0.5f)
             Engine_UiInputMode.KeyboardMouse = false;
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click &&
-            _controls is { Visible: true } && _nativeControls is not null && _uiCamera is not null && !_capturing)
+            _controls is { Visible: true } && _nativeControls is not null && _uiCamera is not null)
         {
             Vector3 at = _uiCamera.ProjectRayOrigin(click.Position) - _nativeControls.Position;
             int action = _nativeControls.ActionAt(new Vector2(at.X, at.Y));
-            if (action is >= 0 and < 16) Adjust(action / 2, action % 2 == 0 ? -1 : 1);
+            if (action == 19) Leave();
+            else if (_capturing) { } // the photo is on its way
+            else if (action is >= 0 and < 16) Adjust(action / 2, action % 2 == 0 ? -1 : 1);
             else if (action == 16) _ = Capture();
             else if (action == 17) ResetView();
             else if (action == 18) ToggleControls();
-            else if (action == 19) _closeRequested = true;
             else if (action == 20) SetHelpOpen(true);
             else if (action == 21) SetHelpOpen(false);
             GetViewport().SetInputAsHandled();
@@ -403,6 +433,7 @@ public partial class GamePhotoMode : Node
 
     private void ResetView()
     {
+        if (_capturing) return;
         _settings.Reset(_originalFov);
         _position = _originalTransform.Origin;
         Vector3 angles = _originalTransform.Basis.GetEuler();
@@ -492,16 +523,14 @@ public partial class GamePhotoMode : Node
 
     private async Task Capture()
     {
-        if (!Active || _capturing || _controls is null || _nativeControls?.HelpOpen == true) return;
-        _capturing = true;
-        Capturing = true;
-        StatePanel();
+        if (!Active || _controls is null || _nativeControls?.HelpOpen == true || !_settings.Shutter.Press()) return;
         int generation = _generation;
         bool visible = _controls.Visible;
         try
         {
-            await TexturesBack(generation);
-            if (!Active || generation != _generation) return;
+            if (!await TexturesBack(generation) || !Active || generation != _generation) return;
+            Capturing = true;
+            StatePanel();
             _controls.Visible = false;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -536,35 +565,43 @@ public partial class GamePhotoMode : Node
             if (Active && generation == _generation && _controls is not null)
             {
                 _controls.Visible = visible;
-                _capturing = false;
+                _settings.Shutter.End();
+                Capturing = false;
             }
-            Capturing = _capturing;
             StatePanel();
         }
     }
-
-    /// <summary>The longest the shutter waits for the scene's textures; then the photo is taken as the scene is.</summary>
-    private const double LongestTextureWait = 8.0;
 
     /// <summary>
     /// Classic Emulated on a small card: the scene was hidden, and its textures are still on their way back
     /// (<see cref="Refii.Textures.Engine_SceneTextureRest"/>). Elsewhere this ends at once.
     /// </summary>
-    private async Task TexturesBack(int generation)
+    /// <returns>False when the player left meanwhile, and no photo is to be taken.</returns>
+    private async Task<bool> TexturesBack(int generation)
     {
         Refii.Textures.Engine_SceneTextureRest.LookBeforePhoto();
-        if (Refii.Textures.Engine_SceneTextureRest.Settled) return;
-        _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_TEXTURES"));
         long since = System.Diagnostics.Stopwatch.GetTimestamp();
-        while (Active && generation == _generation && !Refii.Textures.Engine_SceneTextureRest.Settled)
+        bool told = false;
+        while (Active && generation == _generation)
         {
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds >= LongestTextureWait)
+            bool settled = Refii.Textures.Engine_SceneTextureRest.Settled;
+            bool enhancing = Refii.Textures.Engine_SceneTextureRest.On && Refii.Textures.Engine_TexLibrary.Enhancing;
+            switch (_settings.Shutter.Next(settled, enhancing, System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds))
             {
-                GD.Print($"[photo-mode] the textures were not back after {LongestTextureWait:0} s; the photo is taken without them");
-                return;
+                case Engine_PhotoShutter.Step.Take:
+                    if (!settled || enhancing)
+                        GD.Print($"[photo-mode] the {(settled ? "enhanced " : string.Empty)}textures were not back in time; the photo is taken without them");
+                    return true;
+                case Engine_PhotoShutter.Step.Cancelled:
+                    GD.Print("[photo-mode] left while the textures were on their way back; no photo is taken");
+                    _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVED_IN", "Pictures / Refii"));
+                    return false;
             }
+            if (!told) _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_TEXTURES"));
+            told = true;
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
+        return false;
     }
 
     private static bool Held(Key key) => GameInput.KeysLive && Input.IsPhysicalKeyPressed(key);
