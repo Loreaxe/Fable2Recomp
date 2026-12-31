@@ -140,6 +140,8 @@ public sealed class Engine_ClassicWindow
 			? new[] { $"--{DriverKey}={AnyDriver}" }
 			: Array.Empty<string>();
 
+	private const string CacheScope = "gpu.xenos.";
+
 	/// <summary>The driver's own limits for its texture cache, in MB: the setting, what it is without us, and what a small card gets.</summary>
 	private static readonly (string Name, string Usual, int Small)[] CacheLimits =
 	{
@@ -151,15 +153,18 @@ public sealed class Engine_ClassicWindow
 	/// The driver's texture cache on a small card: above the soft limit it drops what was not used for a while,
 	/// above the hard one what was used longest ago, never what is in use, and reads it again when needed. So
 	/// the picture is the same. Nothing where the card is larger or not known, nor where the player set one of
-	/// the limits. Pure.
+	/// the limits, in the config or in the environment: an argument would win over both. Pure.
 	/// </summary>
 	/// <remarks>
-	/// Our config files of before hold the limits under their short names at the driver's usual values, written by
-	/// the launcher, not by the player. The driver no longer knows those names.
+	/// Our config files hold the limits under their short names of before, at the driver's usual values: the
+	/// launcher writes them, not the player. The runtime still carries those names over
+	/// (src/runtime/src/core/old_settings.cpp), so any other value there is the player's own and counts.
 	/// </remarks>
-	/// <param name="values">The title's config.</param>
+	/// <param name="config">The title's config by the runtime's full names (<see cref="Engine_GuestSettings"/>).</param>
+	/// <param name="environment">Reads an environment variable; null where there is none.</param>
 	/// <param name="cardMegabytes"><see cref="Engine_VideoMemory.Megabytes"/>; 0 is not known.</param>
-	public static string[] CacheArguments(IReadOnlyDictionary<string, string> values, int cardMegabytes)
+	public static string[] CacheArguments(
+		IReadOnlyDictionary<string, string> config, Func<string, string?> environment, int cardMegabytes)
 	{
 		if (cardMegabytes is <= 0 or > Refii.Textures.Engine_TextureBudget.SmallCardMegabytes)
 		{
@@ -167,13 +172,15 @@ public sealed class Engine_ClassicWindow
 		}
 		foreach ((string name, string usual, _) in CacheLimits)
 		{
-			if (values.ContainsKey("gpu.xenos." + name) || values.ContainsKey("xenos." + name) ||
-				(values.TryGetValue(name, out string? old) && old.Trim().Trim('"') != usual))
+			string full = CacheScope + name;
+			if (config.ContainsKey(full) || config.ContainsKey("xenos." + name) || // the SDK's own older name
+				(config.TryGetValue(name, out string? old) && old != usual) ||
+				!string.IsNullOrEmpty(environment(Engine_GuestSettings.EnvironmentName(full))))
 			{
 				return Array.Empty<string>();
 			}
 		}
-		return Array.ConvertAll(CacheLimits, limit => $"--gpu.xenos.{limit.Name}={limit.Small}");
+		return Array.ConvertAll(CacheLimits, limit => $"--{CacheScope}{limit.Name}={limit.Small}");
 	}
 
 	/// <summary>

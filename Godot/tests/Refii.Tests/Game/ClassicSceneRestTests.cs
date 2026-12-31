@@ -488,8 +488,8 @@ public class ClassicSceneRestTests
 	[TestCase]
 	public void ASmallCardGetsASmallerDriverCacheUnlessThePlayerSetOne()
 	{
-		string Args(int card, params (string Key, string Value)[] config) => string.Join(' ',
-			Engine_ClassicWindow.CacheArguments(config.ToDictionary(c => c.Key, c => c.Value), card));
+		static string Args(int card, string config = "", string variable = "") => string.Join(' ',
+			Engine_ClassicWindow.CacheArguments(Engine_GuestSettings.Parse(config), name => name == variable ? "1024" : null, card));
 		const string Small = "--gpu.xenos.texture_cache_memory_limit_soft=256 --gpu.xenos.texture_cache_memory_limit_hard=512";
 
 		AssertThat(Args(4096)).IsEqual(Small);
@@ -497,11 +497,42 @@ public class ClassicSceneRestTests
 		{
 			AssertThat(Args(card)).IsEqual(string.Empty);
 		}
-		// Our shipped config file names the usual values itself.
-		AssertThat(Args(4096, ("texture_cache_memory_limit_soft", "384"), ("texture_cache_memory_limit_hard", "768"))).IsEqual(Small);
-		AssertThat(Args(4096, ("texture_cache_memory_limit_hard", "1024"))).IsEqual(string.Empty);
-		AssertThat(Args(4096, ("gpu.xenos.texture_cache_memory_limit_soft", "384"))).IsEqual(string.Empty);
-		AssertThat(Args(4096, ("xenos.texture_cache_memory_limit_hard", "600"))).IsEqual(string.Empty);
+		// Our shipped config file names the usual values itself, and a neighbour or a comment is no limit.
+		AssertThat(Args(4096, "texture_cache_memory_limit_soft = 384\ntexture_cache_memory_limit_hard = 768 # MB\n")).IsEqual(Small);
+		AssertThat(Args(4096, "[gpu.xenos]\ntexture_cache_memory_limit_soft_lifetime = 30\n# texture_cache_memory_limit_soft = 1\n")).IsEqual(Small);
+		AssertThat(Args(4096, "[other]\ntexture_cache_memory_limit_soft = 1024\n")).IsEqual(Small);
+		AssertThat(Args(4096, variable: "REX_GPU_DRIVER")).IsEqual(Small);
+
+		foreach (string own in new[]
+		{
+			"texture_cache_memory_limit_hard = 1024",
+			"\"texture_cache_memory_limit_hard\" = 1024",
+			"gpu.xenos.texture_cache_memory_limit_soft = 384",
+			"gpu . xenos . 'texture_cache_memory_limit_soft' = 384",
+			"\"gpu.xenos.texture_cache_memory_limit_soft\" = 384",
+			"xenos.texture_cache_memory_limit_hard = 600",
+			"[gpu.xenos]\ntexture_cache_memory_limit_soft = 1024\ntexture_cache_memory_limit_hard = 2048",
+			"a = \"[x]\"\r\n[ gpu . \"xenos\" ] # mine\r\n  'texture_cache_memory_limit_hard' = 2048\r\n",
+			"[gpu]\ndriver = \"any\"\nxenos.texture_cache_memory_limit_hard = 2048",
+			"[gpu]\nxenos = { vsync = true, texture_cache_memory_limit_hard = 2048 }",
+			"gpu = { xenos = { texture_cache_memory_limit_soft = 1024 } }",
+			"[xenos]\ntexture_cache_memory_limit_soft = 1024",
+			"list = [ 1, \"]\", # ]\n 2 ]\ntext = \"\"\"\n[no]\n\"\"\"\ngpu.xenos.texture_cache_memory_limit_soft = 1024",
+		})
+		{
+			AssertThat(Args(4096, own)).OverrideFailureMessage(own).IsEqual(string.Empty);
+		}
+		AssertThat(Args(4096, variable: "REX_GPU_XENOS_TEXTURE_CACHE_MEMORY_LIMIT_HARD")).IsEqual(string.Empty);
+	}
+
+	/// <summary>The config file as it ships and as the launcher writes it, read the way the runtime reads it.</summary>
+	[TestCase]
+	public void TheGuestsSettingsAreReadUnderTheirFullNames()
+	{
+		Dictionary<string, string> read = Engine_GuestSettings.Parse(
+			"plain = 3\npath = 'C:\\new'\nsaid = \"a \\\"b\\\" # c\"\n[a.b]\nc = true # yes\nd.e = \"f\"\n[[many]]\nc = 1\n[g]\nh = 2\nbroken\ni = 4");
+		AssertThat(string.Join('|', read.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")))
+			.IsEqual("a.b.c=true|a.b.d.e=f|g.h=2|g.i=4|path=C:\\new|plain=3|said=a \"b\" # c");
 	}
 
 	// ---------------------------------------------------------------- the line by owner

@@ -67,20 +67,35 @@ public partial class GameClassicWindow : CanvasLayer
 	/// <summary>What the guest is started with for it: nothing unless this session's settings ask for the window.</summary>
 	public static string[] GuestArguments()
 	{
-		var values = Engine_RefiiConfig.Read(out _);
+		var values = Engine_RefiiConfig.Read(out string path);
 		if (!values.TryGetValue(Engine_ClassicWindow.DriverKey, out string? driver))
 		{
 			values.TryGetValue(Engine_ClassicWindow.OldPluginKey, out driver);
 		}
 		string[] arguments = Engine_ClassicWindow.GuestArguments(Enabled(values), driver);
 		string[] cache = Enabled(values)
-			? Engine_ClassicWindow.CacheArguments(values, Engine_VideoMemory.Megabytes)
+			? CacheArguments(path)
 			: Array.Empty<string>();
 		if (cache.Length != 0)
 		{
 			GD.Print($"[classic-window] small graphics card: {string.Join(' ', cache)}");
 		}
 		return arguments.Concat(cache).ToArray();
+	}
+
+	private static string[] CacheArguments(string configPath)
+	{
+		try
+		{
+			return Engine_ClassicWindow.CacheArguments(
+				Engine_GuestSettings.ReadFile(configPath), System.Environment.GetEnvironmentVariable, Engine_VideoMemory.Megabytes);
+		}
+		catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+		{
+			// Whether the player set a limit is not known, so none of ours is stated.
+			GD.PushWarning($"[classic-window] {configPath} could not be read: {error.Message}");
+			return Array.Empty<string>();
+		}
 	}
 
 	private static bool Enabled(IReadOnlyDictionary<string, string> values) => Engine_ClassicWindow.Enabled(
