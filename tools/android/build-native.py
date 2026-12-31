@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -195,6 +196,14 @@ def verify_payload_objects(build: Path, ndk_bin: Path) -> dict:
     return {"object_count": len(paths), "no_sdk_logger_imports": True, "guest_clock_bridge_imported": True}
 
 
+def bundle_packer():
+    """pack-phone-bundle.py as a module (its name has hyphens)."""
+    spec = importlib.util.spec_from_file_location("pack_phone_bundle", Path(__file__).with_name("pack-phone-bundle.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def main() -> int:
     """Build outside the source checkout and write a package-consumable manifest."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -274,6 +283,8 @@ def main() -> int:
         if args.zlib_source:
             configure.append(f"-DREFII_EXTRACTOR_ZLIB_ROOT={args.zlib_source.resolve()}")
         run(configure, output / "configure.log", commands)
+        # The phone compiles the hooks from the bundle packed after this build and the phone tools'.
+        bundle_packer().check_hook_includes(source, build)
         if args.configure_only:
             return 0
         # Fable 3's bridge and VFS (librefiii_hostbridge.so, librefiii_vfs.so, cmake/refii_android.cmake),

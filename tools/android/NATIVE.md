@@ -45,7 +45,8 @@ module is in it.
 The hooks' include directories come from the build's compile commands. Their headers are the SDK
 package's, this checkout's (without other projects' sources below `src`), and four of Tracy's from the
 SDK's source with its licence: Fable 2's hooks name Tracy's macros with the profiler off, and the
-Android SDK package has no Tracy.
+Android SDK package has no Tracy. `build-native.py` stops right after its configure step when a hook has
+an include directory that the bundle does not carry.
 
 Its executables are `librefii_clang.so`, `librefii_lld.so` and `librefii_codegen.so` (Clang, ELF
 lld and the ReXGlue generator as ARM64/Bionic/API 31 PIEs from NDK r29's LLVM, source pin
